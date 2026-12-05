@@ -1,0 +1,133 @@
+package metal
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/tangoui/tango/ui/geom"
+	"github.com/tangoui/tango/ui/paint"
+	"yijian/spike/engine"
+)
+
+func phase0CPU(t *testing.T) int64 {
+	t.Helper()
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		t.Fatal(err)
+	}
+	return usage.Utime.Nano() + usage.Stime.Nano()
+}
+
+func TestYijianPhase0Offscreen(t *testing.T) {
+	dir := os.Getenv("YIJIAN_PHASE0_REPORT_DIR")
+	edit, err := engine.OpenPreview(filepath.Join(dir, "source-h264.mp4"), filepath.Join(dir, "source-hevc.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer edit.Close()
+	size := image.Pt(engine.Width, engine.Height)
+	layer := newTestLayer(t, size)
+	p := startPresenter(t, layer)
+	p.r.(*presenterRenderer).SetVerify(false)
+	bounds := geom.R(0, 0, engine.Width, engine.Height)
+	var list paint.List
+	list.Background = color.NRGBA{A: 255}
+	present := func(frame int) (bool, error) {
+		if err := edit.Render(frame); err != nil {
+			return false, err
+		}
+		list.Ops = list.Ops[:0]
+		list.External(edit.Texture(bounds))
+		if err := p.r.Render(&list, geom.Size{W: bounds.W, H: bounds.H}, 1); err != nil {
+			return false, err
+		}
+		previous := p.presented
+		if err := p.present(size, 1); err != nil {
+			return false, err
+		}
+		// The spike reuses one surface. Wait for the reader GPU before
+		// the next write to the same surface, including on missed submit.
+		p.dev.mu.Lock()
+		_, err := p.dev.wait()
+		p.dev.mu.Unlock()
+		return p.presented == previous+1, err
+	}
+
+	for _, frame := range []int{0, 90, 179} {
+		ok, err := present(frame)
+		if err != nil || !ok {
+			t.Fatalf("offscreen frame %d: presented=%v err=%v", frame, ok, err)
+		}
+		src := make([]byte, engine.FrameBytes)
+		if err := edit.Read(src); err != nil {
+			t.Fatal(err)
+		}
+		got := readPixels(t, p.dev)
+		if got.Bounds().Size() != size {
+			t.Fatalf("readback bounds %v, want %v", got.Bounds(), size)
+		}
+		var maxError, different int
+		for i := 0; i < len(src); i += 4 {
+			bgra := [4]byte{got.Pix[i+2], got.Pix[i+1], got.Pix[i], got.Pix[i+3]}
+			for c, value := range bgra {
+				delta := int(value) - int(src[i+c])
+				maxError = max(maxError, delta, -delta)
+				if delta != 0 {
+					different++
+				}
+			}
+		}
+		if maxError > 2 {
+			t.Fatalf("offscreen frame %d max absolute channel error %d", frame, maxError)
+		}
+		t.Logf("Tango renderer readback frame %d max_channel_error=%d different_channels=%d", frame, maxError, different)
+	}
+
+	var frames, usage bytes.Buffer
+	fmt.Fprintln(&frames, "run,frame,complete_ns,render_ns,missed,skipped,no_drawable")
+	fmt.Fprintln(&usage, "run,wall_ns,cpu_ns")
+	submitted := p.presented
+	for run := range 3 {
+		if _, err := present(0); err != nil {
+			t.Fatal(err)
+		}
+		before := phase0CPU(t)
+		start := time.Now()
+		for frame := range engine.PreviewFrames {
+			begin := start.Add(time.Duration(frame) * time.Second / engine.FPS)
+			end := start.Add(time.Duration(frame+1) * time.Second / engine.FPS)
+			time.Sleep(time.Until(begin))
+			now := time.Now()
+			var render time.Duration
+			skipped := !now.Before(end)
+			drawable := false
+			if !skipped {
+				drawable, err = present(frame)
+				if err != nil {
+					t.Fatal(err)
+				}
+				render = time.Since(now)
+			}
+			completed := time.Now()
+			fmt.Fprintf(&frames, "%d,%d,%d,%d,%t,%t,%t\n", run+1, frame, completed.Sub(start).Nanoseconds(),
+				render.Nanoseconds(), skipped || !drawable || completed.After(end), skipped, !skipped && !drawable)
+		}
+		time.Sleep(time.Until(start.Add(engine.PreviewFrames * time.Second / engine.FPS)))
+		wall := time.Since(start)
+		fmt.Fprintf(&usage, "%d,%d,%d\n", run+1, wall.Nanoseconds(), phase0CPU(t)-before)
+	}
+	t.Logf("offscreen drawables submitted including warmup: %d", p.presented-submitted)
+	if err := os.WriteFile(filepath.Join(dir, "tango-preview-frames.csv"), frames.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tango-preview-cpu.csv"), usage.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
