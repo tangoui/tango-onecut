@@ -1,7 +1,7 @@
 {
   "$schema": "https://tangoui.github.io/tango/schema/tan.schema.json",
   "name": "yijian",
-  "id": "com.example.yijian",
+  "id": "local.yijian.dev",
   "version": "0.1.0",
   "icon": "icon.png",
   "cgo": true,

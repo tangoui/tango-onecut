@@ -8,6 +8,8 @@ enum { WIDTH = 1920, HEIGHT = 1080, FPS = 30, RATE = 48000 };
 
 typedef struct Reader Reader;
 Reader *reader_open(const char *path, int *err);
+Reader *reader_open_size(const char *path, int width, int height, int *err);
+int reader_info(Reader *r, int64_t *duration_us, int64_t *start_us, int *width, int *height, int *has_audio);
 void reader_close(Reader *r);
 int reader_next(Reader *r, uint8_t *bgra, int64_t *pts);
 int reader_at(Reader *r, int64_t us, int seek, uint8_t *bgra, int64_t *pts);
@@ -29,6 +31,19 @@ void export_close(Exporter *e);
 int export_video(Exporter *e, const uint8_t *bgra);
 int export_audio_size(Exporter *e);
 int export_audio(Exporter *e, const int16_t *pcm, int count);
+int export_audio_stereo(Exporter *e, const int16_t *pcm, int count);
 int export_finish(Exporter *e);
+
+typedef struct AudioReader AudioReader;
+AudioReader *audio_open(const char *path, int *err);
+// The buffer holds interleaved stereo samples at 48 kHz. The returned
+// offset is on the asset timeline relative to the first video PTS.
+int audio_next(AudioReader *r, int64_t origin_us, int64_t *offset, int16_t *pcm, int capacity);
+void audio_close(AudioReader *r);
+
+typedef struct Playback Playback;
+Playback *playback_open(const char *path, const int64_t *ranges, int count, int *err);
+int64_t playback_position(Playback *p);
+void playback_close(Playback *p);
 
 #endif

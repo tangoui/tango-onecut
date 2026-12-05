@@ -3,7 +3,10 @@
 #include "native.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/display.h>
 #include <libswscale/swscale.h>
+#include <math.h>
+#include <string.h>
 
 struct Reader {
     AVFormatContext *format;
@@ -12,6 +15,8 @@ struct Reader {
     AVPacket *packet;
     AVFrame *current, *ahead;
     SwsContext *scale;
+    int width, height, dw, dh, rotation;
+    uint8_t *rotated;
 };
 
 static const AVRational microseconds = {1, 1000000};
@@ -24,10 +29,15 @@ void reader_close(Reader *r) {
     avcodec_free_context(&r->codec);
     avformat_close_input(&r->format);
     sws_freeContext(r->scale);
+    av_free(r->rotated);
     av_free(r);
 }
 
 Reader *reader_open(const char *path, int *err) {
+    return reader_open_size(path, WIDTH, HEIGHT, err);
+}
+
+Reader *reader_open_size(const char *path, int width, int height, int *err) {
     Reader *r = av_mallocz(sizeof(*r));
     const AVCodec *type = NULL;
     *err = AVERROR(ENOMEM);
@@ -46,6 +56,30 @@ Reader *reader_open(const char *path, int *err) {
         goto fail;
     }
     if ((*err = avcodec_parameters_to_context(r->codec, r->stream->codecpar)) < 0) goto fail;
+    r->width = width;
+    r->height = height;
+    const AVPacketSideData *display = av_packet_side_data_get(r->stream->codecpar->coded_side_data,
+        r->stream->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+    if (display && display->size >= 9 * sizeof(int32_t)) {
+        double angle = av_display_rotation_get((const int32_t *)display->data);
+        if (isfinite(angle)) r->rotation = ((int)lround(angle / 90) % 4 + 4) % 4;
+    }
+    AVRational sar = av_guess_sample_aspect_ratio(r->format, r->stream, NULL);
+    double aspect = r->codec->width * (sar.num ? av_q2d(sar) : 1.0) / r->codec->height;
+    if (!isfinite(aspect) || aspect <= 0) {
+        *err = AVERROR_INVALIDDATA;
+        goto fail;
+    }
+    if (r->rotation % 2) aspect = 1.0 / aspect;
+    r->dw = FFMAX(2, FFMIN(width, (int)lround(height * aspect)) & ~1);
+    r->dh = FFMAX(2, FFMIN(height, (int)lround(width / aspect)) & ~1);
+    if (r->rotation) {
+        r->rotated = av_malloc((size_t)r->dw * r->dh * 4 + AV_INPUT_BUFFER_PADDING_SIZE);
+        if (!r->rotated) {
+            *err = AVERROR(ENOMEM);
+            goto fail;
+        }
+    }
     r->codec->thread_count = 2;
     r->codec->thread_type = FF_THREAD_SLICE;
     if ((*err = avcodec_open2(r->codec, type, NULL)) < 0) goto fail;
@@ -74,20 +108,57 @@ static int64_t origin(Reader *r) {
     return r->stream->start_time == AV_NOPTS_VALUE ? 0 : r->stream->start_time;
 }
 
+int reader_info(Reader *r, int64_t *duration_us, int64_t *start_us, int *width, int *height, int *has_audio) {
+    if (r->codec->color_trc == AVCOL_TRC_SMPTE2084 || r->codec->color_trc == AVCOL_TRC_ARIB_STD_B67)
+        return AVERROR(ENOSYS);
+    if (r->stream->duration != AV_NOPTS_VALUE) {
+        *duration_us = av_rescale_q(r->stream->duration, r->stream->time_base, microseconds);
+    } else {
+        *duration_us = r->format->duration;
+    }
+    if (*duration_us <= 0) return AVERROR_INVALIDDATA;
+    *start_us = av_rescale_q(origin(r), r->stream->time_base, microseconds);
+    *width = r->codec->width;
+    *height = r->codec->height;
+    *has_audio = av_find_best_stream(r->format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) >= 0;
+    return 0;
+}
+
 static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts) {
     if (f->best_effort_timestamp == AV_NOPTS_VALUE) return AVERROR_INVALIDDATA;
     *pts = av_rescale_q(f->best_effort_timestamp - origin(r), r->stream->time_base, microseconds);
+    int w = r->rotation % 2 ? r->dh : r->dw;
+    int h = r->rotation % 2 ? r->dw : r->dh;
     r->scale = sws_getCachedContext(r->scale, f->width, f->height, f->format,
-        WIDTH, HEIGHT, AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
+        w, h, AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
     if (!r->scale) return AVERROR(ENOMEM);
-    const int *matrix = sws_getCoefficients(SWS_CS_ITU709);
+    const int *matrix = sws_getCoefficients(f->colorspace == AVCOL_SPC_SMPTE170M ||
+        f->colorspace == AVCOL_SPC_BT470BG ? SWS_CS_ITU601 : SWS_CS_ITU709);
     int rc = sws_setColorspaceDetails(r->scale, matrix, f->color_range == AVCOL_RANGE_JPEG,
         matrix, 1, 0, 1 << 16, 1 << 16);
     if (rc < 0) return rc;
-    uint8_t *data[] = {out, NULL, NULL, NULL};
-    int stride[] = {WIDTH * 4, 0, 0, 0};
+    int x0 = (r->width - r->dw) / 2, y0 = (r->height - r->dh) / 2;
+    if (x0 || y0 || r->dw != r->width || r->dh != r->height) {
+        for (int i = 0; i < r->width * r->height; i++) {
+            memset(out + i * 4, 0, 3);
+            out[i * 4 + 3] = 255;
+        }
+    }
+    uint8_t *base = out + ((size_t)y0 * r->width + x0) * 4;
+    uint8_t *data[] = {r->rotation ? r->rotated : base, NULL, NULL, NULL};
+    int stride[] = {4 * (r->rotation ? w : r->width), 0, 0, 0};
     rc = sws_scale(r->scale, (const uint8_t *const *)f->data, f->linesize, 0, f->height, data, stride);
-    return rc == HEIGHT ? 0 : (rc < 0 ? rc : AVERROR_INVALIDDATA);
+    if (rc != h) return rc < 0 ? rc : AVERROR_INVALIDDATA;
+    if (r->rotation) {
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int dx = r->rotation == 1 ? y : r->rotation == 2 ? w - 1 - x : h - 1 - y;
+                int dy = r->rotation == 1 ? w - 1 - x : r->rotation == 2 ? h - 1 - y : x;
+                memcpy(base + ((size_t)dy * r->width + dx) * 4, r->rotated + ((size_t)y * w + x) * 4, 4);
+            }
+        }
+    }
+    return 0;
 }
 
 int reader_next(Reader *r, uint8_t *bgra, int64_t *pts) {

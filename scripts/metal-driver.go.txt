@@ -1,0 +1,21 @@
+package ui
+
+import (
+	"github.com/tangoui/tango/internal/render/gpu"
+	"github.com/tangoui/tango/internal/render/gpu/metal"
+)
+
+// YijianMetalDriver exposes an offscreen Metal device and its completion fence.
+func YijianMetalDriver(page func(*Context), opts DriverOptions) (*Driver, func() error, func(), error) {
+	device, err := metal.NewDevice()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	d := NewDriver(page, opts)
+	d.r = NewRunner(page, RunnerOptions{
+		Theme: opts.Theme, Renderer: gpu.NewRenderer(device),
+		NoAnimations: !opts.Animations, ReduceMotion: opts.ReduceMotion,
+	})
+	d.r.Attach(d.w)
+	return d, device.Wait, device.Close, nil
+}

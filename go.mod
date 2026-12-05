@@ -3,7 +3,7 @@ module yijian
 go 1.27
 
 require (
-	github.com/tangoui/tango v0.0.0
+	github.com/tangoui/tango v0.0.0-20261205130406-653f10e6e7fd
 	golang.org/x/image v0.47.0
 )
 
@@ -15,5 +15,3 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
-
-replace github.com/tangoui/tango => /Users/admin/min/tango

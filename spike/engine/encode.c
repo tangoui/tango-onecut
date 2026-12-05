@@ -129,7 +129,7 @@ int export_video(Exporter *e, const uint8_t *bgra) {
 
 int export_audio_size(Exporter *e) { return e->audio.codec->frame_size; }
 
-int export_audio(Exporter *e, const int16_t *pcm, int count) {
+static int audio(Exporter *e, const int16_t *pcm, int count, int channels) {
     Track *t = &e->audio;
     AVFrame *f = t->frame;
     if (count <= 0 || count > t->codec->frame_size) return AVERROR(EINVAL);
@@ -140,11 +140,14 @@ int export_audio(Exporter *e, const int16_t *pcm, int count) {
     f->duration = count;
     t->next_pts += count;
     for (int i = 0; i < count; i++) {
-        ((float *)f->data[0])[i] = pcm[i] / 32768.0f;
-        ((float *)f->data[1])[i] = pcm[i] / 32768.0f;
+        ((float *)f->data[0])[i] = pcm[i * channels] / 32768.0f;
+        ((float *)f->data[1])[i] = pcm[i * channels + channels - 1] / 32768.0f;
     }
     return write_packets(e, t, f);
 }
+
+int export_audio(Exporter *e, const int16_t *pcm, int count) { return audio(e, pcm, count, 1); }
+int export_audio_stereo(Exporter *e, const int16_t *pcm, int count) { return audio(e, pcm, count, 2); }
 
 int export_finish(Exporter *e) {
     int rc = write_packets(e, &e->video, NULL);
