@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 const (
@@ -331,7 +331,7 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 		}
 		defer os.Remove(tempJPEG)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".yijian-export-*"+extension)
+	f, err := os.CreateTemp(filepath.Dir(path), ".onecut-export-*"+extension)
 	if err != nil {
 		return err
 	}

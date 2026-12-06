@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 func TestExportReadbackFiles(t *testing.T) {

@@ -22,7 +22,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/webp"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 const stickerFileLimit = 32 << 20

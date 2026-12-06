@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 // Use one RMS window per timeline frame. Require speech on both sides,

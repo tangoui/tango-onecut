@@ -16,8 +16,8 @@ import (
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/uihost"
 
-	"yijian/internal/edit"
-	"yijian/internal/editor"
+	"onecut/internal/edit"
+	"onecut/internal/editor"
 )
 
 const (

@@ -14,7 +14,7 @@ import (
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/input"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type assetDrag struct {

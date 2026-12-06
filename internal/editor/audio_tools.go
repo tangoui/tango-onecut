@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type audioToolJob struct {

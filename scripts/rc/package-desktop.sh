@@ -45,10 +45,10 @@ case "$target" in
         cp -R "$app/." "$root/usr/lib/onecut/"
         mv "$docs" "$root/usr/share/doc/onecut"
         cp "$root/usr/share/doc/onecut/FFmpeg-COPYING.LGPLv2.1" "$root/usr/share/doc/onecut/copyright"
-        install -m 755 "$repo/scripts/rc/yijian-linux" "$root/usr/bin/onecut"
-        install -m 644 "$repo/scripts/rc/yijian.desktop" "$root/usr/share/applications/onecut.desktop"
+        install -m 755 "$repo/scripts/rc/onecut-linux" "$root/usr/bin/onecut"
+        install -m 644 "$repo/scripts/rc/onecut.desktop" "$root/usr/share/applications/onecut.desktop"
         install -m 644 "$repo/icon.png" "$root/usr/share/pixmaps/onecut.png"
-        sed "s/@ARCH@/$arch/" "$repo/scripts/rc/yijian-deb-control" >"$root/DEBIAN/control"
+        sed "s/@ARCH@/$arch/" "$repo/scripts/rc/onecut-deb-control" >"$root/DEBIAN/control"
         dpkg-deb --root-owner-group -b "$root" "$out/onecut_0.1.0_$arch.deb"
         ;;
     *) exit 2 ;;

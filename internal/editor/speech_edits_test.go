@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestWhisperWordCandidates(t *testing.T) {

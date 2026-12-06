@@ -13,7 +13,7 @@ cp "$repo/docs/rc/"*.md "$out/"
 paths=$(CGO_ENABLED=1 go -C "$repo" list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' .)
 printf '%s\n' "$paths" | sort -u | while read -r module dir; do
         test -n "$module" || continue
-        test "$module" != yijian || continue
+        test "$module" != onecut || continue
         slug=$(printf '%s' "$module" | tr '/' '_')
         mkdir -p "$out/licenses/$slug"
         for f in "$dir"/LICENSE* "$dir"/NOTICE* "$dir"/COPYING*; do

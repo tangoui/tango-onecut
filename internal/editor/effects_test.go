@@ -21,8 +21,8 @@ import (
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 func channelDelta(a, b *image.RGBA) int {

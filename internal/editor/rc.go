@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/tangoui/tango/ui"
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 func pollCandidate(c *Controller, pending func() bool) error {

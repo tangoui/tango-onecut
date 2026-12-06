@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type sourceStamp struct {

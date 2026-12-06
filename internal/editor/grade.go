@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type cachedCube struct {

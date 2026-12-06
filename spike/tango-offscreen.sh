@@ -10,7 +10,7 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 # the Tango checkout, including its go.mod, go.sum and go.work.sum.
 cp "$tango/go.mod" "$scratch/test.mod"
 cat "$tango/go.sum" "$repo/go.sum" > "$scratch/test.sum"
-GOWORK=off go mod edit -modfile="$scratch/test.mod" -require=yijian@v0.0.0 -replace="yijian=$repo"
+GOWORK=off go mod edit -modfile="$scratch/test.mod" -require=onecut@v0.0.0 -replace="onecut=$repo"
 python3 -c 'import json, sys; json.dump({"Replace": {sys.argv[1]: sys.argv[2]}}, sys.stdout)' \
     "$tango/internal/render/gpu/metal/yijian_phase0_darwin_test.go" "$repo/spike/tango_offscreen_test.go.txt" > "$scratch/overlay.json"
 YIJIAN_PHASE0_REPORT_DIR="$dir" CGO_ENABLED=1 GOWORK=off GOTOOLCHAIN=local \

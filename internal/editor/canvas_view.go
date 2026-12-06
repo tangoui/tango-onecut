@@ -8,7 +8,7 @@ import (
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/icon/lucide"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 var backgroundModes = []edit.Preset{

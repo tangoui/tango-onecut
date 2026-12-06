@@ -7,7 +7,7 @@ import (
 	"errors"
 	"sync/atomic"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type reverseJob struct {

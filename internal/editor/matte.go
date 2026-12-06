@@ -16,8 +16,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 const matteMagic = "YJMAT-VISION1-B3"

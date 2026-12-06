@@ -13,8 +13,8 @@ import (
 	"slices"
 	"sort"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 const maxProxy = 192 << 20
@@ -141,7 +141,7 @@ func makeReverseProxy(ctx context.Context, a edit.Asset, item edit.Item, progres
 		return nil, err
 	}
 	defer forward.close()
-	file, err := os.CreateTemp("", ".yijian-reverse-*.proxy")
+	file, err := os.CreateTemp("", ".onecut-reverse-*.proxy")
 	if err != nil {
 		return nil, err
 	}

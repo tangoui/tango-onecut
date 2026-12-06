@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func (c *Controller) importCaptions(path string) error {

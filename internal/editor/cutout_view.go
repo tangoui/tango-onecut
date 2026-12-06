@@ -13,7 +13,7 @@ import (
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type maskGesture struct {

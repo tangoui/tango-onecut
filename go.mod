@@ -1,4 +1,4 @@
-module yijian
+module onecut
 
 go 1.27
 

@@ -9,7 +9,7 @@ import (
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/layout"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 var keyframeEasings = []edit.Preset{

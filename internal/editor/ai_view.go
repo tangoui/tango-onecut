@@ -12,7 +12,7 @@ import (
 	"github.com/tangoui/tango/ui/icon/lucide"
 	"github.com/tangoui/tango/ui/layout"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type captionEdit struct {

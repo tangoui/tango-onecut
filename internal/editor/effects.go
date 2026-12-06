@@ -5,8 +5,8 @@ package editor
 import (
 	"math"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type filterGrade struct {

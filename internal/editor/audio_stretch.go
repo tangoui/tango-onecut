@@ -10,7 +10,7 @@ import (
 	"math"
 	"os"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func stretchClipFile(ctx context.Context, path, dir string, item edit.Item, offset, frames int) (string, error) {
@@ -19,7 +19,7 @@ func stretchClipFile(ctx context.Context, path, dir string, item edit.Item, offs
 		return "", err
 	}
 	defer src.Close()
-	f, err := os.CreateTemp(dir, ".yijian-stretch-*.pcm")
+	f, err := os.CreateTemp(dir, ".onecut-stretch-*.pcm")
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +93,7 @@ func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 			return errors.New("变速原声缓存超过 640 MiB")
 		}
 		remaining -= need
-		f, err := os.CreateTemp("", ".yijian-stretch-*.pcm")
+		f, err := os.CreateTemp("", ".onecut-stretch-*.pcm")
 		if err != nil {
 			return err
 		}

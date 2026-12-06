@@ -16,7 +16,7 @@ import (
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/input"
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func tracksFixture(t *testing.T) (string, *Controller, *View) {

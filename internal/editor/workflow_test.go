@@ -18,7 +18,7 @@ import (
 	"github.com/tangoui/tango/ui/a11y"
 	"github.com/tangoui/tango/ui/geom"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestExportSafety(t *testing.T) {

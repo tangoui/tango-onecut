@@ -16,7 +16,7 @@ import (
 	"runtime"
 	"strings"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type modelFile struct {

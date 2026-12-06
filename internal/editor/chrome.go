@@ -17,7 +17,7 @@ import (
 	"github.com/tangoui/tango/ui/paint"
 	"github.com/tangoui/tango/ui/theme"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func uiColor(hex uint32) color.NRGBA {

@@ -19,7 +19,7 @@ import (
 	"github.com/tangoui/tango/ui/paint"
 	"github.com/tangoui/tango/ui/text"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 const rulerHeight, laneHeight, laneLabel = 28, 52, 156

@@ -9,8 +9,8 @@ import (
 	"math"
 	"os"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type rasterKey struct {

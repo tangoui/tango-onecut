@@ -6,8 +6,8 @@ import (
 	"image"
 	"math"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type maskPoint struct{ x, y float64 }

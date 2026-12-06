@@ -18,8 +18,8 @@ import (
 
 	"github.com/tangoui/tango/ui"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type query struct {

@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 func probeMusic(path string) (edit.Asset, error) {
@@ -203,7 +203,7 @@ func prepareMix(ctx context.Context, p edit.Project, paths map[int]string, from 
 		return "", err
 	}
 	defer m.close()
-	f, err := os.CreateTemp("", ".yijian-mix-*.pcm")
+	f, err := os.CreateTemp("", ".onecut-mix-*.pcm")
 	if err != nil {
 		return "", err
 	}

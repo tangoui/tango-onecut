@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type aiKind string

@@ -10,7 +10,7 @@ import (
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/icon/lucide"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func (v *View) CopyClip() { v.storeClip(false) }

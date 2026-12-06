@@ -7,7 +7,7 @@ import (
 	"image/color"
 	"testing"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestMaskGeometryAndInversion(t *testing.T) {

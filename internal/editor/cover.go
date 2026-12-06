@@ -12,8 +12,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 func (c *Controller) setCover(cover edit.Cover) {
@@ -82,7 +82,7 @@ func coverPicture(p edit.Project, short int, burnCaptions bool) (*image.RGBA, er
 }
 
 func stageCover(path string, data []byte) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), ".yijian-cover-*.jpg")
+	f, err := os.CreateTemp(filepath.Dir(path), ".onecut-cover-*.jpg")
 	if err != nil {
 		return "", err
 	}

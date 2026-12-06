@@ -13,7 +13,7 @@ import (
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {

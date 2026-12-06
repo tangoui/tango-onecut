@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/tangoui/tango/ui"
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestDropDraftExtensions(t *testing.T) {

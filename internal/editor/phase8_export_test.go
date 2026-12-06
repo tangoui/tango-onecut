@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestPhase8Export(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/tangoui/tango/ui/icon"
 	"github.com/tangoui/tango/ui/layout"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 type FileAction uint8

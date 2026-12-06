@@ -16,8 +16,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 const maxCanvasImage = 32 << 20

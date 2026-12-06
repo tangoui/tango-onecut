@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 const defaultFillers = "嗯，啊，呃，额，那个，就是说，um，uh，erm，you know"

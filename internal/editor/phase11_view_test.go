@@ -12,7 +12,7 @@ import (
 
 	"github.com/tangoui/tango/ui"
 
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestPhase11EditorControls(t *testing.T) {

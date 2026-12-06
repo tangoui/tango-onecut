@@ -11,7 +11,7 @@ import (
 
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/geom"
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestCaptionStatusFollowsHistory(t *testing.T) {

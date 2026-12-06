@@ -14,7 +14,7 @@ import (
 	"github.com/tangoui/tango/ui/a11y"
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/layout"
-	"yijian/internal/edit"
+	"onecut/internal/edit"
 )
 
 func TestExportPreviewUsesImportedCover(t *testing.T) {

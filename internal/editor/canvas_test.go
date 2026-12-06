@@ -13,8 +13,8 @@ import (
 	"runtime"
 	"testing"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 func TestCanvasFitAndFill(t *testing.T) {

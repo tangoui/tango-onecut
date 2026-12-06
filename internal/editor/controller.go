@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"yijian/internal/edit"
-	"yijian/spike/engine"
+	"onecut/internal/edit"
+	"onecut/spike/engine"
 )
 
 type request struct {
