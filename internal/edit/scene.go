@@ -1,0 +1,255 @@
+package edit
+
+import (
+	"errors"
+	"slices"
+)
+
+type Ratio string
+
+const (
+	Wide    Ratio = "16:9"
+	Tall    Ratio = "9:16"
+	Square  Ratio = "1:1"
+	Classic Ratio = "4:3"
+)
+
+func (r Ratio) Dimensions(short int) (int, int) {
+	switch r {
+	case Tall:
+		return short, short * 16 / 9
+	case Square:
+		return short, short
+	case Classic:
+		return short * 4 / 3, short
+	default:
+		return short * 16 / 9, short
+	}
+}
+
+type ItemKind string
+
+const (
+	TextItem    ItemKind = "text"
+	StickerItem ItemKind = "sticker"
+	MusicItem   ItemKind = "music"
+)
+
+type Style struct {
+	X, Y, Scale                int
+	Opacity, Light, Saturation int
+	Gain                       int
+	FadeIn, FadeOut            int
+	Mute                       bool
+	Filter                     string
+	Color                      uint32
+}
+
+func (c Item) Appearance() Style {
+	if c.Style.Scale == 0 {
+		return Style{Scale: 100, Opacity: 100, Saturation: 100, Gain: 100}
+	}
+	return c.Style
+}
+
+func (c Item) valid(a Asset) bool {
+	s := c.Appearance()
+	if c.Style.Scale == 0 && c.Style != (Style{}) {
+		return false
+	}
+	if s.Scale < 10 || s.Scale > 400 || s.X < -200 || s.X > 200 || s.Y < -200 || s.Y > 200 ||
+		s.Opacity < 0 || s.Opacity > 100 || s.Light < -100 || s.Light > 100 || s.Saturation < 0 || s.Saturation > 200 ||
+		s.Gain < 0 || s.Gain > 200 || s.FadeIn < 0 || s.FadeOut < 0 || s.FadeIn > 300 || s.FadeOut > 300 ||
+		(s.Filter != "" && s.Filter != "mono" && s.Filter != "warm") || s.Color > 0xffffff {
+		return false
+	}
+	switch c.Kind {
+	case TextItem, StickerItem:
+		return c.Asset == 0 && c.Track > 0 && !c.Frozen && c.In == 0 && len(c.Text) <= 512 &&
+			(c.Kind == TextItem || c.Text == "star" || c.Text == "heart")
+	case MusicItem:
+		if !a.Audio || c.Track == 0 || c.Frozen {
+			return false
+		}
+	case "":
+		if a.Audio {
+			return false
+		}
+	default:
+		return false
+	}
+	return a.ID != 0 && c.In >= 0 && c.In < a.Frames && (c.Frozen || c.Duration <= a.Frames-c.In)
+}
+
+type Transition struct {
+	Left, Right int
+	Frames      int
+}
+
+type Layer struct {
+	Item   Item
+	Source int
+	Mix    float64
+}
+
+func (p Project) Scene(frame int) []Layer {
+	var layers []Layer
+	for track := range p.Lanes {
+		c, ok := p.Hit(track, frame)
+		if !ok {
+			continue
+		}
+		src := c.In + frame - c.Start
+		if c.Frozen {
+			src = c.In
+		}
+		if track == 0 {
+			if edge, ok := p.Transition(c.ID); ok && frame-c.Start < edge.Frames {
+				left, _ := p.Item(edge.Left)
+				alpha := float64(frame-c.Start) / float64(edge.Frames-1)
+				layers = append(layers, Layer{left, left.In + left.Duration + frame - c.Start, 1 - alpha}, Layer{c, src, alpha})
+				continue
+			}
+		}
+		layers = append(layers, Layer{c, src, 1})
+	}
+	return layers
+}
+
+func (p Project) Transition(right int) (Transition, bool) {
+	for _, t := range p.Transitions {
+		if t.Right == right {
+			return t, true
+		}
+	}
+	return Transition{}, false
+}
+
+func (p Project) transitionLimit(left, right Item) int {
+	if left.ID == 0 || right.ID == 0 || left.Track != 0 || right.Track != 0 || left.End() != right.Start ||
+		left.Frozen || right.Frozen || left.Kind != "" || right.Kind != "" {
+		return 0
+	}
+	asset, _ := p.Asset(left.Asset)
+	limit := min(90, right.Duration, asset.Frames-left.In-left.Duration)
+	if limit < 2 {
+		return 0
+	}
+	return limit
+}
+
+func (p Project) TransitionLimit(right int) int {
+	c, _ := p.Item(right)
+	left, _ := p.Hit(0, c.Start-1)
+	return p.transitionLimit(left, c)
+}
+
+func (p Project) validateScene() error {
+	switch p.Ratio {
+	case "", Wide, Tall, Square, Classic:
+	default:
+		return errors.New("不支持此画幅")
+	}
+	seen := make(map[int]bool)
+	for _, t := range p.Transitions {
+		l, _ := p.Item(t.Left)
+		r, _ := p.Item(t.Right)
+		if seen[t.Right] || t.Frames < 2 || t.Frames > p.transitionLimit(l, r) {
+			return errors.New("转场超出相邻素材余量")
+		}
+		seen[t.Right] = true
+	}
+	return nil
+}
+
+func (p *Project) pruneTransitions() {
+	p.Transitions = slices.DeleteFunc(p.Transitions, func(t Transition) bool {
+		l, _ := p.Item(t.Left)
+		r, _ := p.Item(t.Right)
+		return p.transitionLimit(l, r) < t.Frames
+	})
+}
+
+func (h *History) SetRatio(r Ratio) bool {
+	p := h.Project()
+	p.Ratio = r
+	return h.finish(p)
+}
+
+func (h *History) Style(id int, s Style, label string) bool {
+	p := h.Project()
+	for i, c := range p.Items {
+		if c.ID == id {
+			p.Items[i].Style = s
+			p.Items[i].Text = label
+			return h.finish(p)
+		}
+	}
+	return false
+}
+
+func (h *History) Dissolve(right, frames int) bool {
+	p := h.Project()
+	r, ok := p.Item(right)
+	if !ok {
+		return false
+	}
+	left, _ := p.Hit(0, r.Start-1)
+	if frames != 0 && (frames < 2 || frames > p.transitionLimit(left, r)) {
+		return false
+	}
+	p.Transitions = slices.DeleteFunc(p.Transitions, func(t Transition) bool { return t.Right == right })
+	if frames != 0 {
+		p.Transitions = append(p.Transitions, Transition{left.ID, right, frames})
+	}
+	return h.finish(p)
+}
+
+func (p Project) availableLane(at, duration int) int {
+	for lane := 1; lane < MaxLanes; lane++ {
+		blocked := false
+		for _, c := range p.Items {
+			if c.Track == lane && c.Start < at+duration && c.End() > at {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			return lane
+		}
+	}
+	return 0
+}
+
+func (h *History) AddOverlay(kind ItemKind, label string, at int) (int, bool) {
+	p := h.Project()
+	duration := 3 * FPS
+	lane := p.availableLane(at, duration)
+	if lane == 0 {
+		return 0, false
+	}
+	id := p.id()
+	style := Style{Scale: 100, Opacity: 100, Saturation: 100, Gain: 100, Y: 27}
+	if kind == StickerItem {
+		style.Y = -22
+		style.X = 26
+		style.Color = 0xf4b740
+	}
+	p.Items = append(p.Items, Item{ID: id, Kind: kind, Text: label, Track: lane, Start: at, Duration: duration, Style: style})
+	p.Lanes = max(p.Lanes, lane+1)
+	return id, h.finish(p)
+}
+
+func (h *History) AddMusic(a Asset, at int) (int, bool) {
+	p := h.Project()
+	lane := p.availableLane(at, a.Frames)
+	if lane == 0 {
+		return 0, false
+	}
+	a.ID, a.Audio = p.id(), true
+	id := p.id()
+	p.Assets = append(p.Assets, a)
+	p.Items = append(p.Items, Item{ID: id, Asset: a.ID, Kind: MusicItem, Track: lane, Start: at, Duration: a.Frames})
+	p.Lanes = max(p.Lanes, lane+1)
+	return id, h.finish(p)
+}

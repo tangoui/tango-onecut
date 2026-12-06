@@ -131,17 +131,22 @@ type cachedPicture struct {
 }
 
 type Preview struct {
-	source *renderSource
-	proxy  *proxy
-	cache  []cachedPicture
+	source        *renderSource
+	proxy         *proxy
+	cache         []cachedPicture
+	width, height int
 }
 
 func newPreview(path string) (*Preview, error) {
-	source, err := newRenderSource(path, previewWidth, previewHeight)
+	return newPreviewSize(path, previewWidth, previewHeight)
+}
+
+func newPreviewSize(path string, w, h int) (*Preview, error) {
+	source, err := newRenderSource(path, w, h)
 	if err != nil {
 		return nil, err
 	}
-	return &Preview{source: source}, nil
+	return &Preview{source: source, width: w, height: h}, nil
 }
 
 func (v *Preview) close() {
@@ -167,7 +172,7 @@ func (v *Preview) at(target int64, allowCache bool) (picture, error) {
 			}
 		}
 	}
-	bgra := make([]byte, previewBytes)
+	bgra := make([]byte, v.width*v.height*4)
 	var pts int64
 	var err error
 	if v.proxy != nil {
@@ -178,9 +183,13 @@ func (v *Preview) at(target int64, allowCache bool) (picture, error) {
 	if err != nil {
 		return picture{}, err
 	}
-	pic := picture{frameImage(bgra), pts}
+	pic := picture{frameImageSized(bgra, v.width, v.height), pts}
 	if allowCache {
-		if len(v.cache) == 8 {
+		limit := 8
+		if len(bgra) > previewBytes {
+			limit = 2
+		}
+		if len(v.cache) >= limit {
 			v.cache = slices.Delete(v.cache, 0, 1)
 		}
 		v.cache = append(v.cache, cachedPicture{target, pic})

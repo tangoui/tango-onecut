@@ -10,7 +10,7 @@ import (
 )
 
 const FPS = 30
-const Version = 2
+const Version = 3
 
 type Clip struct {
 	In  int `json:"in"`
@@ -18,16 +18,18 @@ type Clip struct {
 }
 
 type Project struct {
-	Version      int     `json:"version"`
-	Name         string  `json:"name"`
-	Source       string  `json:"-"`
-	SourceFrames int     `json:"-"`
-	Clips        []Clip  `json:"-"`
-	Assets       []Asset `json:"assets"`
-	Items        []Item  `json:"items"`
-	Magnet       bool    `json:"magnet"`
-	Lanes        int     `json:"lanes"`
-	NextID       int     `json:"nextID"`
+	Version      int          `json:"version"`
+	Name         string       `json:"name"`
+	Source       string       `json:"-"`
+	SourceFrames int          `json:"-"`
+	Clips        []Clip       `json:"-"`
+	Assets       []Asset      `json:"assets"`
+	Items        []Item       `json:"items"`
+	Magnet       bool         `json:"magnet"`
+	Lanes        int          `json:"lanes"`
+	NextID       int          `json:"nextID"`
+	Ratio        Ratio        `json:"ratio,omitempty"`
+	Transitions  []Transition `json:"transitions,omitempty"`
 }
 
 func New(name string) Project {
@@ -133,6 +135,7 @@ func clone(p Project) Project {
 	p.Clips = slices.Clone(p.Clips)
 	p.Assets = slices.Clone(p.Assets)
 	p.Items = slices.Clone(p.Items)
+	p.Transitions = slices.Clone(p.Transitions)
 	return p
 }
 
@@ -250,6 +253,9 @@ func parse(path string) (Project, []byte, error) {
 			return p, nil, err
 		}
 		p = migrate(p.Name, old.Source, old.SourceFrames, old.Clips)
+	}
+	if p.Version == 2 {
+		p.Version = Version
 	}
 	if err := p.validate(); err != nil {
 		return p, nil, err

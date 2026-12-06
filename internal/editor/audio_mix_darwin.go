@@ -1,0 +1,178 @@
+//go:build darwin && cgo
+
+package editor
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"yijian/internal/edit"
+	"yijian/spike/engine"
+)
+
+func probeMusic(path string) (edit.Asset, error) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".wav", ".mp3", ".m4a", ".aac":
+	default:
+		return edit.Asset{}, errors.New("请选择 WAV、MP3、M4A 或 AAC")
+	}
+	a, err := engine.OpenAudio(path)
+	if err != nil {
+		return edit.Asset{}, err
+	}
+	defer a.Close()
+	_, us, err := a.Info()
+	abs, pathErr := filepath.Abs(path)
+	return edit.Asset{Path: abs, Frames: int((us*edit.FPS + 999999) / 1000000), Audio: true}, errors.Join(err, pathErr)
+}
+
+func audioOrigin(a edit.Asset) (int64, error) {
+	if !a.Audio {
+		info, _, err := Probe(a.Path)
+		return info.StartUS, err
+	}
+	r, err := engine.OpenAudio(a.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer r.Close()
+	start, _, err := r.Info()
+	return start, err
+}
+
+type sampleMixer struct {
+	project edit.Project
+	files   map[int]*os.File
+	sample  int
+	scratch []byte
+	mixed   []float64
+}
+
+func newSampleMixer(project edit.Project, paths map[int]string, from int) (*sampleMixer, error) {
+	m := &sampleMixer{project: project, files: make(map[int]*os.File), sample: from * frameSamples,
+		scratch: make([]byte, frameSamples*4), mixed: make([]float64, frameSamples*2)}
+	for id, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			m.close()
+			return nil, err
+		}
+		m.files[id] = f
+	}
+	return m, nil
+}
+
+func (m *sampleMixer) close() {
+	for _, f := range m.files {
+		_ = f.Close()
+	}
+}
+
+func (m *sampleMixer) take(dst []int16) error {
+	for len(dst) > 0 {
+		frame, offset := m.sample/frameSamples, m.sample%frameSamples
+		count := min(len(dst)/2, frameSamples-offset)
+		mix, raw := m.mixed[:count*2], m.scratch[:count*4]
+		clear(mix)
+		layers := m.project.Scene(frame)
+		edge := edit.Transition{}
+		var right edit.Item
+		if len(layers) >= 2 && layers[0].Item.Track == 0 && layers[1].Item.Track == 0 {
+			right = layers[1].Item
+			edge, _ = m.project.Transition(right.ID)
+		}
+		for _, l := range layers {
+			c, s := l.Item, l.Item.Appearance()
+			if c.Frozen || c.Asset == 0 || s.Mute || s.Gain == 0 {
+				continue
+			}
+			file := m.files[c.Asset]
+			if file == nil {
+				return errors.New("混音缺少轨道原声")
+			}
+			if _, err := file.ReadAt(raw, (int64(l.Source)*frameSamples+int64(offset))*4); err != nil {
+				return err
+			}
+			for i := range count {
+				at := float64(frame-c.Start) + float64(offset+i)/frameSamples
+				gain := float64(s.Gain) / 100
+				if s.FadeIn > 0 {
+					gain *= clampUnit(at / float64(s.FadeIn))
+				}
+				if s.FadeOut > 0 && c.ID != edge.Left {
+					gain *= clampUnit((float64(c.Duration) - at) / float64(s.FadeOut))
+				}
+				if edge.Frames > 0 && c.Track == 0 {
+					weight := clampUnit((float64(frame-right.Start) + float64(offset+i)/frameSamples) / float64(edge.Frames-1))
+					if c.ID == edge.Left {
+						weight = 1 - weight
+					}
+					gain *= weight
+				}
+				for ch := range 2 {
+					value := int16(binary.LittleEndian.Uint16(raw[i*4+ch*2:]))
+					mix[i*2+ch] += float64(value) * gain
+				}
+			}
+		}
+		for i, value := range mix {
+			dst[i] = int16(max(-32768, min(32767, math.Round(value))))
+		}
+		dst = dst[count*2:]
+		m.sample += count
+	}
+	return nil
+}
+
+func clampUnit(n float64) float64 { return max(0, min(1, n)) }
+
+func prepareMix(ctx context.Context, p edit.Project, paths map[int]string, from int) (string, error) {
+	samples := (p.Length() - from) * frameSamples
+	if int64(samples)*4 > maxPCM {
+		return "", errors.New("播放混音暂存超过 640 MiB")
+	}
+	m, err := newSampleMixer(p, paths, from)
+	if err != nil {
+		return "", err
+	}
+	defer m.close()
+	f, err := os.CreateTemp("", ".yijian-mix-*.pcm")
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.Remove(f.Name())
+		}
+	}()
+	raw := make([]byte, 8192)
+	pcm := make([]int16, len(raw)/2)
+	for remaining := samples; remaining > 0; {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		n := min(remaining, len(pcm)/2)
+		if err := m.take(pcm[:n*2]); err != nil {
+			return "", err
+		}
+		if _, err := binary.Encode(raw[:n*4], binary.LittleEndian, pcm[:n*2]); err != nil {
+			return "", err
+		}
+		if _, err := f.Write(raw[:n*4]); err != nil {
+			return "", err
+		}
+		remaining -= n
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	ok = true
+	return f.Name(), nil
+}

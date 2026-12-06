@@ -15,6 +15,8 @@ import (
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
 	"github.com/tangoui/tango/ui/theme"
+
+	"yijian/internal/edit"
 )
 
 type FileAction uint8
@@ -25,6 +27,7 @@ const (
 	ImportVideo
 	ExportVideo
 	RelinkVideo
+	ImportMusic
 )
 
 type View struct {
@@ -36,6 +39,11 @@ type View struct {
 	relinkAsset  int
 	timelineUI   trackView
 	snapOff      bool
+	inspectorUI  appearanceDialog
+	exportOpen   bool
+	exportShort  int
+	canvasDrag   canvasGesture
+	canvasBox    geom.Rect
 }
 
 var (
@@ -78,9 +86,11 @@ func (v *View) Choose(action FileAction) {
 	case ImportVideo:
 		err = e.Import(path)
 	case ExportVideo:
-		e.StartExport(path)
+		e.StartExportSize(path, max(720, v.exportShort))
 	case RelinkVideo:
 		err = e.Relink(v.relinkAsset, path)
+	case ImportMusic:
+		err = e.AddMusic(path)
 	}
 	if err == nil && (action == NewDraft || action == OpenDraft) {
 		v.timelineUI = trackView{}
@@ -120,14 +130,9 @@ func (v *View) Page(c *ui.Context) {
 				button(c, "取消导出", lucide.X, false, e.CancelExport)
 			}, layout.Middle(), layout.PadVH(7, 14), layout.Gap(10)).Bg(panel)
 		}
-		ui.Row(c, func() {
-			ui.Text(c, e.Status)
-			if e.Project().HasSecondary() {
-				ui.Spacer(c)
-				ui.Text(c, "副轨含片段，暂不能导出")
-			}
-		}, layout.PadVH(5, 14), layout.H(31)).Bg(panel)
+		ui.Row(c, func() { ui.Text(c, e.Status) }, layout.PadVH(5, 14), layout.H(31)).Bg(panel)
 	}, layout.Fill(), layout.Gap(2)).Bg(backdrop)
+	v.dialogs(c)
 }
 
 func (v *View) toolbar(c *ui.Context) {
@@ -141,8 +146,12 @@ func (v *View) toolbar(c *ui.Context) {
 			ui.Text(c, name)
 		}
 		ui.Spacer(c)
-		if ui.Button(c, "导出").Primary().Icon(lucide.Download).Disabled(e.Length == 0 || e.Exporting() || e.Project().HasSecondary()).Clicked() {
-			v.Choose(ExportVideo)
+		if ui.Button(c, "导出").Primary().Icon(lucide.Download).Disabled(e.Length == 0 || e.Exporting()).Clicked() {
+			e.Pause()
+			if v.exportShort == 0 {
+				v.exportShort = 1080
+			}
+			v.exportOpen = true
 			c.Invalidate()
 		}
 	}, layout.H(54), layout.PadVH(8, 12), layout.Gap(8), layout.Middle()).Bg(panel)
@@ -153,6 +162,11 @@ func (v *View) library(c *ui.Context) {
 	ui.Column(c, func() {
 		ui.Text(c, "素材")
 		button(c, "导入视频", lucide.Film, e.DraftPath() == "", func() { v.Choose(ImportVideo) })
+		button(c, "导入配乐", lucide.Music, e.DraftPath() == "", func() { v.Choose(ImportMusic) })
+		ui.Row(c, func() {
+			button(c, "文字", lucide.Type, e.DraftPath() == "", func() { e.AddOverlay(edit.TextItem, "新文字") })
+			button(c, "贴纸", lucide.Star, e.DraftPath() == "", func() { e.AddOverlay(edit.StickerItem, "star") })
+		}, layout.Gap(3))
 		ui.Scroll(c, func() {
 			for _, a := range e.Project().Assets {
 				ui.Column(c, func() {
@@ -165,7 +179,7 @@ func (v *View) library(c *ui.Context) {
 					ui.Paragraph(c, filepath.Base(a.Path))
 					if a.Check() != nil {
 						button(c, "重定位", lucide.FolderOpen, false, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
-					} else {
+					} else if !a.Audio {
 						button(c, "添加到主轨", lucide.Plus, false, func() { e.AddClip(a.ID) })
 					}
 				}, layout.Gap(4), layout.Pad(4))
@@ -183,12 +197,17 @@ func (v *View) inspector(c *ui.Context) {
 			return
 		}
 		a, _ := e.Project().Asset(clip.Asset)
-		ui.Paragraph(c, filepath.Base(a.Path))
+		label := clip.Text
+		if clip.Asset != 0 {
+			label = filepath.Base(a.Path)
+		}
+		ui.Paragraph(c, label)
 		ui.Text(c, fmt.Sprintf("入点  %s", timecode(clip.In)))
 		if !clip.Frozen {
 			ui.Text(c, fmt.Sprintf("出点  %s", timecode(clip.In+clip.Duration)))
 		}
 		ui.Text(c, fmt.Sprintf("时长  %s", timecode(clip.Duration)))
+		button(c, "编辑属性", lucide.SlidersHorizontal, false, func() { v.openAppearance(clip) })
 		if clip.Track > 0 {
 			label := "绑定主轨"
 			if clip.Anchor != 0 {
@@ -205,23 +224,26 @@ func (v *View) player(c *ui.Context) {
 		ui.Row(c, func() {
 			ui.Text(c, "播放器")
 			ui.Spacer(c)
-			if e.Project().HasSecondary() {
-				ui.Text(c, "主轨预览 · 副轨待合成")
+			ratio := string(e.Project().Ratio)
+			if ratio == "" {
+				ratio = string(edit.Wide)
 			}
-			if e.ProxyReady {
-				ui.Text(c, "代理就绪")
+			if ui.Select(c, &ratio, ui.Opts("16:9", "9:16", "1:1", "4:3")).Width(82).A11yLabel("画幅").Changed() {
+				e.Ratio(edit.Ratio(ratio))
+			}
+			quality := "流畅"
+			if e.PreviewShort == 1080 {
+				quality = "全画质"
+			}
+			if ui.Select(c, &quality, ui.Opts("流畅", "全画质")).Width(88).A11yLabel("预览画质").Changed() {
+				short := 360
+				if quality == "全画质" {
+					short = 1080
+				}
+				e.Quality(short)
 			}
 		}, layout.H(34), layout.Middle(), layout.PadVH(0, 10))
-		ui.Div(c, layout.Grow(1)).Bg(stageColor).Clip().Paint(func(list *paint.List, r geom.Rect) {
-			if e.Picture == nil {
-				v.Stage = geom.Rect{}
-				return
-			}
-			w, h := min(r.W, r.H*16/9), min(r.H, r.W*9/16)
-			v.Stage = geom.R(r.X+(r.W-w)/2, r.Y+(r.H-h)/2, w, h)
-			list.DrawImage(e.Picture, v.Stage, geom.Radii{})
-			v.LastDrawnSeq = e.PictureSeq
-		})
+		v.canvas(c)
 		ui.Row(c, func() {
 			ui.Text(c, timecode(e.Head)+" / "+timecode(e.Length))
 			ui.Spacer(c)
@@ -246,7 +268,14 @@ func (v *View) timeline(c *ui.Context) {
 			button(c, "重做", lucide.Redo2, !e.CanRedo(), e.Redo)
 			button(c, "分割", lucide.Scissors, !selected, e.Split)
 			button(c, "删除", lucide.Trash2, !selected, e.Delete)
-			button(c, "定格", lucide.Snowflake, !selected || a.Frozen, e.Freeze)
+			button(c, "定格", lucide.Snowflake, !selected || a.Frozen || a.Kind != "", e.Freeze)
+			edge, _ := p.Transition(a.ID)
+			button(c, "叠化", lucide.Blend, !selected || p.TransitionLimit(a.ID) < 2, func() {
+				v.inspectorUI = appearanceDialog{id: a.ID, transition: true, maxFrames: p.TransitionLimit(a.ID), frames: edge.Frames}
+				if edge.Frames == 0 {
+					v.inspectorUI.frames = min(15, v.inspectorUI.maxFrames)
+				}
+			})
 			ui.Spacer(c)
 			magnet := p.Magnet
 			if ui.Checkbox(c, "主轨磁吸", &magnet).Changed() {
@@ -256,7 +285,7 @@ func (v *View) timeline(c *ui.Context) {
 			if ui.Checkbox(c, "吸附", &snap).Changed() {
 				v.snapOff = !snap
 			}
-			button(c, "增轨", lucide.Plus, p.Lanes == 0 || p.Lanes >= 4, e.AddLane)
+			button(c, "增轨", lucide.Plus, p.Lanes == 0 || p.Lanes >= edit.MaxLanes, e.AddLane)
 		}, layout.Middle(), layout.Gap(8))
 		at := float64(e.Head)
 		if ui.Slider(c, &at, 0, float64(max(1, e.Length-1))).Step(1).A11yLabel("播放头").Disabled(e.Length == 0).Changed() {

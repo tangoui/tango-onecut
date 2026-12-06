@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"yijian/internal/edit"
 	"yijian/spike/engine"
@@ -20,16 +23,21 @@ type request struct {
 	project edit.Project
 	frame   int
 	serial  uint64
+	short   int
+	surface bool
+	playing bool
 }
 
 type update struct {
-	frame  picture
-	serial uint64
-	audio  string
-	proxy  bool
-	err    error
-	asset  int
-	visual *Visual
+	frame      picture
+	serial     uint64
+	audio      string
+	proxy      bool
+	err        error
+	asset      int
+	visual     *Visual
+	renderTime time.Duration
+	surface    *engine.PreviewSurface
 }
 
 type session struct {
@@ -52,37 +60,57 @@ type playbackClock interface {
 	Close()
 }
 
+type pendingMix struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	result chan mixResult
+}
+
+type mixResult struct {
+	path         string
+	err          error
+	head, frames int
+}
+
 type Controller struct {
-	history    *edit.History
-	path       string
-	Source     string
-	Length     int
-	Head       int
-	Selected   int
-	SelectedID int
-	Picture    *image.RGBA
-	PicturePTS int64
-	PictureSeq uint64
-	Status     string
-	ProxyReady bool
-	Visuals    map[int]*Visual
-	audio      map[int]string
-	proxies    map[int]bool
-	stamps     []sourceStamp
-	retiring   <-chan struct{}
-	play       playbackClock
-	startAudio func(string, []int64) (playbackClock, error)
-	playStart  int
-	session    *session
-	serial     uint64
-	job        *exportJob
-	wake       func()
+	history        *edit.History
+	path           string
+	Source         string
+	Length         int
+	Head           int
+	Selected       int
+	SelectedID     int
+	Picture        *image.RGBA
+	PicturePTS     int64
+	PictureSeq     uint64
+	PictureWork    time.Duration
+	PictureSurface *engine.PreviewSurface
+	SurfacePreview bool
+	Status         string
+	ProxyReady     bool
+	PreviewShort   int
+	Visuals        map[int]*Visual
+	audio          map[int]string
+	proxies        map[int]bool
+	stamps         []sourceStamp
+	retiring       <-chan struct{}
+	play           playbackClock
+	mixing         *pendingMix
+	mixedFile      string
+	startAudio     func(string, []int64) (playbackClock, error)
+	playStart      int
+	session        *session
+	serial         uint64
+	job            *exportJob
+	exportObserve  func(int, *image.RGBA)
+	wake           func()
 }
 
 func NewController() *Controller {
 	return &Controller{
-		Selected: -1,
-		wake:     func() {},
+		Selected:     -1,
+		wake:         func() {},
+		PreviewShort: 360,
 		startAudio: func(path string, ranges []int64) (playbackClock, error) {
 			return engine.StartPlayback(path, ranges)
 		},
@@ -99,7 +127,7 @@ func (c *Controller) Project() edit.Project {
 }
 
 func (c *Controller) DraftPath() string { return c.path }
-func (c *Controller) Playing() bool     { return c.play != nil }
+func (c *Controller) Playing() bool     { return c.play != nil || c.mixing != nil }
 func (c *Controller) ReadyToPlay() bool {
 	if c.Length == 0 {
 		return false
@@ -374,21 +402,38 @@ func (c *Controller) stopSession() {
 		c.session = nil
 	}
 	c.audio, c.proxies, c.Visuals, c.Picture, c.ProxyReady = nil, nil, nil, nil, false
+	c.PictureSurface = nil
 }
 
 func (c *Controller) needPicture() {
-	c.serial++
 	p := c.Project()
+	c.drawProject(p)
+}
+
+func (c *Controller) previewStyle(id int, s edit.Style) {
+	p := c.Project()
+	for i, item := range p.Items {
+		if item.ID == id {
+			p.Items[i].Style = s
+			break
+		}
+	}
+	c.drawProject(p)
+}
+
+func (c *Controller) drawProject(p edit.Project) {
+	c.serial++
 	item, _, ok := p.Sample(c.Head)
 	c.ProxyReady = c.proxies[item.Asset]
-	if c.Length > 0 && !ok {
+	if c.Length > 0 && !ok && len(p.Scene(c.Head)) == 0 && p.Ratio != edit.Tall && p.Ratio != edit.Square && p.Ratio != edit.Classic && c.PreviewShort == 360 {
 		c.Picture, c.PicturePTS, c.PictureSeq = blackPicture, -1, c.serial
+		c.PictureSurface = nil
 		return
 	}
 	if c.session == nil || c.Length == 0 {
 		return
 	}
-	op := request{p, c.Head, c.serial}
+	op := request{p, c.Head, c.serial, c.PreviewShort, c.SurfacePreview, c.play != nil}
 	select {
 	case <-c.session.in:
 	default:
@@ -397,14 +442,23 @@ func (c *Controller) needPicture() {
 }
 
 func (c *Controller) Pause() {
+	if p := c.mixing; p != nil {
+		p.cancel()
+		c.mixing = nil
+		<-p.done
+	}
 	if c.play != nil {
 		c.play.Close()
 		c.play = nil
 	}
+	if c.mixedFile != "" {
+		_ = os.Remove(c.mixedFile)
+		c.mixedFile = ""
+	}
 }
 
 func (c *Controller) PlayPause() {
-	if c.play != nil {
+	if c.Playing() {
 		c.Pause()
 		return
 	}
@@ -423,35 +477,61 @@ func (c *Controller) PlayPause() {
 	spans := playbackSpans(project, c.Head, c.audio)
 	var p playbackClock
 	var err error
-	if len(project.Assets) == 1 && !project.HasSecondary() && slices.IndexFunc(spans, func(s engine.PlaybackSpan) bool { return s.Path == "" }) < 0 {
+	if len(project.Assets) == 1 && !project.HasSecondary() && len(project.Transitions) == 0 &&
+		slices.IndexFunc(project.Items, func(i edit.Item) bool {
+			s := i.Appearance()
+			return s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0
+		}) < 0 &&
+		slices.IndexFunc(spans, func(s engine.PlaybackSpan) bool { return s.Path == "" }) < 0 {
 		p, err = c.startAudio(c.audio[project.Assets[0].ID], audioRanges(project, c.Head))
 	} else {
-		p, err = engine.StartPlaybackSpans(spans)
+		c.startMix(project)
+		return
 	}
 	if err != nil {
 		c.SetError(err)
 		return
 	}
 	c.play, c.playStart = p, c.Head
+	c.needPicture()
+}
+
+func (c *Controller) startMix(project edit.Project) {
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &pendingMix{cancel, make(chan struct{}), make(chan mixResult)}
+	c.mixing = p
+	paths, head, wake := maps.Clone(c.audio), c.Head, c.wake
+	go func() {
+		defer close(p.done)
+		path, err := prepareMix(ctx, project, paths, head)
+		wake()
+		select {
+		case p.result <- mixResult{path, err, head, project.Length() - head}:
+		case <-ctx.Done():
+			if path != "" {
+				_ = os.Remove(path)
+			}
+		}
+	}()
 }
 
 func (c *Controller) StartExport(path string) {
+	c.StartExportSize(path, 1080)
+}
+
+func (c *Controller) StartExportSize(path string, short int) {
 	if c.job != nil || c.Length == 0 {
-		return
-	}
-	if c.Project().HasSecondary() {
-		c.SetError(ErrSecondary)
 		return
 	}
 	c.Pause()
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &exportJob{cancel: cancel, finished: make(chan struct{}), path: path}
 	c.job = job
-	p, wake := c.Project(), c.wake
+	p, wake, observe := c.Project(), c.wake, c.exportObserve
 	go func() {
-		job.err = Export(ctx, p, path, func(p float64) {
+		job.err = exportScene(ctx, p, path, short, func(p float64) {
 			job.progress.Store(uint32(p * 100))
-		})
+		}, observe)
 		close(job.finished)
 		wake()
 	}()
@@ -483,7 +563,30 @@ func (c *Controller) Poll() {
 			}
 			if u.serial == c.serial && u.frame.img != nil {
 				c.Picture, c.PicturePTS, c.PictureSeq = u.frame.img, u.frame.pts, u.serial
+				c.PictureWork = u.renderTime
+				c.PictureSurface = u.surface
 			}
+		}
+	}
+	if pending := c.mixing; pending != nil {
+		select {
+		case r := <-pending.result:
+			c.mixing = nil
+			pending.cancel()
+			if r.err != nil {
+				c.SetError(r.err)
+			} else {
+				c.mixedFile = r.path
+				play, err := c.startAudio(r.path, []int64{0, int64(r.frames) * frameSamples})
+				if err != nil {
+					c.SetError(err)
+					c.Pause()
+				} else {
+					c.play, c.playStart = play, r.head
+					c.needPicture()
+				}
+			}
+		default:
 		}
 	}
 	if c.play != nil {
@@ -514,6 +617,57 @@ func (c *Controller) Poll() {
 		default:
 		}
 	}
+}
+
+func (c *Controller) Style(id int, s edit.Style, label string) {
+	if c.history != nil && c.history.Style(id, s, label) {
+		c.edited()
+	}
+}
+
+func (c *Controller) Ratio(r edit.Ratio) {
+	if c.history != nil && c.history.SetRatio(r) {
+		c.edited()
+	}
+}
+
+func (c *Controller) Dissolve(id, n int) {
+	if c.history != nil && c.history.Dissolve(id, n) {
+		c.edited()
+	}
+}
+
+func (c *Controller) AddOverlay(kind edit.ItemKind, label string) {
+	if c.history == nil {
+		return
+	}
+	id, ok := c.history.AddOverlay(kind, label, c.Head)
+	if ok {
+		c.Select(id)
+	}
+	c.apply(ok)
+}
+
+func (c *Controller) AddMusic(path string) error {
+	a, err := probeMusic(path)
+	if err != nil {
+		return err
+	}
+	if c.history == nil {
+		return errors.New("请先新建草稿")
+	}
+	id, ok := c.history.AddMusic(a, c.Head)
+	if !ok {
+		return errors.New("当前位置没有足够的副轨空间")
+	}
+	c.Select(id)
+	c.edited()
+	return nil
+}
+
+func (c *Controller) Quality(short int) {
+	c.PreviewShort = short
+	c.needPicture()
 }
 
 func (c *Controller) Close() {

@@ -24,9 +24,11 @@ int mixer_read(Mixer *m, uint8_t *bgra);
 uintptr_t mixer_surface(Mixer *m);
 void surface_retain(uintptr_t surface);
 void surface_release(uintptr_t surface);
+uintptr_t surface_from_rgba(const uint8_t *pixels,int width,int height);
 
 typedef struct Exporter Exporter;
 Exporter *export_open(const char *path, int *err);
+Exporter *export_open_size(const char *path, int width, int height, int rgba, int *err);
 void export_close(Exporter *e);
 int export_video(Exporter *e, const uint8_t *bgra);
 int export_audio_size(Exporter *e);
@@ -34,8 +36,15 @@ int export_audio(Exporter *e, const int16_t *pcm, int count);
 int export_audio_stereo(Exporter *e, const int16_t *pcm, int count);
 int export_finish(Exporter *e);
 
+typedef struct Composition Composition;
+Composition *composition_open(int width, int height);
+void composition_close(Composition *p);
+int composition_layer(Composition *p, int index, const uint8_t *pixels, int width, int height, const float *params);
+int composition_render(Composition *p, int layers, uint8_t *rgba);
+
 typedef struct AudioReader AudioReader;
 AudioReader *audio_open(const char *path, int *err);
+int audio_info(AudioReader *r, int64_t *start_us, int64_t *duration_us);
 // The buffer holds interleaved stereo samples at 48 kHz. The returned
 // offset is on the asset timeline relative to the first video PTS.
 int audio_next(AudioReader *r, int64_t origin_us, int64_t *offset, int16_t *pcm, int capacity);

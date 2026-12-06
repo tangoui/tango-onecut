@@ -141,7 +141,7 @@ static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts) {
     if (x0 || y0 || r->dw != r->width || r->dh != r->height) {
         for (int i = 0; i < r->width * r->height; i++) {
             memset(out + i * 4, 0, 3);
-            out[i * 4 + 3] = 255;
+            out[i * 4 + 3] = 0;
         }
     }
     uint8_t *base = out + ((size_t)y0 * r->width + x0) * 4;

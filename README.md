@@ -2,7 +2,9 @@
 
 新建或打开 `.yijian` 草稿，可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。v1 草稿可重开，下次保存写入 v2。
 
-当前预览播放主轨。副轨有片段时界面会显示提示并停用导出。主轨空隙为黑帧与静音，定格为固定源帧与静音。导出为 1080p30 H.264/AAC MP4。
+主轨和副轨按轨道顺序合成。可把副轨视频缩小为画中画，再在画布上拖动图层或拖动角点缩放。片段属性支持透明度、亮度、饱和度、原色/黑白/暖色、文字和星形/心形贴纸。相邻主轨片段可添加叠化，时长取决于上一段的源素材余量。独立配乐支持 WAV、MP3、M4A、AAC，视频原声和配乐可调音量、静音和淡入淡出。主轨空隙显示仍在该时刻的副轨，整帧无图层时为黑。
+
+可选 16:9、9:16、1:1、4:3，720p 或 1080p。导出为 30 fps SDR H.264/AAC MP4。v1/v2 草稿加载后可保存为 v3。全画质预览使用 1080p 原片，流畅预览用 360p，16:9 可用原有逐帧代理。
 
 ## 构建
 
@@ -55,4 +57,20 @@ ln "$phase0_report/source-hevc.mp4" "$phase2_report/dual/source-hevc.mp4"
 sh spike/tango-offscreen.sh "$phase2_report/dual" "$tango_fixture"
 ```
 
-测试日志给出本次生成的 `edit-NNN` 目录。最后一条命令测独立双轨合成夹具，编辑器中的副轨合成留到第 3 批。
+测试日志给出本次生成的 `edit-NNN` 目录。最后一条命令测第 0 批的独立双轨合成夹具。
+
+### 第 3 批复验
+
+```sh
+phase3_report=/path/to/reports/phase3
+sh scripts/phase3-fixtures.sh "$phase2_report" "$phase3_report"
+YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE2_REPORT="$phase3_report/regression" \
+  YIJIAN_PHASE1_REPORT="$phase3_report/regression" CGO_ENABLED=1 go test -count=1 -v ./...
+YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE3_LONG=1 CGO_ENABLED=1 \
+  go test -count=1 -v ./internal/editor -run '^TestPhase3CanvasSizesAndLongSync$'
+YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE3_PERF=1 \
+  sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase3_report/regression" '^TestPhase3EditorPerformance$'
+python3 scripts/phase3-verify.py "$phase3_report" "$phase3_report/wide-NNN" "$phase3_report/tall-NNN"
+```
+
+用测试日志中的实际横、竖屏目录替换示例名称。性能测试走编辑器播放和 Tango Metal 离屏呈现，替换真实音频设备时钟。音画偏差用三分钟导出文件独立解码测量。

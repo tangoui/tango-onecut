@@ -3,7 +3,6 @@
 package editor
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"image/png"
@@ -144,8 +143,9 @@ func TestPhase2NativeEditing(t *testing.T) {
 	if at(b.ID).Anchor != a.ID {
 		t.Fatal("clip not bound")
 	}
-	if err := Export(context.Background(), e.Project(), out, nil); !errors.Is(err, ErrSecondary) {
-		t.Fatalf("side track export: %v", err)
+	// Secondary picture and audio are now part of the phase 3 scene.
+	if layers := e.Project().Scene(50); len(layers) != 2 {
+		t.Fatalf("secondary scene: %+v", layers)
 	}
 
 	anchor := center(120, 0)
@@ -228,6 +228,7 @@ func TestPhase2NativeEditing(t *testing.T) {
 	}
 	screenshot("editor.png")
 	click(t, d, "导出")
+	click(t, d, "选择保存位置")
 	waitFrame(t, d, func() bool { return !e.Exporting() })
 	if _, err := os.Stat(out); err != nil {
 		t.Fatalf("export %s: %v", e.Status, err)

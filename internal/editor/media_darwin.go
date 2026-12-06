@@ -174,38 +174,6 @@ func audioRanges(p edit.Project, from int) []int64 {
 	return out
 }
 
-type audioCursor struct {
-	files map[string]*os.File
-	spans []engine.PlaybackSpan
-	used  int64
-}
-
-func (r *audioCursor) take(raw []byte) error {
-	for len(raw) > 0 && len(r.spans) > 0 {
-		span := r.spans[0]
-		n := min(len(raw)/4, int(span.Count-r.used))
-		if span.Path == "" {
-			clear(raw[:n*4])
-		} else {
-			if _, err := r.files[span.Path].ReadAt(raw[:n*4], (span.Start+r.used)*4); err != nil {
-				return err
-			}
-		}
-		raw = raw[n*4:]
-		r.used += int64(n)
-		if r.used == span.Count {
-			r.spans = r.spans[1:]
-			r.used = 0
-		}
-	}
-	if len(raw) > 0 {
-		return io.ErrUnexpectedEOF
-	}
-	return nil
-}
-
-var ErrSecondary = errors.New("副轨含有片段。将它们移到主轨或移除后再导出")
-
 func playbackSpans(p edit.Project, from int, sources map[int]string) []engine.PlaybackSpan {
 	var spans []engine.PlaybackSpan
 	at := from
@@ -237,7 +205,7 @@ func playbackSpans(p edit.Project, from int, sources map[int]string) []engine.Pl
 func usedAudio(p edit.Project) map[int]bool {
 	used := make(map[int]bool)
 	for _, c := range p.Items {
-		if c.Track == 0 && !c.Frozen {
+		if c.Asset != 0 && !c.Frozen && !c.Appearance().Mute && c.Appearance().Gain != 0 {
 			used[c.Asset] = true
 		}
 	}
@@ -256,9 +224,9 @@ func prepareAudio(ctx context.Context, p edit.Project, dir string) (map[int]stri
 			removeAudio(paths)
 			return nil, errors.New("草稿原声缓存超过 640 MiB")
 		}
-		info, _, err := Probe(asset.Path)
+		origin, err := audioOrigin(asset)
 		if err == nil {
-			paths[asset.ID], err = audioFile(ctx, asset.Path, info.StartUS, asset.Frames, dir)
+			paths[asset.ID], err = audioFile(ctx, asset.Path, origin, asset.Frames, dir)
 		}
 		if err != nil {
 			removeAudio(paths)
@@ -278,6 +246,10 @@ func removeAudio(paths map[int]string) {
 }
 
 func Export(ctx context.Context, p edit.Project, path string, progress func(float64)) error {
+	return exportScene(ctx, p, path, 1080, progress, nil)
+}
+
+func exportScene(ctx context.Context, p edit.Project, path string, short int, progress func(float64), observe func(int, *image.RGBA)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -289,10 +261,13 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if p.HasSecondary() {
-		return ErrSecondary
+	if short != 720 && short != 1080 {
+		return errors.New("支持 720p 或 1080p 导出")
 	}
 	for _, c := range p.Items {
+		if c.Asset == 0 {
+			continue
+		}
 		a, _ := p.Asset(c.Asset)
 		if err := a.Check(); err != nil {
 			return err
@@ -317,20 +292,12 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 		return err
 	}
 	defer removeAudio(paths)
-	files := make(map[string]*os.File)
-	defer func() {
-		for _, f := range files {
-			_ = f.Close()
-		}
-	}()
-	for _, name := range paths {
-		file, err := os.Open(name)
-		if err != nil {
-			return err
-		}
-		files[name] = file
+	audio, err := newSampleMixer(p, paths, 0)
+	if err != nil {
+		return err
 	}
-	if err := encode(ctx, p, &audioCursor{files: files, spans: playbackSpans(p, 0, paths)}, temp, progress); err != nil {
+	defer audio.close()
+	if err := encode(ctx, p, short, audio, temp, progress, observe); err != nil {
 		return err
 	}
 	ready, err := os.OpenFile(temp, os.O_RDWR, 0)
@@ -348,60 +315,41 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 	return os.Link(temp, path)
 }
 
-func encode(ctx context.Context, p edit.Project, audio *audioCursor, path string, progress func(float64)) error {
-	exporter, err := engine.OpenExporter(path)
+func encode(ctx context.Context, p edit.Project, short int, audio *sampleMixer, path string, progress func(float64), observe func(int, *image.RGBA)) error {
+	w, h := p.Ratio.Dimensions(short)
+	exporter, err := engine.OpenRGBAExporter(path, w, h)
 	if err != nil {
 		return err
 	}
 	defer exporter.Close()
 	block := exporter.AudioSize()
-	raw, pcm := make([]byte, 4*block), make([]int16, 2*block)
-	pixels := make([]byte, engine.FrameBytes)
+	pcm := make([]int16, 2*block)
 	total := p.Length()
 	totalSamples, wrote := total*frameSamples, 0
-	var source *renderSource
-	sourceID, lastFrame := 0, -1
+	pool := previewPool{readers: make(map[int]*Preview)}
 	defer func() {
-		if source != nil {
-			source.reader.Close()
+		for _, r := range pool.readers {
+			r.source.reader.Close()
 		}
+		pool.renderer.close()
 	}()
 	for frame := range total {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		c, n, ok := p.Sample(frame)
-		if !ok {
-			clear(pixels)
-			lastFrame = -1
-		} else {
-			if c.Asset != sourceID {
-				if source != nil {
-					source.reader.Close()
-				}
-				a, _ := p.Asset(c.Asset)
-				source, err = newRenderSource(a.Path, engine.Width, engine.Height)
-				if err != nil {
-					return err
-				}
-				sourceID, lastFrame = c.Asset, -1
-			}
-			if lastFrame != n {
-				if _, err := source.read(sourcePTS(n, source.info), pixels); err != nil {
-					return err
-				}
-				lastFrame = n
-			}
+		pic, err := pool.frame(p, frame, short)
+		if err != nil {
+			return err
 		}
-		if err := exporter.Video(pixels); err != nil {
+		if observe != nil {
+			observe(frame, pic.img)
+		}
+		if err := exporter.Video(pic.img.Pix); err != nil {
 			return err
 		}
 		for wrote < (frame+1)*frameSamples {
 			n := min(block, totalSamples-wrote)
-			if err := audio.take(raw[:n*4]); err != nil {
-				return err
-			}
-			if _, err := binary.Decode(raw[:n*4], binary.LittleEndian, pcm[:n*2]); err != nil {
+			if err := audio.take(pcm[:n*2]); err != nil {
 				return err
 			}
 			if err := exporter.AudioStereo(pcm[:n*2]); err != nil {

@@ -68,6 +68,13 @@ static int receive_audio(AudioReader *r) {
     }
 }
 
+int audio_info(AudioReader *r, int64_t *start_us, int64_t *duration_us) {
+    AVRational us = {1, 1000000};
+    *start_us = r->stream->start_time == AV_NOPTS_VALUE ? 0 : av_rescale_q(r->stream->start_time, r->stream->time_base, us);
+    *duration_us = r->stream->duration == AV_NOPTS_VALUE ? r->format->duration : av_rescale_q(r->stream->duration, r->stream->time_base, us);
+    return *duration_us > 0 ? 0 : AVERROR_INVALIDDATA;
+}
+
 int audio_next(AudioReader *r, int64_t origin_us, int64_t *offset, int16_t *pcm, int capacity) {
     const AVRational out_base = {1, RATE}, us = {1, 1000000};
     uint8_t *out[] = {(uint8_t *)pcm};

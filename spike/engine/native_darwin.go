@@ -50,7 +50,7 @@ func OpenReader(path string) (*Reader, error) {
 }
 
 func OpenReaderSize(path string, width, height int) (*Reader, error) {
-	if width < 2 || height < 2 || width > Width || height > Height || width%2 != 0 || height%2 != 0 {
+	if width < 2 || height < 2 || width > Width || height > Width || width%2 != 0 || height%2 != 0 {
 		return nil, errors.New("invalid decode size")
 	}
 	s := C.CString(path)
@@ -137,23 +137,36 @@ func (m *mixer) texture(bounds geom.Rect, generation uint64) paint.ExternalTextu
 	}
 }
 
-type Exporter struct{ ptr *C.Exporter }
+type Exporter struct {
+	ptr   *C.Exporter
+	bytes int
+}
 
 func OpenExporter(path string) (*Exporter, error) {
+	return openExporter(path, Width, Height, false)
+}
+
+func OpenRGBAExporter(path string, width, height int) (*Exporter, error) {
+	return openExporter(path, width, height, true)
+}
+
+func openExporter(path string, width, height int, rgba bool) (*Exporter, error) {
 	s := C.CString(path)
 	defer C.free(unsafe.Pointer(s))
 	var code C.int
-	ptr := C.export_open(s, &code)
+	ptr := C.export_open_size(s, C.int(width), C.int(height), flag(rgba), &code)
 	if ptr == nil {
 		return nil, fmt.Errorf("open export %s: %w", path, status(code))
 	}
-	return &Exporter{ptr: ptr}, nil
+	return &Exporter{ptr: ptr, bytes: width * height * 4}, nil
 }
 
 func (e *Exporter) Close() { C.export_close(e.ptr) }
 
 func (e *Exporter) Video(bgra []byte) error {
-	checkFrame(bgra)
+	if len(bgra) != e.bytes {
+		return errors.New("invalid encoder frame size")
+	}
 	return status(C.export_video(e.ptr, bytePointer(bgra)))
 }
 
@@ -193,6 +206,12 @@ func (a *AudioReader) Next(originUS int64, pcm []int16) (offset int64, frames in
 }
 
 func (a *AudioReader) Close() { C.audio_close(a.ptr) }
+
+func (a *AudioReader) Info() (start, duration int64, err error) {
+	var begin, length C.int64_t
+	err = status(C.audio_info(a.ptr, &begin, &length))
+	return int64(begin), int64(length), err
+}
 
 type Playback struct{ ptr *C.Playback }
 

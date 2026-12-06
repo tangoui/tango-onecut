@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+	"time"
 
 	"yijian/internal/edit"
 	"yijian/spike/engine"
@@ -51,37 +52,50 @@ var blackPicture = func() *image.RGBA {
 }()
 
 type previewPool struct {
-	readers map[int]*Preview
-	order   []int
-	proxies map[int]*proxy
+	readers  map[int]*Preview
+	order    []int
+	proxies  map[int]*proxy
+	renderer sceneRenderer
 }
 
-func (p *previewPool) frame(project edit.Project, frame int) (picture, error) {
-	c, n, ok := project.Sample(frame)
-	if !ok {
-		return picture{blackPicture, -1}, nil
+func (p *previewPool) frame(project edit.Project, frame, short int) (picture, error) {
+	w, h := project.Ratio.Dimensions(short)
+	return p.renderer.frame(project, frame, short, func(c edit.Item, n int) (picture, error) {
+		a, _ := project.Asset(c.Asset)
+		return p.source(c.ID, a, n, w, h)
+	})
+}
+
+func (p *previewPool) source(clip int, a edit.Asset, n, w, h int) (picture, error) {
+	r := p.readers[clip]
+	if r != nil && (r.width != w || r.height != h) {
+		r.source.reader.Close()
+		delete(p.readers, clip)
+		i := slices.Index(p.order, clip)
+		p.order = slices.Delete(p.order, i, i+1)
+		r = nil
 	}
-	a, _ := project.Asset(c.Asset)
-	r := p.readers[a.ID]
 	if r == nil {
-		if len(p.order) == 2 {
+		if len(p.order) == edit.MaxLanes+1 {
 			id := p.order[0]
 			p.readers[id].source.reader.Close()
 			delete(p.readers, id)
 			p.order = p.order[1:]
 		}
 		var err error
-		r, err = newPreview(a.Path)
+		r, err = newPreviewSize(a.Path, w, h)
 		if err != nil {
 			return picture{}, err
 		}
-		p.readers[a.ID] = r
+		p.readers[clip] = r
 	} else {
-		i := slices.Index(p.order, a.ID)
+		i := slices.Index(p.order, clip)
 		p.order = slices.Delete(p.order, i, i+1)
 	}
-	p.order = append(p.order, a.ID)
-	r.proxy = p.proxies[a.ID]
+	p.order = append(p.order, clip)
+	if w == previewWidth && h == previewHeight {
+		r.proxy = p.proxies[a.ID]
+	}
 	return r.at(sourcePTS(n, r.source.info), true)
 }
 
@@ -119,6 +133,7 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 			for _, p := range pool.proxies {
 				p.close()
 			}
+			pool.renderer.close()
 		}()
 		workers.Go(func() {
 			paths := make(map[int]string)
@@ -132,7 +147,7 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				if ctx.Err() != nil || budget <= 0 {
 					return
 				}
-				if asset.size < 0 {
+				if asset.size < 0 || asset.Audio {
 					continue
 				}
 				p, err := makeProxyBudget(ctx, asset.Path, "", budget)
@@ -148,6 +163,19 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				}
 			}
 		})
+		var cached update
+		var serial uint64
+		var nextFrame, nextShort int
+		makePicture := func(op request, frame int) update {
+			now := time.Now()
+			pic, err := pool.frame(op.project, frame, op.short)
+			u := update{frame: pic, err: err}
+			if op.surface && pic.img != nil {
+				u.surface = engine.NewPreviewSurface(pic.img)
+			}
+			u.renderTime = time.Since(now)
+			return u
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -156,17 +184,27 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				pool.proxies[r.id] = r.proxy
 				send(update{asset: r.id, proxy: true})
 			case op := <-s.in:
-				pic, err := pool.frame(op.project, op.frame)
-				send(update{frame: pic, serial: op.serial, err: err})
+				u := cached
+				if !op.playing || op.serial != serial || op.frame != nextFrame || op.short != nextShort || u.frame.img == nil {
+					u = makePicture(op, op.frame)
+				}
+				u.serial = op.serial
+				cached = update{}
+				send(u)
+				if op.playing && op.frame+1 < op.project.Length() && len(s.in) == 0 {
+					serial, nextFrame, nextShort = op.serial+1, op.frame+1, op.short
+					cached = makePicture(op, nextFrame)
+					continue
+				}
 				c, _, _ := op.project.Sample(op.frame)
-				if pool.proxies[c.Asset] != nil {
+				if op.short == 360 && pool.proxies[c.Asset] != nil && !op.project.HasSecondary() && len(op.project.Transitions) == 0 {
 					for _, offset := range []int{1, -1, 2} {
 						next, _, _ := op.project.Sample(op.frame + offset)
 						if ctx.Err() != nil || len(s.in) > 0 {
 							break
 						}
 						if pool.proxies[next.Asset] != nil {
-							_, _ = pool.frame(op.project, op.frame+offset)
+							_, _ = pool.frame(op.project, op.frame+offset, op.short)
 						}
 					}
 				}
@@ -185,15 +223,18 @@ func prepareVisuals(ctx context.Context, assets []sourceStamp, paths map[int]str
 		if a.size < 0 {
 			continue
 		}
-		visual := &Visual{Thumbs: makeThumbs(ctx, a.Asset)}
+		visual := &Visual{}
+		if !a.Audio {
+			visual.Thumbs = makeThumbs(ctx, a.Asset)
+		}
 		send(update{asset: a.ID, visual: visual})
 		need := int64(a.Frames) * frameSamples * 4
 		if need > budget {
 			continue
 		}
-		info, _, err := Probe(a.Path)
+		origin, err := audioOrigin(a.Asset)
 		if err == nil {
-			paths[a.ID], err = audioFile(ctx, a.Path, info.StartUS, a.Frames, "")
+			paths[a.ID], err = audioFile(ctx, a.Path, origin, a.Frames, "")
 		}
 		if err != nil {
 			send(update{asset: a.ID, err: err})

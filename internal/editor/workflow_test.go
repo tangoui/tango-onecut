@@ -202,6 +202,7 @@ func TestNativeDraftWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	click(t, d, "导出")
+	click(t, d, "选择保存位置")
 	waitFrame(t, d, func() bool { return !editor.Exporting() })
 	if !strings.HasPrefix(editor.Status, "已导出") {
 		t.Fatalf("export: %s", editor.Status)

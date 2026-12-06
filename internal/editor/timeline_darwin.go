@@ -261,7 +261,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		if clip.End() < first || clip.Start > last {
 			continue
 		}
-		v.paintClip(l, r, p, clip)
+		v.paintClip(l, r, p, clip, style)
 	}
 	l.Pop()
 	if head := t.x(v.Editor.Head); head >= base && head <= r.Right() {
@@ -273,7 +273,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 	}
 }
 
-func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item) {
+func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item, style text.Style) {
 	t := &v.timelineUI
 	x, y := t.x(c.Start), r.Y+rulerHeight+float32(c.Track)*laneHeight+2
 	w := max(1, t.x(c.End())-x-2)
@@ -313,6 +313,16 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		for _, px := range []float32{x + 2, x + w - 2} {
 			l.Line(geom.Pt(px, y+7), geom.Pt(px, y+31), 2, accent)
 		}
+	}
+	kind := map[edit.ItemKind]string{edit.TextItem: "文字", edit.StickerItem: "贴纸", edit.MusicItem: "配乐"}[c.Kind]
+	if kind != "" && w >= 30 {
+		col := color.NRGBA{R: 239, G: 241, B: 246, A: 255}
+		l.Glyphs(geom.Pt(x+6, y+5), text.Shape(kind, style, text.Options{}).Glyphs, col)
+	}
+	if edge, ok := p.Transition(c.ID); ok {
+		width := min(w, max(1, t.x(c.Start+edge.Frames)-x))
+		col := color.NRGBA{R: 240, G: 180, B: 60, A: 230}
+		l.Fill(geom.R(x, y, width, 4), geom.Radii{}, col)
 	}
 	l.Pop()
 }

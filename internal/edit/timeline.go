@@ -7,7 +7,7 @@ import (
 	"sort"
 )
 
-const MaxLanes = 4
+const MaxLanes = 5
 const MaxAssets = 32
 const MaxFrames = FPS * 60 * 60 * 12
 const MaxItems = 10000
@@ -16,17 +16,21 @@ type Asset struct {
 	ID     int    `json:"id"`
 	Path   string `json:"path"`
 	Frames int    `json:"frames"`
+	Audio  bool   `json:"audio,omitempty"`
 }
 
 type Item struct {
-	ID       int  `json:"id"`
-	Asset    int  `json:"asset"`
-	Track    int  `json:"track"`
-	Start    int  `json:"start"`
-	In       int  `json:"in"`
-	Duration int  `json:"duration"`
-	Frozen   bool `json:"frozen,omitempty"`
-	Anchor   int  `json:"anchor,omitempty"`
+	ID       int      `json:"id"`
+	Asset    int      `json:"asset"`
+	Track    int      `json:"track"`
+	Start    int      `json:"start"`
+	In       int      `json:"in"`
+	Duration int      `json:"duration"`
+	Frozen   bool     `json:"frozen,omitempty"`
+	Anchor   int      `json:"anchor,omitempty"`
+	Kind     ItemKind `json:"kind,omitempty"`
+	Text     string   `json:"text,omitempty"`
+	Style    Style    `json:"style,omitzero"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -129,19 +133,18 @@ func (p Project) validate() error {
 		return errors.New("草稿版本或容量无效")
 	}
 	ids := make(map[int]bool)
-	assets := make(map[int]int)
+	assets := make(map[int]Asset)
 	main := make(map[int]bool)
 	for _, a := range p.Assets {
 		if a.ID <= 0 || a.ID >= p.NextID || ids[a.ID] || a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames {
 			return errors.New("草稿含有无效素材")
 		}
-		ids[a.ID], assets[a.ID] = true, a.Frames
+		ids[a.ID], assets[a.ID] = true, a
 	}
 	prevTrack, prevEnd := 0, 0
 	for _, c := range p.Items {
 		if c.Track < prevTrack || c.Track >= p.Lanes || c.ID <= 0 || c.ID >= p.NextID || ids[c.ID] ||
-			c.Start < 0 || c.Start > MaxFrames || c.Duration <= 0 || c.Duration > MaxFrames-c.Start ||
-			c.In < 0 || c.In >= assets[c.Asset] || (!c.Frozen && c.Duration > assets[c.Asset]-c.In) {
+			c.Start < 0 || c.Start > MaxFrames || c.Duration <= 0 || c.Duration > MaxFrames-c.Start || !c.valid(assets[c.Asset]) {
 			return errors.New("草稿含有无效片段")
 		}
 		if c.Track != prevTrack {
@@ -157,7 +160,7 @@ func (p Project) validate() error {
 		ids[c.ID] = true
 		prevTrack, prevEnd = c.Track, c.End()
 	}
-	return nil
+	return p.validateScene()
 }
 
 // Apply the main clip's displacement to each anchored child once per edit.
@@ -197,7 +200,9 @@ func (h *History) finish(p Project) bool {
 		}
 	}
 	p.sort()
+	p.pruneTransitions()
 	if p.validate() != nil || (p.Magnet == h.current.Magnet && p.Lanes == h.current.Lanes &&
+		p.Ratio == h.current.Ratio && slices.Equal(p.Transitions, h.current.Transitions) &&
 		slices.Equal(p.Items, h.current.Items) && slices.Equal(p.Assets, h.current.Assets)) {
 		return false
 	}
@@ -223,7 +228,7 @@ func (h *History) AddLane() bool {
 func (h *History) Add(asset, start, track, duration int) (int, bool) {
 	p := h.Project()
 	a, ok := p.Asset(asset)
-	if !ok || start < 0 || track < 0 || track >= MaxLanes {
+	if !ok || a.Audio || start < 0 || track < 0 || track >= MaxLanes {
 		return 0, false
 	}
 	p.Lanes = max(p.Lanes, track+1)
@@ -279,13 +284,13 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 		a, _ := p.Asset(c.Asset)
 		if left {
 			low := 0
-			if !c.Frozen {
+			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
 				low = max(0, c.Start-c.In)
 			}
 			edge = max(low, min(edge, c.End()-1))
 			delta := edge - c.Start
 			c.Start, c.Duration = edge, c.Duration-delta
-			if !c.Frozen {
+			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
 				c.In += delta
 			}
 			if c.Track == 0 && p.Magnet {
@@ -293,7 +298,7 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 			}
 		} else {
 			limit := MaxFrames - c.Start
-			if !c.Frozen {
+			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
 				limit = a.Frames - c.In
 			}
 			c.Duration = max(1, min(edge-c.Start, limit))
@@ -315,7 +320,7 @@ func split(p *Project, i, at int) Item {
 	right.ID, right.Start = p.id(), at
 	right.Duration = c.End() - at
 	p.Items[i].Duration = at - c.Start
-	if !c.Frozen {
+	if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
 		right.In += at - c.Start
 	}
 	for j, child := range p.Items {
@@ -341,7 +346,7 @@ func (h *History) SplitItem(id, at int) bool {
 func (h *History) Freeze(id, at, duration int) bool {
 	p := h.Project()
 	for i, c := range p.Items {
-		if c.ID != id || c.Frozen || at < c.Start || at >= c.End() || duration <= 0 {
+		if c.ID != id || c.Frozen || c.Kind != "" || at < c.Start || at >= c.End() || duration <= 0 {
 			continue
 		}
 		if at > c.Start {
