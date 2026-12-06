@@ -1,8 +1,8 @@
 //go:build cgo && (darwin || windows || (linux && !android))
 
 #include "native.h"
+#include "input.h"
 #include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
 #include <libavutil/cpu.h>
 #include <libavutil/display.h>
 #include <libswscale/swscale.h>
@@ -11,6 +11,7 @@
 
 struct Reader {
     AVFormatContext *format;
+    AVIOContext *io;
     AVCodecContext *codec;
     AVStream *stream;
     AVPacket *packet;
@@ -28,7 +29,7 @@ void reader_close(Reader *r) {
     av_frame_free(&r->ahead);
     av_packet_free(&r->packet);
     avcodec_free_context(&r->codec);
-    avformat_close_input(&r->format);
+    media_input_close(&r->format, &r->io);
     sws_freeContext(r->scale);
     av_free(r->rotated);
     av_free(r);
@@ -43,7 +44,7 @@ Reader *reader_open_size(const char *path, int width, int height, int *err) {
     const AVCodec *type = NULL;
     *err = AVERROR(ENOMEM);
     if (!r) return NULL;
-    if ((*err = avformat_open_input(&r->format, path, NULL, NULL)) < 0 ||
+    if ((*err = media_input_open(&r->format, &r->io, path)) < 0 ||
         (*err = avformat_find_stream_info(r->format, NULL)) < 0) goto fail;
     int index = av_find_best_stream(r->format, AVMEDIA_TYPE_VIDEO, -1, -1, &type, 0);
     if ((*err = index) < 0) goto fail;

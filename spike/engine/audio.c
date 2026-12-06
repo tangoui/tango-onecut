@@ -1,12 +1,13 @@
 //go:build cgo && (darwin || windows || (linux && !android))
 
 #include "native.h"
+#include "input.h"
 #include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
 #include <libswresample/swresample.h>
 
 struct AudioReader {
     AVFormatContext *format;
+    AVIOContext *io;
     AVCodecContext *codec;
     AVStream *stream;
     AVPacket *packet;
@@ -22,7 +23,7 @@ void audio_close(AudioReader *r) {
     av_frame_free(&r->frame);
     av_packet_free(&r->packet);
     avcodec_free_context(&r->codec);
-    avformat_close_input(&r->format);
+    media_input_close(&r->format, &r->io);
     av_free(r);
 }
 
@@ -31,7 +32,7 @@ AudioReader *audio_open(const char *path, int *err) {
     const AVCodec *codec = NULL;
     *err = AVERROR(ENOMEM);
     if (!r) return NULL;
-    if ((*err = avformat_open_input(&r->format, path, NULL, NULL)) < 0 ||
+    if ((*err = media_input_open(&r->format, &r->io, path)) < 0 ||
         (*err = avformat_find_stream_info(r->format, NULL)) < 0) goto fail;
     int index = av_find_best_stream(r->format, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
     if ((*err = index) < 0) goto fail;
