@@ -60,9 +60,16 @@ func (v *View) openedDraft() {
 	if err != nil {
 		return
 	}
+	v.recordRecent(path)
+}
+
+func (v *View) recordRecent(path string) {
 	v.recent = slices.DeleteFunc(v.recent, func(recent string) bool { return recent == path })
 	v.recent = append([]string{path}, v.recent...)
-	v.recent = v.recent[:min(24, len(v.recent))]
+	v.persistRecent()
+}
+
+func (v *View) persistRecent() {
 	if v.RecentPath != "" && os.MkdirAll(filepath.Dir(v.RecentPath), 0700) == nil {
 		data, _ := json.Marshal(v.recent)
 		_ = atomicAIWrite(v.RecentPath, data, false)
@@ -96,6 +103,16 @@ func (v *View) recentDrafts() []recentDraft {
 	v.loadRecent()
 	var drafts []recentDraft
 	for _, path := range v.recent {
+		trashed, trashInfo, trashErr := edit.LoadTrashedDraft(path)
+		if v.trashOnly {
+			if trashErr == nil {
+				drafts = append(drafts, recentDraft{path, trashInfo, trashed})
+			}
+			continue
+		}
+		if trashErr == nil {
+			continue
+		}
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
@@ -119,8 +136,9 @@ func (v *View) home(c *ui.Context) {
 				})
 			}, layout.PadVH(0, 6), layout.Gap(10), layout.Middle())
 			ui.Div(c, layout.H(16))
-			homeNav(c, "首页", lucide.House, !v.draftsOnly, func() { v.draftsOnly = false })
-			homeNav(c, "我的草稿", lucide.FolderOpen, v.draftsOnly, func() { v.draftsOnly = true })
+			homeNav(c, "首页", lucide.House, !v.draftsOnly && !v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, false })
+			homeNav(c, "我的草稿", lucide.FolderOpen, v.draftsOnly, func() { v.draftsOnly, v.trashOnly = true, false })
+			homeNav(c, "回收站", lucide.Trash2, v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, true })
 			ui.Spacer(c)
 			ui.Column(c, func() {
 				ui.Text(c, "导出不带水印").Size(12).Strong()
@@ -129,11 +147,15 @@ func (v *View) home(c *ui.Context) {
 		}, layout.W(220), layout.PadVH(18, 12), layout.Gap(4)))
 		ui.Scroll(c, func() {
 			ui.Column(c, func() {
-				if !v.draftsOnly {
+				if !v.draftsOnly && !v.trashOnly {
 					v.homeHero(c, drafts)
 				}
 				ui.Row(c, func() {
-					ui.Text(c, "我的草稿").Size(17).FontFamily(displayFont).Strong()
+					title := "我的草稿"
+					if v.trashOnly {
+						title = "回收站"
+					}
+					ui.Text(c, title).Size(17).FontFamily(displayFont).Strong()
 					ui.Text(c, fmt.Sprint(len(drafts))).Size(11).Color(muted)
 					ui.Spacer(c)
 					ui.Input(c, &v.draftSearch).Width(166).Prefix(lucide.Search).Placeholder("搜索草稿").A11yLabel("搜索草稿").Changed()
@@ -152,6 +174,7 @@ func (v *View) home(c *ui.Context) {
 			}, layout.PadVH(28, 32), layout.Gap(20))
 		}, layout.Grow(1), layout.MinW(0))
 	}, layout.Fill()).Bg(panel).Border(1, line).Radius(12).Clip()
+	v.draftCardDialog(c)
 }
 
 func homeNav(c *ui.Context, name string, glyph *icon.Icon, selected bool, action func()) {
@@ -233,6 +256,8 @@ func (v *View) draftCards(c *ui.Context, drafts []recentDraft) {
 			message = "没有找到匹配的草稿"
 		} else if v.draftsOnly {
 			message = "还没有最近草稿"
+		} else if v.trashOnly {
+			message = "回收站是空的"
 		}
 		ui.Column(c, func() { ui.Text(c, message).Color(muted) }, layout.H(98), layout.Center()).DashedBorder(1, lineStrong).Radius(12)
 		return
@@ -246,22 +271,33 @@ func (v *View) draftCards(c *ui.Context, drafts []recentDraft) {
 	cardWidth := max(158, min(224, (c.Size().W-345)/3))
 	ui.Row(c, func() {
 		for _, d := range filtered {
-			actionBox(c, "打开 "+d.Name, false, toolGhost, func(ink color.NRGBA) {
+			ui.Key(c, d.path, func() {
 				ui.Column(c, func() {
-					if v.recentCovers[d.path] == nil {
-						ui.Icon(c, lucide.Film).Size(28).Color(muted)
+					label := "打开 " + d.Name
+					action := func() { v.openRecent(d.path) }
+					if v.trashOnly {
+						label = d.Name
+						action = func() { v.draftAction = draftCardAction{kind: "restore", draft: d} }
 					}
-					ui.Row(c, func() { ui.Text(c, timecode(d.Length())).Size(10) },
-						layout.Abs(layout.Unset, layout.Unset, 6, 5), layout.PadVH(1, 6)).Bg(shade).Radius(4)
-				}, layout.H(cardWidth*9/16), layout.Center()).Bg(panelAlt).Radius(10).Border(1, line).
-					Paint(func(l *paint.List, r geom.Rect) {
-						if cover := v.recentCovers[d.path]; cover != nil {
-							l.DrawImage(cover, r, geom.Rad(10))
-						}
-					})
-				ui.Text(c, d.Name).Color(ink).Strong().Ellipsis()
-				ui.Text(c, d.info.ModTime().Format("01-02 15:04")).Size(11).Color(muted)
-			}, func() { v.openRecent(d.path) }, layout.W(cardWidth), layout.Gap(5))
+					actionBox(c, label, false, toolGhost, func(ink color.NRGBA) {
+						ui.Column(c, func() {
+							if v.recentCovers[d.path] == nil {
+								ui.Icon(c, lucide.Film).Size(28).Color(muted)
+							}
+							ui.Row(c, func() { ui.Text(c, timecode(d.Length())).Size(10) },
+								layout.Abs(layout.Unset, layout.Unset, 6, 5), layout.PadVH(1, 6)).Bg(shade).Radius(4)
+						}, layout.H(cardWidth*9/16), layout.Center()).Bg(panelAlt).Radius(10).Border(1, line).
+							Paint(func(l *paint.List, r geom.Rect) {
+								if cover := v.recentCovers[d.path]; cover != nil {
+									l.DrawImage(cover, r, geom.Rad(10))
+								}
+							})
+						ui.Text(c, d.Name).Color(ink).Strong().Ellipsis()
+						ui.Text(c, d.info.ModTime().Format("01-02 15:04")).Size(11).Color(muted)
+					}, action, layout.W(cardWidth), layout.Gap(5))
+					ui.Row(c, func() { v.draftCardMenu(c, d) }, layout.Abs(layout.Unset, 7, 7, layout.Unset))
+				}, layout.W(cardWidth))
+			})
 		}
 	}, layout.WrapItems(), layout.Gap(16))
 }

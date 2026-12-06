@@ -255,6 +255,10 @@ func (h *History) Redo() bool {
 }
 
 func parse(path string) (Project, []byte, error) {
+	return parseDraftAt(path, filepath.Dir(path))
+}
+
+func parseDraftAt(path, assetDir string) (Project, []byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Project{}, nil, err
@@ -293,7 +297,7 @@ func parse(path string) (Project, []byte, error) {
 		return p, nil, err
 	}
 	for i, a := range p.Assets {
-		p.Assets[i].Path = resolveAssetPath(filepath.Dir(path), a.Path)
+		p.Assets[i].Path = resolveAssetPath(assetDir, a.Path)
 	}
 	p.refreshLegacy()
 	return p, data, nil
@@ -328,8 +332,29 @@ func Load(path string) (Project, bool, error) {
 }
 
 func Save(path string, p Project) error {
-	if err := p.validate(); err != nil {
+	data, err := draftData(path, p)
+	if err != nil {
 		return err
+	}
+	if _, previous, err := parse(path); err == nil {
+		if err := atomicWrite(path+".bak", previous, false); err != nil {
+			return err
+		}
+	}
+	return atomicWrite(path, data, false)
+}
+
+func Create(path string, p Project) error {
+	data, err := draftData(path, p)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(path, data, true)
+}
+
+func draftData(path string, p Project) ([]byte, error) {
+	if err := p.validate(); err != nil {
+		return nil, err
 	}
 	dir := filepath.Dir(path)
 	p = clone(p)
@@ -340,26 +365,7 @@ func Save(path string, p Project) error {
 		}
 	}
 	data, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
-	if _, previous, err := parse(path); err == nil {
-		if err := atomicWrite(path+".bak", previous, false); err != nil {
-			return err
-		}
-	}
-	return atomicWrite(path, append(data, '\n'), false)
-}
-
-func Create(path string, p Project) error {
-	if err := p.validate(); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicWrite(path, append(data, '\n'), true)
+	return append(data, '\n'), err
 }
 
 func atomicWrite(path string, data []byte, exclusive bool) error {

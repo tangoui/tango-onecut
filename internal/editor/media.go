@@ -259,55 +259,50 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 }
 
 func exportScene(ctx context.Context, p edit.Project, path string, short int, progress func(float64), observe func(int, *image.RGBA)) error {
+	options := defaultExportOptions()
+	options.Short = short
+	return exportWithOptions(ctx, p, path, options, progress, observe)
+}
+
+func exportWithOptions(ctx context.Context, p edit.Project, path string, options exportOptions, progress func(float64), observe func(int, *image.RGBA)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !strings.EqualFold(filepath.Ext(path), ".mp4") {
-		return errors.New("请选择 .mp4 输出文件")
+	settings, err := options.settings(p.Ratio)
+	if err != nil {
+		return err
+	}
+	extension := "." + string(options.Format)
+	if !strings.EqualFold(filepath.Ext(path), extension) {
+		return fmt.Errorf("请选择 %s 输出文件", extension)
 	}
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("输出已存在: %w", os.ErrExist)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if short != 720 && short != 1080 {
-		return errors.New("支持 720p 或 1080p 导出")
-	}
-	for _, c := range p.Items {
-		if c.Asset == 0 || !p.ItemAudible(c) && !p.ItemVisible(c) {
-			continue
-		}
-		a, _ := p.Asset(c.Asset)
-		if err := a.Check(); err != nil {
-			return err
-		}
-	}
-	total := p.Length()
-	if total == 0 {
-		return errors.New("时间线上没有可导出的片段")
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".yijian-export-*.mp4")
+	f, err := os.CreateTemp(filepath.Dir(path), ".yijian-export-*"+extension)
 	if err != nil {
 		return err
 	}
 	temp := f.Name()
 	defer os.Remove(temp)
-	if err := f.Close(); err != nil {
-		return err
-	}
-
-	paths, err := prepareAudio(ctx, p, "")
-	if err != nil {
-		return err
-	}
-	defer removeAudio(paths)
-	audio, err := newSampleMixer(ctx, p, paths, 0)
-	if err != nil {
-		return err
-	}
-	defer audio.close()
-	if err := encode(ctx, p, short, audio, temp, progress, observe); err != nil {
-		return err
+	if options.Format == exportSRT {
+		if len(p.Captions) == 0 {
+			_ = f.Close()
+			return errors.New("没有可导出的字幕")
+		}
+		_, writeErr := f.Write(srt(p.Captions))
+		if err := errors.Join(writeErr, f.Close()); err != nil {
+			return err
+		}
+	} else {
+		if err := f.Close(); err != nil {
+			return err
+		}
+		if err := exportMedia(ctx, p, temp, options, settings, progress, observe); err != nil {
+			return err
+		}
 	}
 	ready, err := os.OpenFile(temp, os.O_RDWR, 0)
 	if err != nil {
@@ -324,17 +319,69 @@ func exportScene(ctx context.Context, p edit.Project, path string, short int, pr
 	return os.Link(temp, path)
 }
 
-func encode(ctx context.Context, p edit.Project, short int, audio *sampleMixer, path string, progress func(float64), observe func(int, *image.RGBA)) error {
-	w, h := p.Ratio.Dimensions(short)
-	exporter, err := engine.OpenRGBAExporter(path, w, h)
+func exportMedia(ctx context.Context, p edit.Project, temp string, options exportOptions, settings engine.ExportSettings, progress func(float64), observe func(int, *image.RGBA)) error {
+	if p.Length() == 0 {
+		return errors.New("时间线上没有可导出的片段")
+	}
+	for _, c := range p.Items {
+		if c.Asset != 0 && (p.ItemAudible(c) || options.video() && p.ItemVisible(c)) {
+			a, _ := p.Asset(c.Asset)
+			if err := a.Check(); err != nil {
+				return err
+			}
+		}
+	}
+	exporter, err := engine.OpenConfiguredExporter(temp, settings)
+	if err != nil {
+		return videoEncoderError(options.HEVC && options.video(), err)
+	}
+	defer exporter.Close()
+	paths, err := prepareAudio(ctx, p, "")
 	if err != nil {
 		return err
 	}
-	defer exporter.Close()
+	defer removeAudio(paths)
+	audio, err := newSampleMixer(ctx, p, paths, 0)
+	if err != nil {
+		return err
+	}
+	defer audio.close()
+	if !options.BurnCaptions {
+		p.Captions = nil
+	}
+	return encodeMedia(ctx, p, options, audio, exporter, progress, observe)
+}
+
+func encodeMedia(ctx context.Context, p edit.Project, options exportOptions, audio *sampleMixer, exporter *engine.Exporter, progress func(float64), observe func(int, *image.RGBA)) error {
 	block := exporter.AudioSize()
 	pcm := make([]int16, 2*block)
 	total := p.Length()
-	totalSamples, wrote := total*frameSamples, 0
+	totalSamples, wrote := int64(total)*frameSamples, int64(0)
+	writeAudio := func(until int64) error {
+		for wrote < until {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			n := int(min(int64(block), totalSamples-wrote))
+			if err := audio.take(pcm[:n*2]); err != nil {
+				return err
+			}
+			if err := exporter.AudioStereo(pcm[:n*2]); err != nil {
+				return err
+			}
+			wrote += int64(n)
+			if !options.video() && progress != nil {
+				progress(float64(wrote) / float64(totalSamples) * 0.99)
+			}
+		}
+		return nil
+	}
+	if !options.video() {
+		if err := writeAudio(totalSamples); err != nil {
+			return err
+		}
+		return exporter.Finish()
+	}
 	pool := previewPool{readers: make(map[int]*Preview)}
 	defer func() {
 		for _, r := range pool.readers {
@@ -342,13 +389,22 @@ func encode(ctx context.Context, p edit.Project, short int, audio *sampleMixer, 
 		}
 		pool.renderer.close()
 	}()
-	for frame := range total {
+	fps := options.FPS
+	frames := (total*fps + edit.FPS - 1) / edit.FPS
+	var pic picture
+	previous := -1
+	for frame := range frames {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		pic, err := pool.frame(p, frame, short)
-		if err != nil {
-			return err
+		source := frame * edit.FPS / fps
+		if source != previous {
+			var err error
+			pic, err = pool.frame(p, source, options.shortSide())
+			if err != nil {
+				return err
+			}
+			previous = source
 		}
 		if observe != nil {
 			observe(frame, pic.img)
@@ -356,18 +412,11 @@ func encode(ctx context.Context, p edit.Project, short int, audio *sampleMixer, 
 		if err := exporter.Video(pic.img.Pix); err != nil {
 			return err
 		}
-		for wrote < (frame+1)*frameSamples {
-			n := min(block, totalSamples-wrote)
-			if err := audio.take(pcm[:n*2]); err != nil {
-				return err
-			}
-			if err := exporter.AudioStereo(pcm[:n*2]); err != nil {
-				return err
-			}
-			wrote += n
+		if err := writeAudio(min(totalSamples, int64(frame+1)*engine.SampleRate/int64(fps))); err != nil {
+			return err
 		}
 		if progress != nil {
-			progress(float64(frame+1) / float64(total) * 0.99)
+			progress(float64(frame+1) / float64(frames) * 0.99)
 		}
 	}
 	if err := ctx.Err(); err != nil {

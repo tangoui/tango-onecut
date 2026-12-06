@@ -20,7 +20,7 @@ func TestTextInspectorPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := &View{Editor: e}
-	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1600, Height: 1000, Theme: Theme(), Accessibility: true})
+	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
 	e.SetWake(d.Runner().Invalidate)
 	d.Frame()
 	click(t, d, "文本")
@@ -42,6 +42,10 @@ func TestTextInspectorPreview(t *testing.T) {
 	click(t, d, "取消")
 	waitFrame(t, d, func() bool { return e.PictureSeq == e.serial && channelDelta(e.Picture, base) == 0 })
 	changeText("DEF")
+	apply, ok := d.A11yFind(a11y.RoleButton, "应用")
+	if !ok || apply.Bounds.X+apply.Bounds.W > 1150 {
+		t.Fatalf("clipped Apply button: %+v", apply)
+	}
 	click(t, d, "应用")
 	if e.Project().Items[0].Text == original.Text {
 		t.Fatal("apply did not save the edited text")
@@ -53,6 +57,44 @@ func TestTextInspectorPreview(t *testing.T) {
 	e.Redo()
 	if e.Project().Items[0].Text == original.Text {
 		t.Fatal("redo did not restore edited clip")
+	}
+}
+
+func TestCanvasTracksSelectedStickerPreview(t *testing.T) {
+	e := NewController()
+	defer e.Close()
+	if err := e.NewDraft(filepath.Join(t.TempDir(), "stickers.yijian")); err != nil {
+		t.Fatal(err)
+	}
+	v := &View{Editor: e}
+	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
+	e.SetWake(d.Runner().Invalidate)
+	d.Frame()
+	click(t, d, "贴纸分类")
+	click(t, d, "添加闪电")
+	lower := e.SelectedID
+	e.AddOverlay(edit.StickerItem, "star")
+	upper := e.SelectedID
+	star, _ := e.Project().Item(upper)
+	style := star.Appearance()
+	style.X = -20
+	e.Style(star.ID, style, star.Text)
+	waitFrame(t, d, func() bool { return e.Picture != nil && e.PictureSeq == e.serial })
+	d.Frame()
+	topBox := v.canvasBox
+	e.Select(lower)
+	d.Frame()
+	if v.canvasBox.Empty() || topBox.Empty() || v.canvasBox.Center().X <= topBox.Center().X || v.canvasRotate.Empty() {
+		t.Fatalf("selection did not follow lower sticker, lower %v upper %v", v.canvasBox, topBox)
+	}
+	// A live transform moves the selected geometry before it reaches history.
+	v.inspectorUI.style.X = 4
+	d.Frame()
+	if got := (v.canvasBox.Center().X - v.Stage.X) / v.Stage.W; got < .53 || got > .55 {
+		t.Fatalf("selection did not follow live transform: %.3f", got)
+	}
+	if _, ok := d.A11yFind(a11y.RoleButton, "添加星形"); !ok {
+		t.Fatal("star button missing its accessible name")
 	}
 }
 

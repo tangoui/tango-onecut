@@ -33,6 +33,14 @@ uintptr_t surface_from_rgba(const uint8_t *pixels,int width,int height);
 typedef struct Exporter Exporter;
 Exporter *export_open(const char *path, int *err);
 Exporter *export_open_size(const char *path, int width, int height, int rgba, int *err);
+typedef struct {
+    int width, height, fps, rgba;
+    int64_t bitrate;
+    int hevc;
+    const char *muxer;
+} ExportOptions;
+Exporter *export_open_options(const char *path, const ExportOptions *opts, int *err);
+const char *export_probe_video(const ExportOptions *opts, int *err);
 void export_close(Exporter *e);
 const char *export_encoder(Exporter *e);
 int export_video(Exporter *e, const uint8_t *bgra);

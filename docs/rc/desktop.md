@@ -8,4 +8,6 @@ Ubuntu 24.04 可按架构安装 `yijian_0.1.0_arm64.deb` 或 `yijian_0.1.0_amd64
 
 FFmpeg 是动态链接的 8.1.4 LGPL 2.1 或更新版本构建。Windows 的五个 DLL 在应用目录，Linux 的五个共享库在 `/usr/lib/yijian/lib`。停用应用后可用对应 ABI 的自建共享库替换，恢复时从原包还原。包的相邻位置提供 FFmpeg 对应源码与构建脚本。Linux 通过系统提供的 `libopenh264-7` 回退，许可证以系统包为准。
 
-Whisper.cpp 及 tiny 多语权重使用 MIT 许可。PP-HumanSeg 使用 Apache-2.0 许可。CPU ONNX Runtime 及 Go 包使用 MIT 许可，附带上游第三方声明。malgo 依其 LICENSE 提供。FFmpeg、OpenH264 和系统组件的代码许可与 H.264/AAC 专利许可分别适用。Windows 优先用系统 Media Foundation 硬件编码，其后尝试系统软件编码。Linux 优先用 VA-API，其后用系统 OpenH264。本候选包需要独立确认具体分发地和使用场景的专利许可。
+Whisper.cpp 及 tiny 多语权重使用 MIT 许可。PP-HumanSeg 使用 Apache-2.0 许可。CPU ONNX Runtime 及 Go 包使用 MIT 许可，附带上游第三方声明。malgo 依其 LICENSE 提供。FFmpeg、OpenH264 和系统组件的代码许可与 H.264、HEVC、AAC 专利许可分别适用。本候选包需要独立确认具体分发地和使用场景的专利许可。
+
+Windows 先尝试 Media Foundation 硬件编码，再尝试同一编码格式的系统软件编码。HEVC 取决于系统已注册的硬件或软件编码器，软件编码可能需要安装系统 HEVC 扩展。Linux 先尝试 VA-API，H.264 可回退到系统 OpenH264。HEVC 编码器打开失败时，导出面板显示系统或驱动状态并禁用 HEVC。

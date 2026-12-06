@@ -49,7 +49,7 @@ func OpenReader(path string) (*Reader, error) {
 }
 
 func OpenReaderSize(path string, width, height int) (*Reader, error) {
-	if width < 2 || height < 2 || width > Width || height > Width || width%2 != 0 || height%2 != 0 {
+	if width < 2 || height < 2 || width > 4096 || height > 4096 || width%2 != 0 || height%2 != 0 {
 		return nil, errors.New("invalid decode size")
 	}
 	s := C.CString(path)
@@ -114,6 +114,40 @@ type PlaybackSpan struct {
 type Exporter struct {
 	ptr   *C.Exporter
 	bytes int
+}
+
+type ExportSettings struct {
+	Width, Height, FPS int
+	Bitrate            int64
+	HEVC               bool
+	Muxer              string
+}
+
+func (s ExportSettings) native(muxer *C.char, rgba bool) C.ExportOptions {
+	return C.ExportOptions{width: C.int(s.Width), height: C.int(s.Height), fps: C.int(s.FPS),
+		rgba: flag(rgba), bitrate: C.int64_t(s.Bitrate), hevc: flag(s.HEVC), muxer: muxer}
+}
+
+func ProbeVideoEncoder(s ExportSettings) (string, error) {
+	muxer := C.CString(s.Muxer)
+	defer C.free(unsafe.Pointer(muxer))
+	opts := s.native(muxer, true)
+	var code C.int
+	name := C.export_probe_video(&opts, &code)
+	return C.GoString(name), status(code)
+}
+
+func OpenConfiguredExporter(path string, s ExportSettings) (*Exporter, error) {
+	muxer, output := C.CString(s.Muxer), C.CString(path)
+	defer C.free(unsafe.Pointer(muxer))
+	defer C.free(unsafe.Pointer(output))
+	opts := s.native(muxer, true)
+	var code C.int
+	ptr := C.export_open_options(output, &opts, &code)
+	if ptr == nil {
+		return nil, fmt.Errorf("open export %s: %w", path, status(code))
+	}
+	return &Exporter{ptr: ptr, bytes: s.Width * s.Height * 4}, nil
 }
 
 func OpenExporter(path string) (*Exporter, error) {

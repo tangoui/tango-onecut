@@ -54,6 +54,7 @@ type exportJob struct {
 	progress atomic.Uint32
 	err      error
 	path     string
+	started  time.Time
 }
 
 type playbackClock interface {
@@ -74,49 +75,51 @@ type mixResult struct {
 }
 
 type Controller struct {
-	history          *edit.History
-	path             string
-	Source           string
-	Length           int
-	Head             int
-	Selected         int
-	SelectedID       int
-	Picture          *image.RGBA
-	PicturePTS       int64
-	PictureSeq       uint64
-	PictureWork      time.Duration
-	PictureSurface   *engine.PreviewSurface
-	SurfacePreview   bool
-	windowPreview    *engine.WindowPreview
-	previewPath      atomic.Pointer[string]
-	shownPreviewPath string
-	Status           string
-	ProxyReady       bool
-	PreviewShort     int
-	Visuals          map[int]*Visual
-	audio            map[int]string
-	proxies          map[int]bool
-	stamps           []sourceStamp
-	retiring         <-chan struct{}
-	play             playbackClock
-	mixing           *pendingMix
-	mixedFile        string
-	startAudio       func(string, []int64) (playbackClock, error)
-	playStart        int
-	session          *session
-	serial           uint64
-	job              *exportJob
-	exportObserve    func(int, *image.RGBA)
-	propertyPreview  struct{ before, after edit.Item }
-	aiJob            *localJob
-	aiModel          *speechModel
-	aiLast           aiKind
-	aiStatus         string
-	pauseReview      *pauseReview
-	audition         playbackClock
-	auditionEnd      int64
-	auditionTemp     string
-	wake             func()
+	clipClipboard     edit.ClipClipboard
+	propertyClipboard edit.Item
+	history           *edit.History
+	path              string
+	Source            string
+	Length            int
+	Head              int
+	Selected          int
+	SelectedID        int
+	Picture           *image.RGBA
+	PicturePTS        int64
+	PictureSeq        uint64
+	PictureWork       time.Duration
+	PictureSurface    *engine.PreviewSurface
+	SurfacePreview    bool
+	windowPreview     *engine.WindowPreview
+	previewPath       atomic.Pointer[string]
+	shownPreviewPath  string
+	Status            string
+	ProxyReady        bool
+	PreviewShort      int
+	Visuals           map[int]*Visual
+	audio             map[int]string
+	proxies           map[int]bool
+	stamps            []sourceStamp
+	retiring          <-chan struct{}
+	play              playbackClock
+	mixing            *pendingMix
+	mixedFile         string
+	startAudio        func(string, []int64) (playbackClock, error)
+	playStart         int
+	session           *session
+	serial            uint64
+	job               *exportJob
+	exportObserve     func(int, *image.RGBA)
+	propertyPreview   struct{ before, after edit.Item }
+	aiJob             *localJob
+	aiModel           *speechModel
+	aiLast            aiKind
+	aiStatus          string
+	pauseReview       *pauseReview
+	audition          playbackClock
+	auditionEnd       int64
+	auditionTemp      string
+	wake              func()
 }
 
 func NewController() *Controller {
@@ -503,6 +506,14 @@ func (c *Controller) detach() {
 	c.stamps, c.Source = nil, ""
 }
 
+func (c *Controller) closeDraft() {
+	c.stopAI()
+	c.detach()
+	c.history, c.path = nil, ""
+	c.Head, c.Length, c.Selected, c.SelectedID = 0, 0, -1, 0
+	c.propertyPreview.before, c.propertyPreview.after = edit.Item{}, edit.Item{}
+}
+
 func (c *Controller) stopSession() {
 	c.Pause()
 	if c.session != nil {
@@ -659,19 +670,23 @@ func (c *Controller) StartExportSize(path string, short int) {
 }
 
 func (c *Controller) startExport(path string, short int, burnCaptions bool) {
-	if c.job != nil || c.Length == 0 {
+	options := defaultExportOptions()
+	options.Short, options.BurnCaptions = short, burnCaptions
+	c.startConfiguredExport(path, options)
+}
+
+func (c *Controller) startConfiguredExport(path string, options exportOptions) {
+	if c.job != nil || c.Length == 0 && options.Format != exportSRT {
 		return
 	}
 	c.Pause()
 	ctx, cancel := context.WithCancel(context.Background())
-	job := &exportJob{cancel: cancel, finished: make(chan struct{}), path: path}
+	job := &exportJob{cancel: cancel, finished: make(chan struct{}), path: path, started: time.Now()}
 	c.job = job
 	p, wake, observe := c.Project(), c.wake, c.exportObserve
-	if !burnCaptions {
-		p.Captions = nil
-	}
 	go func() {
-		job.err = exportScene(ctx, p, path, short, func(p float64) {
+		defer cancel()
+		job.err = exportWithOptions(ctx, p, path, options, func(p float64) {
 			job.progress.Store(uint32(p * 100))
 		}, observe)
 		close(job.finished)

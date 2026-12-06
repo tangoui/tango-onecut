@@ -139,6 +139,7 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 	e := v.Editor
 	used := slices.ContainsFunc(p.Items, func(it edit.Item) bool { return it.Asset == a.ID })
 	missing := a.Check() != nil
+	pointer, pointerIn := c.Pointer()
 	ui.Column(c, func() {
 		ui.Column(c, func() {
 			if used {
@@ -159,8 +160,16 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 			if !missing {
 				v.assetTargets[a.ID] = geom.R(r.X, r.Y, max(1, r.W-30), r.H)
 			}
-			if visual := e.Visuals[a.ID]; visual != nil && len(visual.Thumbs) > 0 {
-				l.DrawImage(visual.Thumbs[0], r, geom.Rad(7))
+			fraction := float32(0)
+			scrubbing := pointerIn && r.Contains(pointer) && v.libraryRect.Contains(pointer) && v.assetDrag.id == 0 && !v.exportOpen
+			if scrubbing {
+				fraction = (pointer.X - r.X) / r.W
+			}
+			if thumb := e.Visuals[a.ID].thumbnail(int(fraction*float32(a.Frames)), a.Frames); thumb != nil {
+				l.DrawImage(thumb, r, geom.Rad(7))
+				if scrubbing {
+					l.Fill(geom.R(pointer.X, r.Y, 1, r.H), geom.Radii{}, accent)
+				}
 			} else {
 				drawGlyph(l, lucide.Film, r.Center().X-9, r.Center().Y-9, 18, muted)
 			}

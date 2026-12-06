@@ -162,12 +162,8 @@ func (v *View) stickerLibrary(c *ui.Context) {
 	for row := range slices.Chunk(edit.Stickers, 3) {
 		ui.Row(c, func() {
 			for _, p := range row {
-				name := "添加" + p.Name
-				if p.ID == "star" {
-					name = "贴纸"
-				}
 				ui.Key(c, p.ID, func() {
-					overlayTile(c, name, p.Name, overlayThumbnails()[p.ID], func() { v.Editor.AddOverlay(edit.StickerItem, p.ID) })
+					overlayTile(c, "添加"+p.Name, p.Name, overlayThumbnails()[p.ID], func() { v.Editor.AddOverlay(edit.StickerItem, p.ID) })
 				})
 			}
 		}, layout.Gap(5))

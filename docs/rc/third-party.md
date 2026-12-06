@@ -6,3 +6,5 @@
 - Tango 依赖固定于 653f10e6，应用编译使用的 Go 模块及版权声明随候选构建提供。Apple VideoToolbox、AudioToolbox、Metal 和 Vision 来自 macOS，未随包分发。
 
 本说明记录第三方权利和来源。一剪项目的版权主体和公开再分发授权尚待确认。
+
+macOS H.264 与 HEVC 导出使用 VideoToolbox，先尝试硬件编码，再允许系统提供同一编码格式的软件编码。FFmpeg 共享库和系统组件的代码许可与 H.264、HEVC、AAC 的专利许可分别适用。

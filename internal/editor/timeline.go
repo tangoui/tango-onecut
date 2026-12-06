@@ -55,6 +55,8 @@ type trackView struct {
 	scale, offset  float64
 	drag           gesture
 	drop           dropMarker
+	hover          geom.Point
+	hoverIn        bool
 }
 
 func trackRows(p edit.Project) int {
@@ -115,6 +117,7 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 		tool(c, "删除播放头左侧", lucide.PanelLeftClose, !selected, toolGhost, func() { e.CutEdge(true) })
 		tool(c, "删除播放头右侧", lucide.PanelRightClose, !selected, toolGhost, func() { e.CutEdge(false) })
 		tool(c, "删除", lucide.Trash2, !selected, toolGhost, e.Delete)
+		v.timelineClipboard(c, a, selected)
 		tool(c, "定格", lucide.Snowflake, !selected || a.Frozen || a.Kind != "", toolGhost, e.Freeze)
 		tool(c, "叠化", lucide.Blend, !selected || p.TransitionLimit(a.ID) < 2, toolGhost, func() { v.openDissolve(p, a.ID) })
 		toolRule(c)
@@ -239,6 +242,8 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 	}
 	style := c.TextStyle(11, text.Regular)
 	style.FontFamily = "JetBrains Mono, Menlo"
+	t.hover, t.hoverIn = c.Pointer()
+	t.hoverIn = t.hoverIn && t.drag.mode == 0 && v.assetDrag.id == 0 && !v.exportOpen && !e.Exporting()
 	b.Paint(func(l *paint.List, r geom.Rect) { t.rect = r; v.paintTracks(l, r, e.Project(), style) })
 	b.Body(func() {
 		for row, key := range tracksInDisplayOrder(p) {
@@ -646,9 +651,17 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		n := min(8, max(1, int(w/58)))
 		for i := range n {
 			src := c.SourceAt(c.Duration * (2*i + 1) / (2 * n))
-			if len(data.Thumbs) > 0 {
-				idx := min(len(data.Thumbs)-1, src*len(data.Thumbs)/a.Frames)
-				l.DrawImage(data.Thumbs[idx], geom.R(x+float32(i)*w/float32(n), y, w/float32(n), box.H-14), geom.Radii{})
+			if thumb := data.thumbnail(src, a.Frames); thumb != nil {
+				l.DrawImage(thumb, geom.R(x+float32(i)*w/float32(n), y, w/float32(n), box.H-14), geom.Radii{})
+			}
+		}
+		if t.hoverIn && box.Intersect(t.viewport).Contains(t.hover) && float64(t.hover.X) >= t.origin() {
+			offset := max(0, min(c.Duration-1, int(math.Floor(t.timeAt(t.hover.X)))-c.Start))
+			if thumb := data.thumbnail(c.SourceAt(offset), a.Frames); thumb != nil {
+				width := min(w, (box.H-16)*16/9)
+				left := max(x, min(box.Right()-width, t.hover.X-width/2))
+				l.DrawImage(thumb, geom.R(left, y+16, width, box.H-16), geom.Rad(3))
+				l.Fill(geom.R(t.hover.X, y, 1, box.H), geom.Radii{}, accent)
 			}
 		}
 		if len(data.Wave) > 0 && !c.Frozen {

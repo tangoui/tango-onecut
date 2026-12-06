@@ -20,10 +20,10 @@ export PKG_CONFIG_PATH=
   --disable-network --disable-debug --disable-everything \
   --enable-videotoolbox --enable-audiotoolbox \
   --enable-protocol=file --enable-demuxer=mov,wav,mp3,aac \
-  --enable-muxer=mp4 \
+  --enable-muxer=mp4,mov,ipod,wav \
   --enable-parser=h264,hevc,av1,aac,mpegaudio \
   --enable-decoder=h264,hevc,mpeg4,prores,av1,aac,alac,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_s32be,pcm_f32be \
-  --enable-encoder=h264_videotoolbox,aac
+  --enable-encoder=h264_videotoolbox,hevc_videotoolbox,aac,pcm_s16le
 make -j "${YIJIAN_RC_JOBS:-6}"
 make DESTDIR="$out/prefix" install
 cp config.h ffbuild/config.mak "$out/"

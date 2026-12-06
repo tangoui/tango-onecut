@@ -1,6 +1,7 @@
 //go:build cgo && (darwin || windows || (linux && !android))
 
 #include "native.h"
+#include <string.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/opt.h>
@@ -12,6 +13,7 @@ typedef struct {
     AVStream *stream;
     AVFrame *frame;
     int64_t next_pts;
+    int block;
 } Track;
 
 struct Exporter {
@@ -39,8 +41,8 @@ void export_close(Exporter *e) {
     av_free(e);
 }
 
-static int open_track(AVFormatContext *format, Track *t, const char *name, int width, int height,
-                      enum AVPixelFormat pixels, int prefer_hardware) {
+static int open_track(AVFormatContext *format, Track *t, const char *name, const ExportOptions *opts,
+                      enum AVPixelFormat pixels, const char *preference, int preferred) {
     const AVCodec *type = avcodec_find_encoder_by_name(name);
     if (!type) return AVERROR_ENCODER_NOT_FOUND;
     t->codec = avcodec_alloc_context3(type);
@@ -50,18 +52,18 @@ static int open_track(AVFormatContext *format, Track *t, const char *name, int w
     AVFrame *f = t->frame;
     if (format->oformat->flags & AVFMT_GLOBALHEADER) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     if (type->type == AVMEDIA_TYPE_VIDEO) {
-        c->width = f->width = width;
-        c->height = f->height = height;
+        c->width = f->width = opts->width;
+        c->height = f->height = opts->height;
         c->pix_fmt = pixels;
         f->format = pixels == AV_PIX_FMT_VAAPI ? AV_PIX_FMT_NV12 : pixels;
         c->color_range = f->color_range = AVCOL_RANGE_MPEG;
         c->colorspace = f->colorspace = AVCOL_SPC_BT709;
         c->color_primaries = f->color_primaries = AVCOL_PRI_BT709;
         c->color_trc = f->color_trc = AVCOL_TRC_BT709;
-        c->framerate = (AVRational){FPS, 1};
-        c->time_base = (AVRational){1, FPS};
-        c->bit_rate = 24000000LL * width * height / (WIDTH * HEIGHT);
-        c->gop_size = FPS * 2;
+        c->framerate = (AVRational){opts->fps, 1};
+        c->time_base = (AVRational){1, opts->fps};
+        c->bit_rate = opts->bitrate;
+        c->gop_size = opts->fps * 2;
         c->max_b_frames = 0;
         if (pixels == AV_PIX_FMT_VAAPI) {
             AVBufferRef *device = NULL;
@@ -73,41 +75,43 @@ static int open_track(AVFormatContext *format, Track *t, const char *name, int w
             AVHWFramesContext *frames = (AVHWFramesContext *)c->hw_frames_ctx->data;
             frames->format = pixels;
             frames->sw_format = f->format;
-            frames->width = width;
-            frames->height = height;
+            frames->width = c->width;
+            frames->height = c->height;
             frames->initial_pool_size = 12;
             if ((rc = av_hwframe_ctx_init(c->hw_frames_ctx)) < 0) return rc;
         }
-        if (prefer_hardware) {
-            int rc = av_opt_set_int(c->priv_data, "hw_encoding", 1, 0);
+        if (preference) {
+            int rc = av_opt_set_int(c->priv_data, preference, preferred, 0);
             if (rc < 0) return rc;
         }
     } else {
         c->ch_layout = (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
-        c->sample_fmt = f->format = AV_SAMPLE_FMT_FLTP;
+        int pcm = type->id == AV_CODEC_ID_PCM_S16LE;
+        c->sample_fmt = f->format = pcm ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_FLTP;
         c->sample_rate = f->sample_rate = RATE;
         c->time_base = (AVRational){1, RATE};
-        c->bit_rate = 192000;
+        c->bit_rate = pcm ? RATE * 32 : 192000;
         int rc = av_channel_layout_copy(&f->ch_layout, &c->ch_layout);
         if (rc < 0) return rc;
     }
     int rc = avcodec_open2(c, type, NULL);
+    if (rc < 0) return rc;
+    if (type->type == AVMEDIA_TYPE_AUDIO) f->nb_samples = t->block = c->frame_size ? c->frame_size : 1024;
+    rc = av_frame_get_buffer(f, 32);
     if (rc < 0) return rc;
     t->stream = avformat_new_stream(format, NULL);
     if (!t->stream) return AVERROR(ENOMEM);
     t->stream->time_base = c->time_base;
     if (type->type == AVMEDIA_TYPE_VIDEO) {
         t->stream->avg_frame_rate = c->framerate;
-    } else {
-        f->nb_samples = c->frame_size;
+        if (opts->hevc) t->stream->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
     }
-    rc = avcodec_parameters_from_context(t->stream->codecpar, c);
-    if (rc < 0) return rc;
-    return av_frame_get_buffer(f, 32);
+    return avcodec_parameters_from_context(t->stream->codecpar, c);
 }
 
-static int open_video(Exporter *e, const char *name, enum AVPixelFormat pixels, int hardware) {
-    int rc = open_track(e->format, &e->video, name, e->width, e->height, pixels, hardware);
+static int try_video(Exporter *e, const ExportOptions *opts, const char *name, enum AVPixelFormat pixels,
+                     const char *preference, int preferred) {
+    int rc = open_track(e->format, &e->video, name, opts, pixels, preference, preferred);
     if (rc < 0 && !e->video.stream) {
         av_frame_free(&e->video.frame);
         avcodec_free_context(&e->video.codec);
@@ -115,42 +119,70 @@ static int open_video(Exporter *e, const char *name, enum AVPixelFormat pixels, 
     return rc;
 }
 
+static int open_video(Exporter *e, const ExportOptions *opts) {
+#if defined(_WIN32)
+    const char *name = opts->hevc ? "hevc_mf" : "h264_mf";
+    int rc = try_video(e, opts, name, AV_PIX_FMT_NV12, "hw_encoding", 1);
+    if (rc < 0 && !e->video.stream) rc = try_video(e, opts, name, AV_PIX_FMT_NV12, "hw_encoding", 0);
+#elif defined(__linux__)
+    const char *name = opts->hevc ? "hevc_vaapi" : "h264_vaapi";
+    int rc = try_video(e, opts, name, AV_PIX_FMT_VAAPI, NULL, 0);
+    if (rc < 0 && !opts->hevc && !e->video.stream)
+        rc = try_video(e, opts, "libopenh264", AV_PIX_FMT_YUV420P, NULL, 0);
+#else
+    const char *name = opts->hevc ? "hevc_videotoolbox" : "h264_videotoolbox";
+    int rc = try_video(e, opts, name, AV_PIX_FMT_NV12, "allow_sw", 0);
+    if (rc < 0 && !e->video.stream) rc = try_video(e, opts, name, AV_PIX_FMT_NV12, "allow_sw", 1);
+#endif
+    return rc;
+}
+
+const char *export_probe_video(const ExportOptions *opts, int *err) {
+    Exporter *e = av_mallocz(sizeof(*e));
+    if (!e) { *err = AVERROR(ENOMEM); return NULL; }
+    *err = avformat_alloc_output_context2(&e->format, NULL, opts->muxer, NULL);
+    if (*err >= 0) *err = open_video(e, opts);
+    const char *name = *err < 0 ? NULL : export_encoder(e);
+    export_close(e);
+    return name;
+}
+
 Exporter *export_open(const char *path, int *err) {
     return export_open_size(path, WIDTH, HEIGHT, 0, err);
 }
 
 Exporter *export_open_size(const char *path, int width, int height, int rgba, int *err) {
+    ExportOptions opts = {width, height, FPS, rgba, 24000000LL * width * height / (WIDTH * HEIGHT), 0, "mp4"};
+    return export_open_options(path, &opts, err);
+}
+
+Exporter *export_open_options(const char *path, const ExportOptions *opts, int *err) {
     Exporter *e = av_mallocz(sizeof(*e));
     *err = AVERROR(ENOMEM);
     if (!e) return NULL;
-    e->width = width;
-    e->height = height;
+    e->width = opts->width;
+    e->height = opts->height;
     e->packet = av_packet_alloc();
     if (!e->packet) goto fail;
-    if ((*err = avformat_alloc_output_context2(&e->format, NULL, "mp4", path)) < 0) goto fail;
-#if defined(_WIN32)
-    *err = open_video(e, "h264_mf", AV_PIX_FMT_NV12, 1);
-    if (*err < 0 && !e->video.stream) *err = open_video(e, "h264_mf", AV_PIX_FMT_NV12, 0);
-#elif defined(__linux__)
-    *err = open_video(e, "h264_vaapi", AV_PIX_FMT_VAAPI, 0);
-    if (*err < 0 && !e->video.stream) *err = open_video(e, "libopenh264", AV_PIX_FMT_YUV420P, 0);
-#else
-    *err = open_video(e, "h264_videotoolbox", AV_PIX_FMT_YUV420P, 0);
-#endif
-    if (*err < 0) goto fail;
-    if (e->video.codec->hw_frames_ctx && !(e->surface = av_frame_alloc())) {
-        *err = AVERROR(ENOMEM);
-        goto fail;
+    if ((*err = avformat_alloc_output_context2(&e->format, NULL, opts->muxer, path)) < 0) goto fail;
+    if (e->width) {
+        if ((*err = open_video(e, opts)) < 0) goto fail;
+        if (e->video.codec->hw_frames_ctx && !(e->surface = av_frame_alloc())) {
+            *err = AVERROR(ENOMEM);
+            goto fail;
+        }
+        e->scale = sws_getContext(e->width, e->height, opts->rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_BGRA,
+            e->width, e->height, e->video.frame->format, SWS_BILINEAR, NULL, NULL, NULL);
+        if (!e->scale) {
+            *err = AVERROR(ENOMEM);
+            goto fail;
+        }
+        const int *matrix = sws_getCoefficients(SWS_CS_ITU709);
+        if ((*err = sws_setColorspaceDetails(e->scale, matrix, 1, matrix, 0, 0, 1 << 16, 1 << 16)) < 0) goto fail;
     }
-    e->scale = sws_getContext(width, height, rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_BGRA, width, height,
-        e->video.frame->format, SWS_BILINEAR, NULL, NULL, NULL);
-    if (!e->scale) {
-        *err = AVERROR(ENOMEM);
-        goto fail;
-    }
-    const int *matrix = sws_getCoefficients(SWS_CS_ITU709);
-    if ((*err = sws_setColorspaceDetails(e->scale, matrix, 1, matrix, 0, 0, 1 << 16, 1 << 16)) < 0 ||
-        (*err = open_track(e->format, &e->audio, "aac", width, height, AV_PIX_FMT_NONE, 0)) < 0 ||
+    int wav = !strcmp(opts->muxer, "wav");
+    if (wav && (*err = av_opt_set(e->format->priv_data, "rf64", "auto", 0)) < 0) goto fail;
+    if ((*err = open_track(e->format, &e->audio, wav ? "pcm_s16le" : "aac", opts, AV_PIX_FMT_NONE, NULL, 0)) < 0 ||
         (*err = avio_open(&e->format->pb, path, AVIO_FLAG_WRITE)) < 0 ||
         (*err = avformat_write_header(e->format, NULL)) < 0) goto fail;
     return e;
@@ -159,7 +191,7 @@ fail:
     return NULL;
 }
 
-const char *export_encoder(Exporter *e) { return e->video.codec->codec->name; }
+const char *export_encoder(Exporter *e) { return e->video.codec ? e->video.codec->codec->name : e->audio.codec->codec->name; }
 
 static int write_packets(Exporter *e, Track *t, AVFrame *f) {
     int rc = avcodec_send_frame(t->codec, f);
@@ -175,6 +207,7 @@ static int write_packets(Exporter *e, Track *t, AVFrame *f) {
 
 int export_video(Exporter *e, const uint8_t *bgra) {
     Track *t = &e->video;
+    if (!t->codec) return AVERROR(EINVAL);
     AVFrame *f = t->frame;
     int rc = av_frame_make_writable(f);
     if (rc < 0) return rc;
@@ -194,12 +227,13 @@ int export_video(Exporter *e, const uint8_t *bgra) {
     return write_packets(e, t, f);
 }
 
-int export_audio_size(Exporter *e) { return e->audio.codec->frame_size; }
+int export_audio_size(Exporter *e) { return e->audio.block; }
 
 static int audio(Exporter *e, const int16_t *pcm, int count, int channels) {
     Track *t = &e->audio;
     AVFrame *f = t->frame;
-    if (count <= 0 || count > t->codec->frame_size) return AVERROR(EINVAL);
+    if (count <= 0 || count > t->block) return AVERROR(EINVAL);
+    f->nb_samples = t->block;
     int rc = av_frame_make_writable(f);
     if (rc < 0) return rc;
     f->nb_samples = count;
@@ -207,8 +241,14 @@ static int audio(Exporter *e, const int16_t *pcm, int count, int channels) {
     f->duration = count;
     t->next_pts += count;
     for (int i = 0; i < count; i++) {
-        ((float *)f->data[0])[i] = pcm[i * channels] / 32768.0f;
-        ((float *)f->data[1])[i] = pcm[i * channels + channels - 1] / 32768.0f;
+        int16_t left = pcm[i * channels], right = pcm[i * channels + channels - 1];
+        if (f->format == AV_SAMPLE_FMT_S16) {
+            ((int16_t *)f->data[0])[2*i] = left;
+            ((int16_t *)f->data[0])[2*i+1] = right;
+        } else {
+            ((float *)f->data[0])[i] = left / 32768.0f;
+            ((float *)f->data[1])[i] = right / 32768.0f;
+        }
     }
     return write_packets(e, t, f);
 }
@@ -217,7 +257,7 @@ int export_audio(Exporter *e, const int16_t *pcm, int count) { return audio(e, p
 int export_audio_stereo(Exporter *e, const int16_t *pcm, int count) { return audio(e, pcm, count, 2); }
 
 int export_finish(Exporter *e) {
-    int rc = write_packets(e, &e->video, NULL);
+    int rc = e->video.codec ? write_packets(e, &e->video, NULL) : 0;
     if (rc < 0) return rc;
     rc = write_packets(e, &e->audio, NULL);
     if (rc < 0) return rc;

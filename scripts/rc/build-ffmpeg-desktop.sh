@@ -26,11 +26,11 @@ disable usleep
         chmod +x configure
         set -- --arch=x86_64 --target-os=mingw32 --enable-cross-compile \
             --cross-prefix=x86_64-w64-mingw32- --disable-pthreads --enable-w32threads \
-            --enable-d3d11va --enable-mediafoundation --enable-encoder=h264_mf
+            --enable-d3d11va --enable-mediafoundation --enable-encoder=h264_mf,hevc_mf
         ;;
     linux)
         export PKG_CONFIG_LIBDIR=${YIJIAN_BUILD_PKGCONFIG:-$(pkg-config --variable=pc_path pkg-config)}
-        set -- --enable-vaapi --enable-libopenh264 --enable-encoder=h264_vaapi,libopenh264
+        set -- --enable-vaapi --enable-libopenh264 --enable-encoder=h264_vaapi,hevc_vaapi,libopenh264
         ;;
     *) exit 2 ;;
 esac
@@ -38,10 +38,10 @@ esac
     --enable-shared --disable-static --disable-autodetect --disable-gpl \
     --disable-version3 --disable-nonfree --disable-programs --disable-doc \
     --disable-avdevice --disable-avfilter --disable-network --disable-debug --disable-everything \
-    --enable-protocol=file --enable-demuxer=mov,wav,mp3,aac --enable-muxer=mp4 \
+    --enable-protocol=file --enable-demuxer=mov,wav,mp3,aac --enable-muxer=mp4,mov,ipod,wav \
     --enable-parser=h264,hevc,av1,aac,mpegaudio \
     --enable-decoder=h264,hevc,mpeg4,prores,av1,aac,alac,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_s32be,pcm_f32be \
-    --enable-encoder=aac "$@"
+    --enable-encoder=aac,pcm_s16le "$@"
 make -j "${YIJIAN_RC_JOBS:-6}"
 make DESTDIR="$out/prefix" install
 cp config.h ffbuild/config.mak "$out/"

@@ -126,7 +126,7 @@ func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
 }
 
 func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch sourcePicture) (preparedScene, error) {
-	w, h := project.Ratio.Dimensions(short)
+	w, h := exportDimensions(project.Ratio, short)
 	r.reset(w, h)
 	scene := project.Scene(frame)
 	var visual []edit.Layer

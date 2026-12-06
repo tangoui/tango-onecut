@@ -88,7 +88,7 @@ func TestPrototypeParityScreenshots(t *testing.T) {
 			waitFrame(t, d, func() bool { return e.PictureSeq == e.serial })
 			capture("text")
 			click(t, d, "贴纸分类")
-			click(t, d, "贴纸")
+			click(t, d, "添加星形")
 			waitFrame(t, d, func() bool { return e.PictureSeq == e.serial })
 			capture("sticker")
 			caption := edit.Caption{Start: 20, End: 82, Text: "周末，去海边"}

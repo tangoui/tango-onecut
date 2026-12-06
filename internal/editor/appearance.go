@@ -3,15 +3,12 @@
 package editor
 
 import (
-	"fmt"
 	"image"
 	"math"
-	"path/filepath"
 	"runtime"
 
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/geom"
-	"github.com/tangoui/tango/ui/icon/lucide"
 	"github.com/tangoui/tango/ui/input"
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
@@ -90,26 +87,10 @@ func (v *View) dialogs(c *ui.Context) {
 		}
 	}
 	if v.exportOpen {
-		m := ui.Modal(c, &v.exportOpen, "导出 MP4").Width(760).Centered().OkText("选择保存位置").CancelText("取消").Body(func() {
-			v.exportSettings(c)
-		})
-		if m.Ok() {
-			v.exportOpen = false
-			v.Choose(ExportVideo)
-		}
+		v.exportSettings(c)
 	}
 	if e.Exporting() {
-		open := true
-		ui.Modal(c, &open, "正在导出 MP4").Width(560).Centered().NoFooter().Keyboard(false).Body(func() {
-			ui.Column(c, func() {
-				ui.Text(c, filepath.Base(e.job.path)).Ellipsis()
-				ui.Progress(c, float64(e.Progress())).Color(accent)
-				ui.Row(c, func() {
-					ui.Spacer(c)
-					button(c, "取消导出", lucide.X, false, e.CancelExport)
-				})
-			}, layout.Gap(14))
-		})
+		v.exportProgress(c)
 	}
 	if v.keysOpen {
 		mod, redo, deleteKey := "Ctrl+", "Ctrl+Shift+Z", "Delete"
@@ -122,6 +103,7 @@ func (v *View) dialogs(c *ui.Context) {
 					{"播放 / 暂停", "空格"}, {"分割", mod + "B"}, {"删除播放头左侧", "Q"},
 					{"删除播放头右侧", "W"}, {"删除片段", deleteKey}, {"撤销", mod + "Z"},
 					{"重做", redo}, {"上一帧 / 下一帧", "← / →"}, {"保存草稿", mod + "S"},
+					{"复制片段", mod + "C"}, {"剪切片段", mod + "X"}, {"粘贴片段", mod + "V"},
 				} {
 					keyValue(c, entry[0], entry[1])
 					rule(c)
@@ -130,60 +112,6 @@ func (v *View) dialogs(c *ui.Context) {
 		})
 	}
 	v.matteDialog(c)
-}
-
-func (v *View) exportSettings(c *ui.Context) {
-	e, p := v.Editor, v.Editor.Project()
-	ui.Row(c, func() {
-		ui.Column(c, func() {
-			ui.Div(c, layout.H(136)).Bg(stageColor).Radius(8).Clip().Paint(func(l *paint.List, r geom.Rect) {
-				if e.Picture != nil {
-					l.DrawImage(e.Picture, fitRect(r, float32(e.Picture.Rect.Dx())/float32(e.Picture.Rect.Dy())), geom.Radii{})
-				}
-			})
-			ui.Row(c, func() {
-				ui.Icon(c, lucide.Check).Size(14).Color(success)
-				ui.Text(c, "无水印").Size(12).Color(secondary)
-			}, layout.Gap(6), layout.Middle())
-		}, layout.W(240), layout.Gap(9))
-		ui.Column(c, func() {
-			ui.Row(c, func() {
-				ui.Text(c, "作品名称").Size(12).Color(secondary).Layout(layout.W(76))
-				ui.Input(c, &v.exportName).Layout(layout.Grow(1), layout.MinW(0)).A11yLabel("作品名称").Changed()
-			}, layout.Middle(), layout.Gap(10))
-			keyValue(c, "保存位置", "在下一步选择")
-			rule(c)
-			section(c, "视频", func() {
-				ui.Row(c, func() {
-					ui.Text(c, "分辨率").Size(12).Color(secondary)
-					ui.Spacer(c)
-					label := fmt.Sprintf("%dp", v.exportShort)
-					if ui.Select(c, &label, ui.Opts("720p", "1080p")).Width(94).A11yLabel("导出分辨率").Changed() {
-						v.exportShort = 1080
-						if label == "720p" {
-							v.exportShort = 720
-						}
-					}
-				}, layout.Middle())
-				w, h := p.Ratio.Dimensions(v.exportShort)
-				keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", w, h))
-				keyValue(c, "帧率", "30 fps")
-				keyValue(c, "格式", "MP4 · H.264 / AAC")
-				if len(p.Captions) != 0 {
-					burn := !v.exportWithoutCaptions
-					if ui.Checkbox(c, "将字幕烧录到画面", &burn).Changed() {
-						v.exportWithoutCaptions = !burn
-					}
-				}
-			})
-			rule(c)
-			section(c, "其他", func() {
-				keyValue(c, "音频", "AAC")
-			})
-			rule(c)
-			keyValue(c, "时长", timecode(e.Length))
-		}, layout.Grow(1), layout.MinW(0), layout.Gap(8))
-	}, layout.Gap(20))
 }
 
 func fitRect(r geom.Rect, ratio float32) geom.Rect {
@@ -224,7 +152,8 @@ func (v *View) canvas(c *ui.Context) {
 	}
 	box.Paint(func(list *paint.List, r geom.Rect) {
 		v.canvasRect = r
-		v.canvasRotate = geom.Rect{}
+		v.canvasBox, v.canvasRotate = geom.Rect{}, geom.Rect{}
+		v.canvasSelection = 0
 		r = geom.R(r.X+14, r.Y+14, max(0, r.W-28), max(0, r.H-28))
 		if e.Picture == nil && e.PictureSurface == nil {
 			v.Stage, v.canvasBox = geom.Rect{}, geom.Rect{}
@@ -249,32 +178,43 @@ func (v *View) canvas(c *ui.Context) {
 			list.DrawImage(e.Picture, v.Stage, geom.Radii{})
 		}
 		v.LastDrawnSeq = e.PictureSeq
-		v.canvasBox = geom.Rect{}
-		item, ok := e.Project().Item(e.SelectedID)
-		if !ok || e.Project().Track(item.Track).Hidden || item.Kind == edit.MusicItem || item.Kind == edit.EffectItem || e.Head < item.Start || e.Head >= item.End() {
+		project := e.Project()
+		item, ok := project.Item(e.SelectedID)
+		if !ok || project.Track(item.Track).Hidden || item.Kind == edit.MusicItem || item.Kind == edit.EffectItem || e.Head < item.Start || e.Head >= item.End() {
 			return
 		}
-		s := item.Appearance()
+		if e.propertyPreview.before == item {
+			item = e.propertyPreview.after
+		}
 		if v.canvasDrag.id == item.ID {
-			s = v.canvasDrag.updated
+			item.Style = v.canvasDrag.updated
 			item.Look = v.canvasDrag.look
 		}
+		s, motion := item.Appearance(), item.Motion(e.Head)
 		rw, rh := w, h
 		switch item.Kind {
 		case edit.TextItem:
 			rw, rh = w*.4, h*.13
 		case edit.StickerItem:
 			rw, rh = min(w, h)*.2, min(w, h)*.2
+			if visual := e.Visuals[item.Asset]; visual != nil && len(visual.Thumbs) != 0 {
+				thumb := visual.Thumbs[0].Bounds()
+				unit := w / float32(size.X)
+				rw, rh = float32(thumb.Dx())*unit, float32(thumb.Dy())*unit
+			}
 		}
-		rw, rh = rw*float32(s.Scale)/100, rh*float32(s.Scale)/100
-		x, y := v.Stage.X+w*(.5+float32(s.X)/100), v.Stage.Y+h*(.5+float32(s.Y)/100)
+		scale := float32(float64(s.Scale) / 100 * motion.Scale)
+		rw, rh = rw*scale, rh*scale
+		x := v.Stage.X + w*(.5+float32(float64(s.X)/100+motion.X))
+		y := v.Stage.Y + h*(.5+float32(float64(s.Y)/100+motion.Y))
 		v.canvasBox = geom.R(x-rw/2, y-rh/2, rw, rh)
 		b := v.canvasBox
 		if b.W < 2 || b.H < 2 {
 			return
 		}
+		v.canvasSelection = item.ID
 		center := b.Center()
-		angle := item.Motion(e.Head).Rotation
+		angle := motion.Rotation
 		dx, dy := b.W/2-1, b.H/2-1
 		corners := [4]geom.Point{
 			rotatedPoint(center, -dx, -dy, angle), rotatedPoint(center, dx, -dy, angle),
@@ -299,7 +239,7 @@ func (v *View) canvas(c *ui.Context) {
 func (v *View) canvasPointer(p input.Pointer) bool {
 	e, d := v.Editor, &v.canvasDrag
 	onRotate := !v.canvasRotate.Empty() && v.canvasRotate.Contains(p.Pos)
-	if p.Kind == input.Press && p.Button == input.ButtonLeft && (onRotate || v.canvasBox.Contains(p.Pos)) {
+	if p.Kind == input.Press && p.Button == input.ButtonLeft && v.canvasSelection == e.SelectedID && (onRotate || v.canvasBox.Contains(p.Pos)) {
 		item, ok := e.Project().Item(e.SelectedID)
 		if !ok {
 			return false

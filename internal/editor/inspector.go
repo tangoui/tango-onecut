@@ -225,26 +225,28 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	}
 	if item.Track > 0 || changed {
 		rule(c)
-		ui.Row(c, func() {
+		ui.Column(c, func() {
 			if item.Track > 0 {
 				label := "绑定主轨"
 				if item.Anchor != 0 {
 					label = "解除绑定"
 				}
-				button(c, label, lucide.Link, false, e.Bind)
+				ui.Row(c, func() { button(c, label, lucide.Link, false, e.Bind) }, layout.Middle())
 			}
-			ui.Spacer(c)
 			if changed {
-				button(c, "取消", lucide.X, false, func() {
-					d.style, d.label, d.look, d.speed = item.Appearance(), item.Text, item.Look, item.Speed()
-					d.typography = item.Typography()
-					e.clearPropertyPreview()
-				})
-				primary(c, "应用", lucide.Check, false, func() {
-					e.setTypography(item, d.style, d.label, d.look, d.speed, typography)
-				})
+				ui.Row(c, func() {
+					ui.Spacer(c)
+					button(c, "取消", lucide.X, false, func() {
+						d.style, d.label, d.look, d.speed = item.Appearance(), item.Text, item.Look, item.Speed()
+						d.typography = item.Typography()
+						e.clearPropertyPreview()
+					})
+					primary(c, "应用", lucide.Check, false, func() {
+						e.setTypography(item, d.style, d.label, d.look, d.speed, typography)
+					})
+				}, layout.Gap(4), layout.Middle())
 			}
-		}, layout.PadVH(5, 10), layout.Gap(4), layout.Middle())
+		}, layout.PadVH(5, 10), layout.Gap(4))
 	}
 }
 

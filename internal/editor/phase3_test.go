@@ -162,7 +162,7 @@ func TestPhase3NativeComposition(t *testing.T) {
 				t.Fatalf("title: %+v", textItem)
 			}
 			click(t, d, "贴纸分类")
-			click(t, d, "贴纸")
+			click(t, d, "添加星形")
 			sticker := e.SelectedID
 			selectOption(t, d, "贴纸形状", "心形")
 			act(t, d, a11y.RoleSpinButton, "透明度 %", a11y.SetValue, "55")

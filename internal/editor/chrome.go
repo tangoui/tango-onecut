@@ -210,9 +210,6 @@ func (v *View) toolbar(c *ui.Context, p edit.Project) {
 		}, func() { v.keysOpen = true }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
 		primary(c, "导出", lucide.Upload, e.Length == 0 || e.Exporting(), func() {
 			e.Pause()
-			if v.exportShort == 0 {
-				v.exportShort = 1080
-			}
 			v.exportName = p.Name
 			v.exportOpen = true
 		})

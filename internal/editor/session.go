@@ -47,6 +47,14 @@ type Visual struct {
 	Wave   []float32
 }
 
+func (v *Visual) thumbnail(frame, frames int) *image.RGBA {
+	if v == nil || len(v.Thumbs) == 0 || frames <= 0 {
+		return nil
+	}
+	frame = max(0, min(frames-1, frame))
+	return v.Thumbs[frame*len(v.Thumbs)/frames]
+}
+
 var blackPicture = func() *image.RGBA {
 	im := image.NewRGBA(image.Rect(0, 0, previewWidth, previewHeight))
 	for i := 3; i < len(im.Pix); i += 4 {
@@ -63,7 +71,7 @@ type previewPool struct {
 }
 
 func (p *previewPool) frame(project edit.Project, frame, short int) (picture, error) {
-	w, h := project.Ratio.Dimensions(short)
+	w, h := exportDimensions(project.Ratio, short)
 	return p.renderer.frame(project, frame, short, func(c edit.Item, n int) (picture, error) {
 		a, _ := project.Asset(c.Asset)
 		return p.source(c.ID, a, n, w, h)
@@ -71,7 +79,7 @@ func (p *previewPool) frame(project edit.Project, frame, short int) (picture, er
 }
 
 func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedScene, error) {
-	w, h := project.Ratio.Dimensions(short)
+	w, h := exportDimensions(project.Ratio, short)
 	return p.renderer.prepare(project, frame, short, func(c edit.Item, n int) (picture, error) {
 		a, _ := project.Asset(c.Asset)
 		return p.source(c.ID, a, n, w, h)
@@ -280,18 +288,18 @@ func prepareVisuals(ctx context.Context, assets []sourceStamp, paths map[int]str
 }
 
 func makeThumbs(ctx context.Context, a edit.Asset) []*image.RGBA {
-	const w, h, count = 96, 54, 6
+	const w, h, count = 96, 54, 12
 	v, err := newRenderSource(a.Path, w, h)
 	if err != nil {
 		return nil
 	}
 	defer v.reader.Close()
 	var images []*image.RGBA
-	for i := range count {
+	for i := range min(a.Frames, count) {
 		if ctx.Err() != nil {
 			return nil
 		}
-		n := a.Frames * (2*i + 1) / (2 * count)
+		n := a.Frames * (2*i + 1) / (2 * min(a.Frames, count))
 		raw := make([]byte, w*h*4)
 		if _, err := v.read(sourcePTS(n, v.info), raw); err == nil {
 			images = append(images, frameImageSized(raw, w, h))

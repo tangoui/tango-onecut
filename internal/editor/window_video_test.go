@@ -64,9 +64,10 @@ func TestWindowVideoCompositionParity(t *testing.T) {
 	var backend string
 	win := engine.NewWindowPreview(func(value string) { backend = value })
 	surface := win.Surface(scene.size, scene.layers, func() *image.RGBA { return want })
+	sequence := uint64(1)
 	page := func(c *ui.Context) {
 		ui.Div(c, layout.W(float32(w)), layout.H(float32(h))).Paint(func(l *paint.List, _ geom.Rect) {
-			l.External(surface.Texture(geom.R(0, 0, float32(w), float32(h)), 1))
+			l.External(surface.Texture(geom.R(0, 0, float32(w), float32(h)), sequence))
 		})
 	}
 	d, _, closeDriver, name, err := newDrawDriver(page, ui.DriverOptions{Width: float32(w), Height: float32(h)})
@@ -93,5 +94,26 @@ func TestWindowVideoCompositionParity(t *testing.T) {
 	t.Logf("%s %dx%d, %d scene layers, maximum absolute per-channel error %d", backend, w, h, len(scene.layers), maxError)
 	if maxError > 2 {
 		t.Fatalf("maximum error %d exceeds 2 levels of 8-bit rounding", maxError)
+	}
+	scene.layers = append(scene.layers,
+		engine.VideoLayer{Effect: engine.VideoEffect{Kind: engine.EffectFringe, Strength: .65, Frame: 20}},
+		engine.VideoLayer{Effect: engine.VideoEffect{Kind: engine.EffectGrain, Strength: .65, Frame: 20}},
+	)
+	want, err = scene.compose(&r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	surface = win.Surface(scene.size, scene.layers, func() *image.RGBA { return want })
+	sequence++
+	d.Runner().Invalidate()
+	d.Frame()
+	got, err = readGPUPreview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxError = channelDelta(got, want)
+	t.Logf("%s with chromatic fringe and grain, maximum absolute per-channel error %d", backend, maxError)
+	if maxError > 3 {
+		t.Fatalf("maximum error %d exceeds 3 levels for the two effects", maxError)
 	}
 }

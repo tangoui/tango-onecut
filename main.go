@@ -12,6 +12,7 @@ import (
 
 	"github.com/tangoui/tango"
 	"github.com/tangoui/tango/sys/dialog"
+	"github.com/tangoui/tango/sys/shell"
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/uihost"
 
@@ -53,13 +54,18 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ExportVideo:
-		opts.Title = "导出 MP4"
+		extension := strings.ToLower(filepath.Ext(filename))
+		if extension == "" {
+			extension = ".mp4"
+		}
+		label := strings.ToUpper(extension[1:])
+		opts.Title = "导出 " + label
 		opts.Filename = filename
 		opts.CanCreateDirs = true
-		opts.Filters = []dialog.FileFilter{{Name: "MP4", Patterns: []string{"*.mp4"}}}
+		opts.Filters = []dialog.FileFilter{{Name: label, Patterns: []string{"*" + extension}}}
 		path, err = dialog.Save(app, opts)
-		if path != "" && !strings.HasSuffix(strings.ToLower(path), ".mp4") {
-			path += ".mp4"
+		if path != "" && !strings.EqualFold(filepath.Ext(path), extension) {
+			path += extension
 		}
 	case editor.ImportSticker, editor.RelinkSticker:
 		opts.Title = "导入贴纸"
@@ -140,7 +146,7 @@ func main() {
 	controller.EnableWindowPreview()
 	defer controller.Close()
 	app.OnReady(func() {
-		view := &editor.View{Editor: controller}
+		view := &editor.View{Editor: controller, RevealDraft: func(path string) error { return shell.RevealPath(app, path) }}
 		if dir, err := os.UserConfigDir(); err == nil {
 			view.RecentPath = filepath.Join(dir, appID, "recent-drafts.json")
 		}
@@ -179,6 +185,9 @@ func main() {
 		controller.SetWake(runner.Invalidate)
 		for key, action := range map[string]func(){
 			"CmdOrCtrl+B":       controller.Split,
+			"CmdOrCtrl+C":       view.CopyClip,
+			"CmdOrCtrl+X":       view.CutClip,
+			"CmdOrCtrl+V":       view.PasteClip,
 			"CmdOrCtrl+Z":       controller.Undo,
 			"CmdOrCtrl+Shift+Z": controller.Redo,
 			"CmdOrCtrl+S":       func() { controller.SetError(controller.Save()) },

@@ -33,54 +33,59 @@ const (
 )
 
 type View struct {
-	Editor                *Controller
-	Pick                  func(FileAction) (string, error)
-	PickVideos            func() ([]string, error)
-	PickAsync             func(FileAction, string, func([]string, error))
-	LastDrawnSeq          uint64
-	Stage                 geom.Rect
-	RecentPath            string
-	recent                []string
-	recentCovers          map[string]image.Image
-	recentLoaded          bool
-	homeOpen              bool
-	draftsOnly            bool
-	draftSearch           string
-	draftSort             string
-	draftName             string
-	nameEditing           bool
-	nameFieldID           ui.ID
-	relinkAsset           int
-	timelineUI            trackView
-	libraryRect           geom.Rect
-	canvasRect            geom.Rect
-	assetTargets          map[int]geom.Rect
-	assetDrag             assetDrag
-	snapOff               bool
-	inspectorUI           appearanceDialog
-	transitionUI          appearanceDialog
-	inspectorTab          string
-	inspectorItem         int
-	libraryTab            libraryTab
-	textLibraryTab        string
-	systemFonts           []string
-	fontQuery             string
-	aiFocus               aiKind
-	exportOpen            bool
-	exportShort           int
-	exportName            string
-	exportWithoutCaptions bool
-	keysOpen              bool
-	statusSeen            string
-	statusUntil           time.Time
-	canvasDrag            canvasGesture
-	canvasBox             geom.Rect
-	canvasRotate          geom.Rect
-	aiLocale              string
-	captionEdit           *captionEdit
-	captionTrackEdit      *captionTrackEdit
-	matteEdit             *matteEdit
-	picking               bool
+	Editor              *Controller
+	Pick                func(FileAction) (string, error)
+	PickVideos          func() ([]string, error)
+	PickAsync           func(FileAction, string, func([]string, error))
+	LastDrawnSeq        uint64
+	Stage               geom.Rect
+	RecentPath          string
+	recent              []string
+	recentCovers        map[string]image.Image
+	recentLoaded        bool
+	homeOpen            bool
+	draftsOnly          bool
+	trashOnly           bool
+	draftAction         draftCardAction
+	RevealDraft         func(string) error
+	draftSearch         string
+	draftSort           string
+	draftName           string
+	nameEditing         bool
+	nameFieldID         ui.ID
+	relinkAsset         int
+	timelineUI          trackView
+	libraryRect         geom.Rect
+	canvasRect          geom.Rect
+	assetTargets        map[int]geom.Rect
+	assetDrag           assetDrag
+	snapOff             bool
+	inspectorUI         appearanceDialog
+	transitionUI        appearanceDialog
+	inspectorTab        string
+	inspectorItem       int
+	libraryTab          libraryTab
+	textLibraryTab      string
+	systemFonts         []string
+	fontQuery           string
+	aiFocus             aiKind
+	exportOpen          bool
+	exportName          string
+	exportOptions       exportOptions
+	exportCustomBitrate bool
+	exportEncoderProbe  *encoderProbe
+	keysOpen            bool
+	statusSeen          string
+	statusUntil         time.Time
+	canvasDrag          canvasGesture
+	canvasBox           geom.Rect
+	canvasRotate        geom.Rect
+	canvasSelection     int
+	aiLocale            string
+	captionEdit         *captionEdit
+	captionTrackEdit    *captionTrackEdit
+	matteEdit           *matteEdit
+	picking             bool
 }
 
 func (v *View) Choose(action FileAction) { v.chooseAfter(action, nil) }
@@ -153,7 +158,7 @@ func (v *View) applyFile(action FileAction, path string, after func()) {
 	case ImportVideo:
 		err = e.Import(path)
 	case ExportVideo:
-		e.startExport(path, max(720, v.exportShort), !v.exportWithoutCaptions)
+		e.startConfiguredExport(path, v.currentExportOptions())
 	case RelinkVideo, RelinkSticker:
 		err = e.Relink(v.relinkAsset, path)
 	case ImportMusic:
@@ -180,9 +185,10 @@ func (v *View) ExportFilename() string {
 	if name == "" {
 		name = v.Editor.Project().Name
 	}
-	name = strings.NewReplacer("/", "_", "\\", "_", ":", "_", "\x00", "_").Replace(name)
-	if !strings.HasSuffix(strings.ToLower(name), ".mp4") {
-		name += ".mp4"
+	name = strings.NewReplacer("/", "_", "\\", "_", ":", "_", "\x00", "_", "*", "_", "?", "_", "\"", "_", "<", "_", ">", "_", "|", "_").Replace(name)
+	extension := "." + string(v.currentExportOptions().Format)
+	if !strings.EqualFold(filepath.Ext(name), extension) {
+		name += extension
 	}
 	return name
 }
@@ -200,7 +206,7 @@ func (v *View) Page(c *ui.Context) {
 	if v.nameEditing && c.Focused() != v.nameFieldID {
 		v.commitName()
 	}
-	if e.Playing() || e.Exporting() || e.aiJob != nil || e.audition != nil {
+	if e.Playing() || e.aiJob != nil || e.audition != nil {
 		c.WakeAt(c.Now().Add(12 * time.Millisecond))
 	}
 	home := v.homeOpen || e.DraftPath() == ""

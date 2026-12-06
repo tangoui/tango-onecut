@@ -1,0 +1,214 @@
+//go:build cgo && (darwin || windows || (linux && !android))
+
+package editor
+
+import (
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/tangoui/tango/ui"
+	"github.com/tangoui/tango/ui/geom"
+	"github.com/tangoui/tango/ui/icon/lucide"
+	"github.com/tangoui/tango/ui/layout"
+	"github.com/tangoui/tango/ui/paint"
+
+	"yijian/internal/edit"
+	"yijian/spike/engine"
+)
+
+type encoderProbe struct {
+	settings engine.ExportSettings
+	done     chan struct{}
+	err      error
+}
+
+func (v *View) currentExportOptions() exportOptions {
+	if v.exportOptions.Format == "" {
+		return defaultExportOptions()
+	}
+	return v.exportOptions
+}
+
+func (v *View) hevcAvailability(p edit.Project) (bool, string) {
+	o := v.exportOptions
+	o.HEVC = true
+	s, err := o.settings(p.Ratio)
+	if err != nil {
+		return false, err.Error()
+	}
+	if probe := v.exportEncoderProbe; probe != nil {
+		select {
+		case <-probe.done:
+			if probe.settings == s {
+				if probe.err != nil {
+					return false, videoEncoderError(true, probe.err).Error()
+				}
+				return true, ""
+			}
+		default:
+			return false, "正在检测 HEVC 编码器…"
+		}
+	}
+	probe := &encoderProbe{settings: s, done: make(chan struct{})}
+	v.exportEncoderProbe = probe
+	wake := v.Editor.wake
+	go func() {
+		_, probe.err = engine.ProbeVideoEncoder(probe.settings)
+		close(probe.done)
+		wake()
+	}()
+	return false, "正在检测 HEVC 编码器…"
+}
+
+func exportSelect(c *ui.Context, label string, value *string, opts []ui.Option) {
+	ui.Row(c, func() {
+		ui.Text(c, label).Size(12).Color(secondary)
+		ui.Spacer(c)
+		ui.Select(c, value, opts).Width(166).Size(ui.Small).A11yLabel("导出" + label).Changed()
+	}, layout.Middle(), layout.Gap(8))
+}
+
+func exportIntSelect(c *ui.Context, label string, current *int, opts []ui.Option) {
+	value := strconv.Itoa(*current)
+	exportSelect(c, label, &value, opts)
+	if parsed, err := strconv.Atoi(value); err == nil {
+		*current = parsed
+	}
+}
+
+func (v *View) exportSettings(c *ui.Context) {
+	e, p := v.Editor, v.Editor.Project()
+	v.exportOptions = v.currentExportOptions()
+	o := &v.exportOptions
+	canExport := true
+	ui.Modal(c, &v.exportOpen, "导出").Width(670).Centered().Footer(func() {
+		ui.Row(c, func() {
+			size := o.estimatedBytes(p.Ratio, p.Length(), p.Captions)
+			ui.Text(c, "预计大小 "+exportSizeLabel(size)).Size(12).Color(secondary)
+			ui.Spacer(c)
+			button(c, "取消", lucide.X, false, func() { v.exportOpen = false })
+			primary(c, "选择保存位置", lucide.FolderOpen, !canExport || v.picking, func() {
+				v.exportOpen = false
+				v.Choose(ExportVideo)
+			})
+		}, layout.Middle(), layout.Gap(8))
+	}).Body(func() {
+		ui.Row(c, func() {
+			ui.Column(c, func() {
+				ui.Div(c, layout.H(112)).Bg(stageColor).Radius(8).Clip().Paint(func(l *paint.List, r geom.Rect) {
+					if e.Picture != nil {
+						l.DrawImage(e.Picture, fitRect(r, float32(e.Picture.Rect.Dx())/float32(e.Picture.Rect.Dy())), geom.Radii{})
+					}
+				})
+				keyValue(c, "时长", timecode(p.Length()))
+			}, layout.W(197), layout.Gap(9))
+			ui.Column(c, func() {
+				ui.Row(c, func() {
+					ui.Text(c, "作品名称").Size(12).Color(secondary)
+					ui.Input(c, &v.exportName).Size(ui.Small).Layout(layout.Grow(1), layout.MinW(0)).A11yLabel("作品名称").Changed()
+				}, layout.Middle(), layout.Gap(10))
+				format := string(o.Format)
+				exportSelect(c, "格式", &format, []ui.Option{
+					{Label: "视频 · MP4", Value: "mp4"}, {Label: "视频 · MOV", Value: "mov"},
+					{Label: "仅音频 · AAC (M4A)", Value: "m4a"}, {Label: "仅音频 · WAV", Value: "wav"},
+					{Label: "仅字幕 · SRT", Value: "srt", Disabled: len(p.Captions) == 0},
+				})
+				o.Format = exportFormat(format)
+				canExport = o.Format != exportSRT || len(p.Captions) != 0
+				if o.video() {
+					canExport = v.videoExportSettings(c, p)
+				}
+			}, layout.Grow(1), layout.MinW(0), layout.Gap(8))
+		}, layout.Gap(20))
+	})
+}
+
+func (v *View) videoExportSettings(c *ui.Context, p edit.Project) bool {
+	o := &v.exportOptions
+	exportIntSelect(c, "分辨率", &o.Short, []ui.Option{
+		{Label: "跟随草稿", Value: "0"}, {Label: "480p", Value: "480"}, {Label: "720p", Value: "720"},
+		{Label: "1080p", Value: "1080"}, {Label: "2K", Value: "1440"}, {Label: "4K", Value: "2160"},
+	})
+	frameRates := make([]ui.Option, 0, len(exportFrameRates))
+	for _, fps := range exportFrameRates {
+		value := strconv.Itoa(fps)
+		frameRates = append(frameRates, ui.Option{Label: value + " fps", Value: value})
+	}
+	exportIntSelect(c, "帧率", &o.FPS, frameRates)
+	quality := strconv.Itoa(o.Quality)
+	if v.exportCustomBitrate {
+		quality = "custom"
+	}
+	exportSelect(c, "码率", &quality, []ui.Option{
+		{Label: "低", Value: "-1"}, {Label: "推荐", Value: "0"}, {Label: "高", Value: "1"}, {Label: "自定义", Value: "custom"},
+	})
+	v.exportCustomBitrate = quality == "custom"
+	if v.exportCustomBitrate {
+		if o.Kbps == 0 {
+			settings, _ := o.settings(p.Ratio)
+			o.Kbps = int(settings.Bitrate / 1000)
+		}
+		number(c, "视频码率 (kbps)", &o.Kbps, minExportKbps, maxExportKbps)
+	} else {
+		o.Quality, _ = strconv.Atoi(quality)
+		o.Kbps = 0
+	}
+	supported, reason := v.hevcAvailability(p)
+	codec := "h264"
+	if o.HEVC {
+		codec = "hevc"
+	}
+	exportSelect(c, "编码", &codec, []ui.Option{
+		{Label: "H.264", Value: "h264"}, {Label: "HEVC (H.265)", Value: "hevc", Disabled: !supported},
+	})
+	o.HEVC = codec == "hevc"
+	if reason != "" {
+		ui.Paragraph(c, reason).Size(11).Color(secondary)
+	}
+	s, err := o.settings(p.Ratio)
+	keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", s.Width, s.Height))
+	if len(p.Captions) != 0 {
+		ui.Checkbox(c, "将字幕烧录到画面", &o.BurnCaptions).Changed()
+	}
+	return err == nil && (!o.HEVC || supported)
+}
+
+func exportSizeLabel(size int64) string {
+	if size >= 1_000_000_000 {
+		return fmt.Sprintf("%.2f GB", float64(size)/1_000_000_000)
+	}
+	if size >= 1_000_000 {
+		return fmt.Sprintf("%.1f MB", float64(size)/1_000_000)
+	}
+	if size >= 1000 {
+		return fmt.Sprintf("%.1f KB", float64(size)/1000)
+	}
+	return fmt.Sprintf("%d B", size)
+}
+
+func (v *View) exportProgress(c *ui.Context) {
+	e := v.Editor
+	open := true
+	ui.Modal(c, &open, "正在导出").Width(560).Centered().NoFooter().Keyboard(false).Closable(false).MaskClosable(false).Body(func() {
+		progress := e.Progress()
+		ui.Column(c, func() {
+			ui.Text(c, filepath.Base(e.job.path)).Ellipsis()
+			ui.Progress(c, float64(progress)).Color(accent)
+			status := "正在准备素材…"
+			if progress > 0 && progress < 99 {
+				remaining := time.Since(e.job.started) * time.Duration(100-progress) / time.Duration(progress)
+				status = "预计剩余 " + remaining.Round(time.Second).String()
+			} else if progress >= 99 {
+				status = "正在写入文件…"
+			}
+			ui.Row(c, func() {
+				ui.Text(c, status).Size(12).Color(secondary)
+				ui.Spacer(c)
+				button(c, "取消导出", lucide.X, false, e.CancelExport)
+			}, layout.Gap(8), layout.Middle())
+		}, layout.Gap(14))
+	})
+	c.WakeAt(time.Now().Add(250 * time.Millisecond))
+}
