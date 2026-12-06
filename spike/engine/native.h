@@ -56,6 +56,7 @@ typedef struct Composition Composition;
 Composition *composition_open(int width, int height, const char *shader);
 void composition_close(Composition *p);
 int composition_layer(Composition *p, int index, const uint8_t *pixels, int width, int height, const float *params);
+int composition_grade(Composition *p, int index, const uint8_t *pixels, int width, int height);
 int composition_render(Composition *p, int layers, uint8_t *rgba);
 int composition_render_pass(Composition *p, const float *viewport, int previous,
                             const float *params, size_t param_bytes, uint8_t *rgba, double *gpu_seconds);

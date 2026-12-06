@@ -191,6 +191,12 @@ func (v *View) captionControls(c *ui.Context, p edit.Project) {
 		})
 		tool(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, toolSolid, func() { v.Choose(ExportSubtitles) })
 	}, layout.Middle(), layout.Gap(5))
+	ui.Row(c, func() {
+		button(c, "导入字幕", lucide.Import, e.Length == 0 || locked, func() { v.Choose(ImportSubtitles) })
+		tool(c, "批量平移字幕", lucide.MoveHorizontal, len(p.Captions) == 0 || locked, toolSolid, func() {
+			v.captionShiftFrames, v.captionShiftOpen = 0, true
+		})
+	}, layout.Middle(), layout.Gap(4))
 	for i, line := range p.Captions {
 		ui.Row(c, func() {
 			ui.Text(c, line.Text).Size(11.5).Ellipsis().Layout(layout.Grow(1), layout.MinW(0))
@@ -199,6 +205,25 @@ func (v *View) captionControls(c *ui.Context, p edit.Project) {
 				e.replaceCaptions(slices.Delete(slices.Clone(p.Captions), i, i+1))
 			})
 		}, layout.Middle(), layout.Gap(3))
+	}
+}
+
+func (v *View) captionShiftDialog(c *ui.Context) {
+	if !v.captionShiftOpen {
+		return
+	}
+	e := v.Editor
+	p := e.Project()
+	if len(p.Captions) == 0 || p.Track(edit.CaptionTrack).Locked {
+		v.captionShiftOpen = false
+		return
+	}
+	low, high := -p.Captions[0].Start, p.Length()-p.Captions[len(p.Captions)-1].End
+	m := ui.Modal(c, &v.captionShiftOpen, "批量平移字幕").Centered().Width(360).OkText("应用").CancelText("取消").Body(func() {
+		number(c, "平移帧数", &v.captionShiftFrames, low, high)
+	})
+	if m.Ok() && e.history.ShiftCaptions(v.captionShiftFrames) {
+		e.edited()
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 const FPS = 30
-const Version = 8
+const Version = 9
 
 type Clip struct {
 	In  int `json:"in"`
@@ -33,6 +33,7 @@ type Project struct {
 	Ratio        Ratio              `json:"ratio,omitempty"`
 	Transitions  []Transition       `json:"transitions,omitempty"`
 	Captions     []Caption          `json:"captions,omitempty"`
+	Beats        []int              `json:"beats,omitempty"`
 	CaptionStyle CaptionStyle       `json:"captionStyle,omitzero"`
 	Tracks       map[int]TrackState `json:"tracks,omitempty"`
 }
@@ -142,6 +143,7 @@ func clone(p Project) Project {
 	p.Items = slices.Clone(p.Items)
 	p.Transitions = slices.Clone(p.Transitions)
 	p.Captions = slices.Clone(p.Captions)
+	p.Beats = slices.Clone(p.Beats)
 	p.Tracks = maps.Clone(p.Tracks)
 	return p
 }
@@ -290,7 +292,7 @@ func parseDraftAt(path, assetDir string) (Project, []byte, error) {
 			}
 		}
 	}
-	if p.Version >= 2 && p.Version <= 7 {
+	if p.Version >= 2 && p.Version <= 8 {
 		p.Version = Version
 	}
 	if err := p.validate(); err != nil {
@@ -298,6 +300,11 @@ func parseDraftAt(path, assetDir string) (Project, []byte, error) {
 	}
 	for i, a := range p.Assets {
 		p.Assets[i].Path = resolveAssetPath(assetDir, a.Path)
+	}
+	for i, item := range p.Items {
+		if path := item.Grade.LUT; path != "" {
+			p.Items[i].Grade.LUT = resolveAssetPath(assetDir, path)
+		}
 	}
 	p.refreshLegacy()
 	return p, data, nil
@@ -362,6 +369,13 @@ func draftData(path string, p Project) ([]byte, error) {
 		rel, err := filepath.Rel(dir, a.Path)
 		if err == nil && filepath.IsLocal(rel) {
 			p.Assets[i].Path = filepath.ToSlash(rel)
+		}
+	}
+	for i, item := range p.Items {
+		if path := item.Grade.LUT; path != "" {
+			if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+				p.Items[i].Grade.LUT = filepath.ToSlash(rel)
+			}
 		}
 	}
 	data, err := json.MarshalIndent(p, "", "  ")

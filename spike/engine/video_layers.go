@@ -17,6 +17,7 @@ type VideoLayer struct {
 	Effect VideoEffect
 	Cutout *LayerCutout
 	Planes *VideoPlanes
+	Grade  *GradeTable
 }
 
 func (l VideoLayer) size() image.Point {
@@ -110,12 +111,7 @@ func videoPasses(layers []VideoLayer) ([]videoPass, error) {
 	return passes, nil
 }
 
-type layerCompositor interface {
-	Layer(int, *image.RGBA, LayerParams) error
-	Render(int, []byte) error
-}
-
-func compose(c layerCompositor, layers []VideoLayer, dst []byte) error {
+func compose(c *CPUComposition, layers []VideoLayer, dst []byte) error {
 	for i, layer := range layers {
 		img := layer.Image
 		if layer.Planes != nil {
@@ -128,7 +124,7 @@ func compose(c layerCompositor, layers []VideoLayer, dst []byte) error {
 		if layer.Cutout != nil {
 			img = layer.Cutout.CPUImage(img)
 		}
-		if err := c.Layer(i, img, layer.Params); err != nil {
+		if err := c.layer(i, img, layer.Params, layer.Grade); err != nil {
 			return err
 		}
 	}

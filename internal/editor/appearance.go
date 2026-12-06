@@ -53,7 +53,7 @@ func number(c *ui.Context, label string, value *int, low, high int) {
 
 func adjustment(c *ui.Context, label string, value *int, low, high int) {
 	ui.Row(c, func() {
-		ui.Text(c, label).Size(12).Color(secondary).Layout(layout.W(68))
+		ui.Text(c, label).Size(12).Color(secondary).Ellipsis().Layout(layout.W(92))
 		f := float64(*value)
 		if ui.Slider(c, &f, float64(low), float64(high)).Step(1).A11yLabel(label+"滑块").Layout(layout.Grow(1), layout.MinW(20)).Changed() {
 			*value = int(f)
@@ -65,6 +65,7 @@ func adjustment(c *ui.Context, label string, value *int, low, high int) {
 }
 
 func (v *View) dialogs(c *ui.Context) {
+	v.captionShiftDialog(c)
 	d, e := &v.transitionUI, v.Editor
 	if open := d.id != 0; open {
 		name := presetName(edit.TransitionKinds, d.label)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"sort"
 )
 
 type SpeedPoint struct {
@@ -76,10 +77,34 @@ func (c Item) SpeedPoints() []SpeedPoint {
 }
 
 func (c Item) curveWindow() (float64, float64) {
-	if c.CurveTo == 0 {
+	if c.CurveFrom == 0 && c.CurveTo == 0 {
 		return 0, 1
 	}
 	return c.CurveFrom, c.CurveTo
+}
+
+func (c Item) trimPlayback(left bool, edge, sourceFrames int) (Item, int) {
+	from, to := 0, c.Duration
+	before, after := c.SourceStart(), sourceFrames*100-c.SourceStart()-c.SourceSpan()
+	if c.Reversed {
+		before, after = after, before
+	}
+	if left {
+		from = min(edge-c.Start, c.Duration-1)
+		if from < 0 {
+			from = -sort.Search(-from, func(i int) bool {
+				return int(math.Round(-c.SourceTravel(-float64(i+1))*100)) > before
+			})
+		}
+	} else {
+		to = max(1, min(edge, MaxFrames)-c.Start)
+		if to > c.Duration {
+			to = c.Duration + sort.Search(to-c.Duration, func(i int) bool {
+				return int(math.Round(c.SourceTravel(float64(c.Duration+i+1))*100))-c.SourceSpan() > after
+			})
+		}
+	}
+	return c.playbackWindow(from, to), from
 }
 
 // SourceTravel reports the distance from the playback start in source frames.

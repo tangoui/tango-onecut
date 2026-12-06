@@ -60,8 +60,9 @@ SamplerState filterLinear : register(s0);
 }
 
 type d3dVideo struct {
-	ptr  *C.WindowVideo
-	last [MaxVideoLayers]videoUpload
+	ptr    *C.WindowVideo
+	last   [MaxVideoLayers]videoUpload
+	grades [MaxVideoLayers]*GradeTable
 }
 
 func openWindowComposition(ctx paint.WindowVideoContext) (windowComposition, error) {
@@ -146,6 +147,15 @@ func (v *d3dVideo) upload(pass videoPass) error {
 	}
 	for j, layer := range pass.layers {
 		i := j + offset
+		if layer.Grade != nil && v.grades[i] != layer.Grade {
+			im := layer.Grade.Pixels
+			hr := C.window_video_upload(v.ptr, C.uint(i+2*MaxVideoLayers), C.uint(im.Rect.Dx()), C.uint(im.Rect.Dy()),
+				unsafe.Pointer(&im.Pix[0]), C.uint(im.Stride), 4)
+			if hr < 0 {
+				return fmt.Errorf("D3D11 grading table upload: HRESULT 0x%08x", uint32(hr))
+			}
+			v.grades[i] = layer.Grade
+		}
 		upload := videoUpload{layer.Image, layer.Planes}
 		if v.last[i] == upload {
 			continue

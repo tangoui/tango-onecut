@@ -19,9 +19,9 @@ using namespace metal;
 #define CUTOUT_ARGUMENT , constant float4 *params
 #define CUTOUT_FORWARD , params
 #define LOOP
-#define NV12_ARGUMENT
-#define NV12_FORWARD
-#define NV12_BIND(tex)
+#define NV12_ARGUMENT , TEX chromaTex
+#define NV12_FORWARD , chromaTex
+#define NV12_BIND(tex) , tex
 float4 readLinear(texture2d<float> tex, float2 uv) {
     constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
     return tex.sample(linearSampler, uv);
@@ -33,13 +33,14 @@ float4 readLinear(texture2d<float> tex, float2 uv) {
 		stride = videoLayerVectors
 		src.WriteString(cutoutShader)
 	} else {
-		src.WriteString(`V4 layerSample(TEX layer, V2 uv, int base CUTOUT_ARGUMENT) { return SAMPLE(layer, uv); }`)
+		src.WriteString(`V4 layerSample(TEX layer NV12_ARGUMENT, V2 uv, int base CUTOUT_ARGUMENT) { return SAMPLE(layer, uv); }`)
 	}
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
 	src.WriteString("kernel void compose(")
 	for i := range MaxVideoLayers {
 		fmt.Fprintf(&src, "texture2d<float> tex%d [[texture(%d)]], ", i, i)
+		fmt.Fprintf(&src, "texture2d<float> uv%d [[texture(%d)]], ", i, MaxVideoLayers+1+i)
 	}
 	fmt.Fprintf(&src, `texture2d<float, access::write> dest [[texture(%d)]],
     constant float4 *params [[buffer(0)]], constant float4 &viewport [[buffer(1)]],

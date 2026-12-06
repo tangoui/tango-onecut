@@ -33,7 +33,7 @@ struct WindowVideo {
     ID3D11Buffer *params;
     ID3D11SamplerState *sampler;
     ID3D11Query *time_disjoint, *time_begin, *time_end;
-    VideoLayer layers[2 * LAYERS];
+    VideoLayer layers[3 * LAYERS];
     VideoScratch scratch[2];
     VideoScratch prepared[LAYERS];
     unsigned scratch_w, scratch_h;
@@ -56,7 +56,7 @@ void window_video_close(WindowVideo *v) {
     if (!v) return;
     for (int i = 0; i < 2; i++) scratch_close(&v->scratch[i]);
     for (int i = 0; i < LAYERS; i++) scratch_close(&v->prepared[i]);
-    for (unsigned i = 0; i < 2 * LAYERS; ++i) layer_close(&v->layers[i]);
+    for (unsigned i = 0; i < 3 * LAYERS; ++i) layer_close(&v->layers[i]);
     if (v->sampler) ID3D11SamplerState_Release(v->sampler);
     if (v->params) ID3D11Buffer_Release(v->params);
     if (v->time_disjoint) ID3D11Query_Release(v->time_disjoint);
@@ -241,6 +241,7 @@ double window_video_draw(WindowVideo *v, uintptr_t rtv, unsigned w, unsigned h, 
     } else {
         for (unsigned i = 0; i < count; ++i) {
             views[i] = (prepared & (1u << i)) ? v->prepared[i].view : v->layers[i].view;
+            views[i + LAYERS] = v->layers[i + 2 * LAYERS].view;
         }
     }
     if (input>=0) {

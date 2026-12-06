@@ -63,6 +63,13 @@ func (k *Keyframes) UnmarshalJSON(data []byte) error {
 }
 
 func (c Item) PropertyRange(p Property) (lo, hi int, ok bool) {
+	if key, ok := gradeKeys[p]; ok && c.Kind == "" {
+		lo, hi = key.limits()
+		return lo, hi, true
+	}
+	if p == KeyLUTStrength {
+		return 0, 100, c.Kind == "" && c.Grade.LUT != ""
+	}
 	visual := c.Kind != MusicItem && c.Kind != EffectItem
 	switch p {
 	case KeyX, KeyY:
@@ -151,7 +158,13 @@ func (c Item) ValueAt(p Property, at float64) float64 {
 }
 
 func (c *Item) property(p Property, integer func(*int), decimal func(*float64)) {
+	if key, ok := gradeKeys[p]; ok {
+		integer(key.field(&c.Grade))
+		return
+	}
 	switch p {
+	case KeyLUTStrength:
+		integer(&c.Grade.Strength)
 	case KeyX:
 		integer(&c.Style.X)
 	case KeyY:

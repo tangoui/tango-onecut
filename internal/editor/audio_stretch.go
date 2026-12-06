@@ -75,7 +75,7 @@ func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 		if c.Start+n <= from || c.Speed() == 100 && c.Curve == nil || !m.project.ItemAudible(c) {
 			continue
 		}
-		src := m.files[c.Asset]
+		src := m.source(c)
 		if src == nil {
 			return errors.New("变速缺少片段原声")
 		}

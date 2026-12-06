@@ -49,6 +49,13 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if !h.Style(video.ID, style, "") {
 		t.Fatal("PIP styles")
 	}
+	phase10 := os.Getenv("YIJIAN_PHASE10_PERF") == "1"
+	if phase10 {
+		grade := phase10Grades(phase10Cube(t))["combined"]
+		if !h.SetGrade(h.Project().Items[0].ID, grade) || !h.SetDenoise(video.ID, 70) {
+			t.Fatal("phase 10 performance scene")
+		}
+	}
 	if phase8 != "" {
 		first := h.Project().Items[0]
 		mask := edit.DefaultMask("circle")
@@ -114,6 +121,9 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	}
 	if phase8 != "" {
 		perfFile = "phase8-" + perfFile
+	}
+	if phase10 {
+		perfFile = "phase10-" + perfFile
 	}
 	if os.Getenv("YIJIAN_PHASE3_PERF") == "pixels" {
 		checkPerformancePixels(t, h.Project(), dir, effects)

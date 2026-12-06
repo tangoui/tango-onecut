@@ -11,6 +11,7 @@ struct Composition {
     id<MTLCommandQueue> queue;
     id<MTLComputePipelineState> pipeline;
     id<MTLTexture> input[LAYERS];
+    id<MTLTexture> grade[LAYERS];
     id<MTLTexture> blank, output;
     id<MTLTexture> scratch, latest;
     float params[LAYERS][PARAMS];
@@ -64,7 +65,10 @@ static id<MTLTexture> texture(Composition *p, int w, int h, MTLTextureUsage flag
 
 void composition_close(Composition *p) {
     if (!p) return;
-    for (int i=0;i<LAYERS;i++) [p->input[i] release];
+    for (int i=0;i<LAYERS;i++) {
+        [p->input[i] release];
+        [p->grade[i] release];
+    }
     [p->blank release];
     [p->output release];
     [p->scratch release];
@@ -72,6 +76,19 @@ void composition_close(Composition *p) {
     [p->queue release];
     [p->device release];
     free(p);
+}
+
+int composition_grade(Composition *p, int index, const uint8_t *pixels, int width, int height) {
+    @autoreleasepool {
+        if (index<0 || index>=LAYERS) return -1;
+        if (!p->grade[index] || p->grade[index].width!=width || p->grade[index].height!=height) {
+            [p->grade[index] release];
+            p->grade[index]=texture(p,width,height,MTLTextureUsageShaderRead);
+        }
+        if (!p->grade[index]) return -1;
+        [p->grade[index] replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:pixels bytesPerRow:width*4];
+        return 0;
+    }
 }
 
 Composition *composition_open(int width, int height, const char *shader) {
@@ -132,6 +149,7 @@ int composition_render_pass(Composition *p, const float *viewport, int previous,
         for (int i=0;i<LAYERS;i++) {
             id<MTLTexture> src=(i==0 && previous) ? p->latest : (i<layers ? p->input[i] : p->blank);
             [enc setTexture:src atIndex:i];
+            [enc setTexture:p->grade[i] ? p->grade[i] : p->blank atIndex:LAYERS+1+i];
         }
         [enc setTexture:out atIndex:LAYERS];
         [enc setBytes:params length:param_bytes atIndex:0];

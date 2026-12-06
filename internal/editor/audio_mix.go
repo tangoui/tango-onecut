@@ -49,6 +49,7 @@ func audioOrigin(a edit.Asset) (int64, error) {
 type sampleMixer struct {
 	project   edit.Project
 	files     map[int]*os.File
+	denoised  map[int]*os.File
 	stretched map[int]*os.File
 	sample    int
 	scratch   []byte
@@ -66,6 +67,28 @@ func newSampleMixer(ctx context.Context, project edit.Project, paths map[int]str
 		}
 		m.files[id] = f
 	}
+	processed := make(map[[2]int]*os.File)
+	m.denoised = make(map[int]*os.File)
+	for _, item := range project.Items {
+		if item.End() <= from || item.Denoise == 0 || !project.ItemAudible(item) {
+			continue
+		}
+		key := [2]int{item.Asset, item.Denoise}
+		f := processed[key]
+		if f == nil {
+			asset, _ := project.Asset(item.Asset)
+			path, err := denoiseCache(ctx, asset, paths[item.Asset], item.Denoise)
+			if err == nil {
+				f, err = os.Open(path)
+			}
+			if err != nil {
+				m.close()
+				return nil, err
+			}
+			processed[key] = f
+		}
+		m.denoised[item.ID] = f
+	}
 	if err := m.stretch(ctx, from); err != nil {
 		m.close()
 		return nil, err
@@ -77,10 +100,24 @@ func (m *sampleMixer) close() {
 	for _, f := range m.files {
 		_ = f.Close()
 	}
+	seen := make(map[*os.File]bool)
+	for _, f := range m.denoised {
+		if !seen[f] {
+			_ = f.Close()
+			seen[f] = true
+		}
+	}
 	for _, f := range m.stretched {
 		_ = f.Close()
 		_ = os.Remove(f.Name())
 	}
+}
+
+func (m *sampleMixer) source(c edit.Item) *os.File {
+	if f := m.denoised[c.ID]; f != nil {
+		return f
+	}
+	return m.files[c.Asset]
 }
 
 func (m *sampleMixer) take(dst []int16) error {
@@ -97,11 +134,11 @@ func (m *sampleMixer) take(dst []int16) error {
 			edge, _ = m.project.Transition(right.ID)
 		}
 		for _, l := range layers {
-			c, s := l.Item, l.Item.Appearance()
+			c := l.Item
 			if !l.Audible() {
 				continue
 			}
-			src := m.files[c.Asset]
+			src := m.source(c)
 			if src == nil {
 				return errors.New("混音缺少轨道原声")
 			}
@@ -119,13 +156,7 @@ func (m *sampleMixer) take(dst []int16) error {
 			}
 			for i := range count {
 				at := float64(frame-c.Start) + float64(offset+i)/frameSamples
-				gain := c.ValueAt(edit.KeyGain, at) / 100
-				if s.FadeIn > 0 {
-					gain *= clampUnit(at / float64(s.FadeIn))
-				}
-				if s.FadeOut > 0 && c.ID != edge.Left {
-					gain *= clampUnit((float64(c.Duration) - at) / float64(s.FadeOut))
-				}
+				gain := c.AudioGain(at, c.ID == edge.Left)
 				if edge.Frames > 0 && c.Track == 0 {
 					weight := clampUnit((float64(frame-right.Start) + float64(offset+i)/frameSamples) / float64(edge.Frames-1))
 					if c.ID == edge.Left {

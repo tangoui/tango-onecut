@@ -55,6 +55,12 @@ func (c Item) Appearance() Style {
 }
 
 func (c Item) valid(a Asset) bool {
+	if !c.Grade.valid() || c.Kind != "" && c.Grade != (Grade{}) {
+		return false
+	}
+	if c.Denoise < 0 || c.Denoise > 100 || c.Denoise > 0 && c.Kind != "" && c.Kind != MusicItem {
+		return false
+	}
 	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") || !c.Look.valid() || !c.rateValid() || !c.keyframesValid() {
 		return false
 	}

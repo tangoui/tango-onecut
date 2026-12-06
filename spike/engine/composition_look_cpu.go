@@ -80,6 +80,9 @@ func (l *cpuLayer) overExtended(out *[3]float32, x, y, w, h int) {
 			rgba[i] = min(1, max(0, straight)) * rgba[3]
 		}
 	}
+	if l.grade != nil && rgba[3] > 0 {
+		l.grade.apply(&rgba)
+	}
 	keep := float32(1)
 	if p[8] <= .5 {
 		keep -= rgba[3] * p[4]

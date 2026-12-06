@@ -124,6 +124,8 @@ type Controller struct {
 	exportObserve     func(int, *image.RGBA)
 	propertyPreview   struct{ before, after edit.Item }
 	aiJob             *localJob
+	audioTool         *audioToolJob
+	voiceover         *voiceoverJob
 	aiModel           *speechModel
 	aiLast            aiKind
 	aiStatus          string
@@ -169,7 +171,7 @@ func (c *Controller) Project() edit.Project {
 func (c *Controller) DraftPath() string { return c.path }
 func (c *Controller) Playing() bool     { return c.play != nil || c.mixing != nil }
 func (c *Controller) ReadyToPlay() bool {
-	if c.Length == 0 {
+	if c.Length == 0 || c.voiceover != nil {
 		return false
 	}
 	for id := range usedAudio(c.Project()) {
@@ -517,6 +519,16 @@ func (c *Controller) refreshSources(p edit.Project) {
 }
 
 func (c *Controller) detach() {
+	if c.voiceover != nil {
+		c.stopVoiceover(true)
+		<-c.voiceover.done
+		c.pollVoiceover()
+	}
+	if c.audioTool != nil {
+		c.audioTool.cancel()
+		<-c.audioTool.done
+		c.audioTool = nil
+	}
 	c.stopSession()
 	c.stamps, c.Source = nil, ""
 }
@@ -642,7 +654,7 @@ func (c *Controller) PlayPause() {
 		slices.IndexFunc(project.Items, func(i edit.Item) bool {
 			s := i.Appearance()
 			return i.Speed() != 100 || i.Curve != nil || i.Reversed || i.Phase != 0 || i.Span != 0 || i.Keys != nil ||
-				s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0
+				s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0 || i.Denoise > 0
 		}) < 0 &&
 		slices.IndexFunc(spans, func(s engine.PlaybackSpan) bool { return s.Path == "" }) < 0 {
 		p, err = c.startAudio(c.audio[project.Assets[0].ID], audioRanges(project, c.Head))
@@ -718,6 +730,8 @@ func (c *Controller) CancelExport() {
 
 func (c *Controller) Poll() {
 	c.pollAI()
+	c.pollAudioTool()
+	c.pollVoiceover()
 	c.pollPlayback()
 	if c.session != nil {
 		for n := len(c.session.out); n > 0; n-- {
@@ -912,6 +926,12 @@ func (c *Controller) AddMusic(path string) error {
 	c.Select(id)
 	c.edited()
 	return nil
+}
+
+func (c *Controller) toggleBeat() {
+	if c.history != nil && c.history.ToggleBeat(c.Head) {
+		c.edited()
+	}
 }
 
 func (c *Controller) Quality(short int) {

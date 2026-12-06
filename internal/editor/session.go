@@ -180,8 +180,8 @@ func (p *previewPool) selectReader(item edit.Item, a edit.Asset, n float64, w, h
 			r.proxy = q
 		}
 	}
-	// Chroma thresholds operate on the same 8-bit RGB values used by export.
-	planar := p.planar && p.renderer.pickID != item.ID && item.Matte.Key == "" && !item.Chroma.Enabled
+	// Color grading and chroma thresholds use the same decoded RGB as export.
+	planar := p.planar && p.renderer.pickID != item.ID && item.Matte.Key == "" && !item.Chroma.Enabled && !item.Grade.Active()
 	return r, target, planar, nil
 }
 

@@ -124,6 +124,7 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 		canAI := selected && !a.Frozen && a.Kind == "" && e.aiJob == nil
 		aiTool(c, "时间线识别字幕", "识别字幕", lucide.Subtitles, !canAI, func() { v.startAI(aiSubtitle) })
 		aiTool(c, "去停顿", "去停顿", lucide.AudioLines, !canAI, func() { v.startAI(aiSilence) })
+		tool(c, "添加或删除播放头踩点", lucide.Flag, e.Length == 0, toolGhost, e.toggleBeat)
 		ui.Spacer(c)
 		magnet, snap := toolGhost, toolGhost
 		if p.Magnet {
@@ -411,7 +412,11 @@ func (v *View) previewGesture(p edit.Project, pos geom.Point) {
 	if d.mode == trimRight {
 		start = d.item.End()
 	}
-	d.at = max(0, min(edit.MaxFrames, start+delta))
+	low := 0
+	if d.mode == trimLeft && d.item.Track == 0 && p.Magnet && (d.item.Reversed || d.item.Curve != nil) {
+		low = -edit.MaxFrames
+	}
+	d.at = max(low, min(edit.MaxFrames, start+delta))
 	d.guide = -1
 	if d.mode == move {
 		tracks := tracksInDisplayOrder(p)
@@ -421,7 +426,7 @@ func (v *View) previewGesture(p edit.Project, pos geom.Point) {
 			return
 		}
 	}
-	if !v.snapOff {
+	if !v.snapOff && d.at >= 0 {
 		end := d.at
 		if d.mode == move {
 			end += d.item.Duration
@@ -472,6 +477,12 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 			}
 		}
 		l.Line(geom.Pt(x, r.Y+rulerHeight-height), geom.Pt(x, r.Y+rulerHeight), 1, muted)
+	}
+	for _, beat := range p.Beats {
+		x := t.x(beat)
+		if x >= base && x < r.Right() {
+			l.Fill(geom.R(x-1, r.Y+rulerHeight-12, 3, 12), geom.Rad(1), accent)
+		}
 	}
 	order := tracksInDisplayOrder(p)
 	rows := len(order)
@@ -699,6 +710,17 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		l.Clip(geom.R(x+6, y, labelWidth, 16), geom.Radii{})
 		l.Glyphs(geom.Pt(x+6, y+1), text.Shape(label, style, text.Options{}).Glyphs, foreground)
 		l.Pop()
+	}
+	if s := c.Appearance(); !c.Frozen && (c.Kind == "" || c.Kind == edit.MusicItem) &&
+		(s.FadeIn > 0 || s.FadeOut > 0 || len(c.KeyframesFor(edit.KeyGain)) > 0) {
+		left, right := max(x, float32(t.origin())), min(box.Right(), r.Right())
+		point := func(px float32) geom.Point {
+			at := float64((px-x)/w) * float64(c.Duration)
+			return geom.Pt(px, box.Bottom()-2-float32(c.AudioGain(at, false))*9)
+		}
+		for px := left; px < right; px += 3 {
+			l.Line(point(px), point(min(px+3, right)), 1.25, accent)
+		}
 	}
 	for _, at := range c.KeyframeTimes() {
 		px := x + float32(at*t.scale)

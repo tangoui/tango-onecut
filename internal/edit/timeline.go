@@ -46,6 +46,8 @@ type Item struct {
 	CurveTo   float64     `json:"curveTo,omitempty"`
 	Mask      Mask        `json:"mask,omitzero"`
 	Chroma    Chroma      `json:"chroma,omitzero"`
+	Denoise   int         `json:"denoise,omitempty"`
+	Grade     Grade       `json:"grade,omitzero"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -187,6 +189,9 @@ func (p Project) validate() error {
 	if err := p.validateScene(); err != nil {
 		return err
 	}
+	if err := p.validateBeats(); err != nil {
+		return err
+	}
 	return p.validateCaptions()
 }
 
@@ -229,6 +234,10 @@ func (h *History) normalize(p *Project) error {
 	p.sort()
 	p.pruneTransitions()
 	p.trimCaptions()
+	if len(p.Beats) > 0 {
+		length := p.Length()
+		p.Beats = slices.DeleteFunc(p.Beats, func(at int) bool { return at >= length })
+	}
 	if !h.current.preservesLocked(*p) {
 		return ErrTrackLocked
 	}
@@ -322,15 +331,16 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 		}
 		a, _ := p.Asset(c.Asset)
 		if c.Reversed || c.Curve != nil {
+			low := 0
+			if c.Track == 0 && p.Magnet {
+				low = c.Start - (MaxFrames - c.Duration)
+			}
+			c, delta := c.trimPlayback(left, max(low, edge), a.Frames)
 			if left {
-				delta := max(0, min(edge-c.Start, c.Duration-1))
-				c = c.playbackWindow(delta, c.Duration)
 				c.mapKeyframes(-float64(delta), 1)
 				if c.Track != 0 || !p.Magnet {
 					c.Start += delta
 				}
-			} else {
-				c = c.playbackWindow(0, max(1, min(edge-c.Start, c.Duration)))
 			}
 			p.Items[i] = c
 			return h.finish(p)
@@ -499,6 +509,18 @@ func (p Project) Snap(exclude, head, start, end int, tolerance float64) (int, bo
 		check(point, start)
 		if end > start {
 			check(point, end)
+		}
+	}
+	for j, edge := range []int{start, end} {
+		if j == 1 && end <= start {
+			break
+		}
+		i, _ := slices.BinarySearch(p.Beats, edge)
+		if i < len(p.Beats) {
+			check(p.Beats[i], edge)
+		}
+		if i > 0 {
+			check(p.Beats[i-1], edge)
 		}
 	}
 	for _, c := range p.Items {

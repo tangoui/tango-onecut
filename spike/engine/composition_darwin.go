@@ -25,6 +25,7 @@ type Composition struct {
 	ptr           *C.Composition
 	cutouts       *C.Composition
 	width, height int
+	grades        [2][MaxVideoLayers]*GradeTable
 }
 
 type PreviewSurface struct {
@@ -102,6 +103,7 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 		return err
 	}
 	compositor := p.ptr
+	gradeSlots := &p.grades[0]
 	for _, layer := range layers {
 		if layer.Cutout != nil {
 			if p.cutouts == nil {
@@ -111,6 +113,7 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 				}
 			}
 			compositor = p.cutouts
+			gradeSlots = &p.grades[1]
 			break
 		}
 	}
@@ -121,8 +124,16 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 			previous = 1
 		}
 		for j, l := range pass.layers {
-			if err := uploadMetalLayer(compositor, j+int(previous), l.Image, l.Params); err != nil {
+			slot := j + int(previous)
+			if err := uploadMetalLayer(compositor, slot, l.Image, l.Params); err != nil {
 				return err
+			}
+			if l.Grade != nil && gradeSlots[slot] != l.Grade {
+				table := l.Grade.Pixels
+				if C.composition_grade(compositor, C.int(slot), bytePointer(table.Pix), C.int(table.Rect.Dx()), C.int(table.Rect.Dy())) != 0 {
+					return errors.New("Metal 无法上传调色表")
+				}
+				gradeSlots[slot] = l.Grade
 			}
 		}
 		stopUpload()
@@ -163,6 +174,10 @@ func metalPassParameters(w, h int, pass videoPass) ([4]float32, [MaxVideoLayers]
 	}
 	for _, layer := range pass.layers {
 		packed[n] = layer.Params
+		packed[n][31] = 0
+		if layer.Grade != nil {
+			packed[n][31] = float32(layer.Grade.Size)
+		}
 		n++
 	}
 	if pass.effect.Kind != 0 {

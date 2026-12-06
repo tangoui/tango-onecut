@@ -16,6 +16,7 @@ type sample struct {
 
 type cpuLayer struct {
 	img      *image.RGBA
+	grade    *GradeTable
 	p        LayerParams
 	x, y     []sample
 	x0, x1   int
@@ -66,6 +67,10 @@ func axis(samples []sample, dst, src int, center, size float32) []sample {
 }
 
 func (c *CPUComposition) Layer(index int, img *image.RGBA, params LayerParams) error {
+	return c.layer(index, img, params, nil)
+}
+
+func (c *CPUComposition) layer(index int, img *image.RGBA, params LayerParams, grade *GradeTable) error {
 	if index < 0 || index >= len(c.layers) || img.Rect.Empty() {
 		return errors.New("无效的合成图层")
 	}
@@ -73,9 +78,10 @@ func (c *CPUComposition) Layer(index int, img *image.RGBA, params LayerParams) e
 	layer.x = axis(layer.x, c.width, img.Rect.Dx(), params[0], params[2])
 	layer.y = axis(layer.y, c.height, img.Rect.Dy(), params[1], params[3])
 	layer.img, layer.p = img, params
+	layer.grade = grade
 	legacy := params
 	clear(legacy[10:])
-	layer.extended = params != legacy
+	layer.extended = params != legacy || grade != nil
 	layer.x0, layer.x1 = 0, len(layer.x)
 	for layer.x0 < layer.x1 && layer.x[layer.x0].lo < 0 {
 		layer.x0++

@@ -86,6 +86,22 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 		if len(paths) > 0 {
 			path = paths[0]
 		}
+	case editor.ImportGradeLUT:
+		opts.Title = "导入 3D LUT"
+		opts.Filters = []dialog.FileFilter{{Name: "3D LUT", Patterns: []string{"*.cube"}}}
+		paths, openErr := dialog.Open(app, opts)
+		err = openErr
+		if len(paths) > 0 {
+			path = paths[0]
+		}
+	case editor.ImportSubtitles:
+		opts.Title = "导入字幕"
+		opts.Filters = []dialog.FileFilter{{Name: "字幕与歌词", Patterns: []string{"*.srt", "*.lrc"}}}
+		paths, openErr := dialog.Open(app, opts)
+		err = openErr
+		if len(paths) > 0 {
+			path = paths[0]
+		}
 	case editor.ImportSpeechModel:
 		opts.Title = "导入 Whisper 模型清单"
 		opts.Filters = []dialog.FileFilter{{Name: "JSON 模型清单", Patterns: []string{"*.json"}}}

@@ -60,10 +60,11 @@ type glVideo struct {
 
 	program, vao              uint32
 	viewUniform, layerUniform int32
-	textures                  [2 * MaxVideoLayers]uint32
-	sizes                     [2 * MaxVideoLayers]image.Point
-	channels                  [2 * MaxVideoLayers]int
+	textures                  [3 * MaxVideoLayers]uint32
+	sizes                     [3 * MaxVideoLayers]image.Point
+	channels                  [3 * MaxVideoLayers]int
 	last                      [MaxVideoLayers]videoUpload
+	grades                    [MaxVideoLayers]*GradeTable
 	scratch                   [2]uint32
 	fbos                      [2]uint32
 	scratchSize               image.Point
@@ -178,7 +179,7 @@ func openWindowComposition(ctx paint.WindowVideoContext) (windowComposition, err
 		g.uniform1i(g.getUniformLocation(g.program, fmt.Sprintf("uv%d", i)), int32(i+MaxVideoLayers))
 	}
 	g.genVertexArrays(1, &g.vao)
-	g.genTextures(2*MaxVideoLayers, &g.textures[0])
+	g.genTextures(int32(len(g.textures)), &g.textures[0])
 	if PreviewTiming {
 		g.openTimer(ctx.GLProc)
 	}
@@ -234,7 +235,7 @@ func (g *glVideo) Close() {
 		g.deleteFramebuffers(2, &g.fbos[0])
 		g.deleteTextures(2, &g.scratch[0])
 	}
-	g.deleteTextures(2*MaxVideoLayers, &g.textures[0])
+	g.deleteTextures(int32(len(g.textures)), &g.textures[0])
 	g.deleteVertexArrays(1, &g.vao)
 	g.deleteProgram(g.program)
 }
@@ -324,6 +325,13 @@ func (g *glVideo) drawPass(framebuffer uint32, size image.Point, pass videoPass,
 				g.uploadTexture(slot, plane)
 			}
 		}
+		if layer.Grade != nil && g.grades[i] != layer.Grade {
+			slot := i + 2*MaxVideoLayers
+			g.bindVideoTexture(i+MaxVideoLayers, g.textures[slot])
+			im := layer.Grade.Pixels
+			g.uploadTexture(slot, videoTexture{im.Rect.Size(), im.Pix, im.Stride, 4})
+			g.grades[i] = layer.Grade
+		}
 		g.last[i] = upload
 	}
 	clear(g.last[len(pass.layers)+offset:])
@@ -348,6 +356,12 @@ func (g *glVideo) drawPass(framebuffer uint32, size image.Point, pass videoPass,
 	}
 	for i, texture := range inputs[:len(pass.layers)+offset] {
 		g.bindVideoTexture(i, texture)
+	}
+	for j, layer := range pass.layers {
+		if layer.Grade != nil {
+			i := j + offset
+			g.bindVideoTexture(i+MaxVideoLayers, g.textures[i+2*MaxVideoLayers])
+		}
 	}
 	g.render(framebuffer, size, passParameters(size.X, size.Y, pass))
 	return nil

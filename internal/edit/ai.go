@@ -195,6 +195,11 @@ func (h *History) RemoveRanges(ranges []Interval) bool {
 	p.sort()
 	p.pruneTransitions()
 	p.trimCaptions()
+	for i, at := range p.Beats {
+		p.Beats[i] = mapTime(at)
+	}
+	length := p.Length()
+	p.Beats = slices.DeleteFunc(slices.Compact(p.Beats), func(at int) bool { return at >= length })
 	if !h.current.preservesLocked(p) || p.validate() != nil {
 		return false
 	}

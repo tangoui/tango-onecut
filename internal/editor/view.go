@@ -30,6 +30,8 @@ const (
 	ExportSubtitles
 	ImportSticker
 	RelinkSticker
+	ImportSubtitles
+	ImportGradeLUT
 )
 
 type View struct {
@@ -88,6 +90,10 @@ type View struct {
 	aiLocale            string
 	captionEdit         *captionEdit
 	captionTrackEdit    *captionTrackEdit
+	captionShiftOpen    bool
+	captionShiftFrames  int
+	denoiseStrength     int
+	gradeUI             gradeInspector
 	matteEdit           *matteEdit
 	picking             bool
 }
@@ -176,6 +182,10 @@ func (v *View) applyFile(action FileAction, path string, after func()) {
 		if err == nil {
 			e.aiStatus = "SRT 已导出"
 		}
+	case ImportSubtitles:
+		err = e.importCaptions(path)
+	case ImportGradeLUT:
+		err = e.importGradeLUT(v.gradeUI.lutItem, path)
 	}
 	e.SetError(err)
 }

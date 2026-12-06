@@ -37,6 +37,8 @@ type sceneRenderer struct {
 	pickID       int
 	pickImage    *image.RGBA
 	cpuCutouts   bool
+	cubes        map[string]cachedCube
+	gradeTables  map[gradeTableKey]*engine.GradeTable
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -57,6 +59,7 @@ func (r *sceneRenderer) close() {
 	r.masks = nil
 	r.stickers = nil
 	r.stickerBytes = 0
+	r.cubes, r.gradeTables = nil, nil
 	if r.compositor != nil {
 		r.compositor.Close()
 		r.compositor = nil
@@ -104,7 +107,7 @@ func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
 	if len(s.layers) == 1 {
 		l := s.layers[0]
 		img := l.Image
-		if l.Cutout == nil && img != nil && l.Params == (engine.LayerParams{.5, .5, 1, 1, 1, 1}) &&
+		if l.Cutout == nil && l.Grade == nil && img != nil && l.Params == (engine.LayerParams{.5, .5, 1, 1, 1, 1}) &&
 			img.Rect.Size() == s.size && img.Pix[3] == 255 && img.Pix[len(img.Pix)-1] == 255 {
 			return img, nil
 		}
@@ -289,7 +292,11 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 		if params[4] == 0 {
 			continue
 		}
-		result.layers = append(result.layers, engine.VideoLayer{Image: img, Params: params, Cutout: cutout, Planes: planes})
+		grade, err := r.gradeTable(c.Grade)
+		if err != nil {
+			return preparedScene{}, err
+		}
+		result.layers = append(result.layers, engine.VideoLayer{Image: img, Params: params, Cutout: cutout, Planes: planes, Grade: grade})
 	}
 	if len(visual) == 2 && (transition.Kind == "white" || transition.Kind == "black") {
 		result.layers = append(result.layers, flashTransition(transition.Kind, progress))

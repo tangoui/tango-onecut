@@ -147,6 +147,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	if d.original != item {
 		*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), look: item.Look,
 			typography: item.Typography(), speed: item.Speed(), frames: item.Duration, label: item.Text}
+		v.denoiseStrength = item.Denoise
 		if d.id != v.inspectorItem {
 			v.inspectorTab, v.inspectorItem = "", d.id
 		}
@@ -156,7 +157,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 		v.effectSettings(c, p, item, d)
 		return
 	}
-	tabs := []string{"画面", "音频", "调节", "动画", "蒙版", "抠像", "变速"}
+	tabs := []string{"画面", "音频", "调节", "调色", "动画", "蒙版", "抠像", "变速"}
 	if item.Frozen {
 		tabs = tabs[:len(tabs)-1]
 	}
@@ -172,6 +173,10 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 		v.inspectorTab = tabs[0]
 	}
 	inspectorTabs(c, tabs, v.inspectorTab, func(tab string) { v.inspectorTab = tab })
+	if v.inspectorTab == "调色" {
+		v.advancedGrade(c, p, item)
+		return
+	}
 	ui.Scroll(c, func() {
 		ui.Column(c, func() {
 			switch v.inspectorTab {
@@ -188,6 +193,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 						c.Invalidate()
 					}
 				})
+				v.audioTools(c, p, item)
 			case "调节":
 				v.gradeSettings(c, item, d)
 			case "动画":
@@ -257,6 +263,30 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 			}
 		}, layout.PadVH(5, 10), layout.Gap(4))
 	}
+}
+
+func (v *View) audioTools(c *ui.Context, p edit.Project, item edit.Item) {
+	e := v.Editor
+	asset, _ := p.Asset(item.Asset)
+	if asset.Silent || item.Frozen {
+		return
+	}
+	locked := p.Track(item.Track).Locked
+	section(c, "降噪", func() {
+		adjustment(c, "降噪强度 %", &v.denoiseStrength, 0, 100)
+		if e.audioTool != nil {
+			button(c, "取消音频处理", lucide.X, false, e.cancelAudioTool)
+		} else {
+			button(c, "处理降噪", lucide.AudioLines, locked || v.denoiseStrength == item.Denoise, func() {
+				e.startAudioTool(item, v.denoiseStrength)
+			})
+		}
+	})
+	section(c, "踩点", func() {
+		button(c, "自动检测节拍", lucide.Flag, e.audioTool != nil || e.audio[item.Asset] == "", func() {
+			e.startAudioTool(item, -1)
+		})
+	})
 }
 
 func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {

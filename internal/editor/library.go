@@ -179,9 +179,18 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 }
 
 func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
+	e := v.Editor
 	libraryHeading(c, "本地音频", func() {
 		primary(c, "导入配乐", lucide.Import, false, func() { v.Choose(ImportMusic) })
 	})
+	if rec := e.voiceover; rec != nil {
+		ui.Row(c, func() {
+			button(c, "结束录音", lucide.Square, rec.stopping, func() { e.stopVoiceover(false) })
+			tool(c, "取消录音", lucide.X, false, toolGhost, func() { e.stopVoiceover(true) })
+		}, layout.Middle(), layout.Gap(4))
+	} else {
+		button(c, "录制旁白", lucide.Mic, e.history == nil, func() { e.startVoiceover(startMicrophone) })
+	}
 	for _, a := range p.Assets {
 		if !a.Audio {
 			continue

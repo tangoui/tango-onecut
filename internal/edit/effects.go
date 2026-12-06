@@ -185,7 +185,7 @@ func (c Item) rateValid() bool {
 	}
 	if c.Curve != nil {
 		from, to := c.curveWindow()
-		return c.canRetime() && c.Curve.valid() && from >= 0 && from < to && to <= 1 &&
+		return c.canRetime() && c.Curve.valid() && from >= -MaxFrames && from < to && to <= MaxFrames &&
 			c.Rate == 0 && c.Phase >= 0 && c.Phase < 100 && c.Span > 0
 	}
 	if c.CurveFrom != 0 || c.CurveTo != 0 {

@@ -8,6 +8,20 @@ import (
 )
 
 const videoShader = `
+V2 gradeUV(V2 xy, float z, float size) {
+    float row = floor(z / 8.0);
+    V2 tile = V2(z - 8.0 * row, row);
+    return (tile * size + xy + 0.5) / (V2(8.0, ceil(size / 8.0)) * size);
+}
+
+V3 gradeColor(TEX table, V3 rgb, float size) {
+    V3 coord = clamp(rgb, 0.0, 1.0) * (size - 1.0);
+    float z = floor(coord.z);
+    V3 a = SAMPLE(table, gradeUV(coord.xy, z, size)).rgb;
+    V3 b = SAMPLE(table, gradeUV(coord.xy, min(size - 1.0, z + 1.0), size)).rgb;
+    return MIX(a, b, coord.z - z);
+}
+
 V3 composite(V3 rgb, TEX layer NV12_ARGUMENT, V2 pos, V2 size, V4 box, V4 style, V4 flags,
              V4 transform, V4 crop, V4 tone, V4 tint, V4 mask, int base CUTOUT_ARGUMENT) {
     float wipe = mask.y;
@@ -48,6 +62,7 @@ V3 composite(V3 rgb, TEX layer NV12_ARGUMENT, V2 pos, V2 size, V4 box, V4 style,
         straight *= 1.0 - mask.x * min(1.0, 2.0 * dot(uv - 0.5, uv - 0.5));
         rgba.rgb = clamp(straight, 0.0, 1.0) * rgba.a;
     }
+    if (mask.w > 1.0 && rgba.a > 0.0) rgba.rgb = gradeColor(chromaTex, rgba.rgb / rgba.a, mask.w) * rgba.a;
     if (flags.z > 0.5 && rgba.a > 0.0) {
         V3 fore = rgba.rgb / rgba.a;
         V3 back = clamp(rgb, 0.0, 1.0);
@@ -92,6 +107,10 @@ func passParameters(w, h int, pass videoPass) videoUniforms {
 		data := &u.layers[at]
 		for i := range 8 {
 			copy(data[i][:], layer.Params[i*4:i*4+4])
+		}
+		data[7][3] = 0
+		if layer.Grade != nil {
+			data[7][3] = float32(layer.Grade.Size)
 		}
 		if c := layer.Cutout; c != nil {
 			data[8], data[9], data[10], data[11], data[12] = c.Bounds, c.Shape, c.Rotation, c.Key, c.Spill

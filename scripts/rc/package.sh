@@ -27,6 +27,8 @@ install -m 444 "$ff/ffmpeg-8.1.4/LICENSE.md" "$res/licenses/ffmpeg/LICENSE.md"
 install -m 444 "$repo/docs/rc/third-party.md" "$res/第三方组件.md"
 install -m 444 "$repo/docs/rc/usage.md" "$res/本地候选说明.md"
 install -m 444 "$repo"/internal/editor/fonts/*-OFL.txt "$repo/internal/editor/fonts/README.md" "$res/licenses/"
+install -m 444 "$(go env GOMODCACHE)/golang.org/x/text@v0.43.0/LICENSE" "$res/licenses/Go-x-text-LICENSE"
+install -m 444 "$(go env GOMODCACHE)/github.com/gen2brain/malgo@v0.11.28/LICENSE" "$res/licenses/malgo-LICENSE"
 
 for lib in libavcodec.62 libavformat.62 libavutil.60 libswscale.9 libswresample.6; do
     install -m 755 "$prefix/lib/$lib.dylib" "$contents/Frameworks/$lib.dylib"
@@ -52,6 +54,7 @@ plutil -insert CFBundleVersion -string 1 "$plist"
 plutil -insert LSMinimumSystemVersion -string 26.0 "$plist"
 plutil -insert LSArchitecturePriority -json '["arm64"]' "$plist"
 plutil -insert NSHighResolutionCapable -bool YES "$plist"
+plutil -insert NSMicrophoneUsageDescription -string '一剪使用麦克风，在时间线上录制旁白。' "$plist"
 if [ -f "$repo/icon.png" ]; then
     iconset="$out/Yijian.iconset"
     mkdir -p "$iconset"
