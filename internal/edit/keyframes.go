@@ -16,6 +16,7 @@ const (
 	KeyScale       Property = "scale"
 	KeyRotation    Property = "rotation"
 	KeyOpacity     Property = "opacity"
+	KeyRadius      Property = "radius"
 	KeyLight       Property = "light"
 	KeySaturation  Property = "saturation"
 	KeyGain        Property = "gain"
@@ -80,6 +81,8 @@ func (c Item) PropertyRange(p Property) (lo, hi int, ok bool) {
 		return -36000, 36000, visual
 	case KeyOpacity:
 		return 0, 100, visual
+	case KeyRadius:
+		return 0, 100, c.Kind == ""
 	case KeyGain:
 		return 0, 200, c.Kind == "" || c.Kind == MusicItem
 	case KeyStrength:
@@ -175,6 +178,8 @@ func (c *Item) property(p Property, integer func(*int), decimal func(*float64)) 
 		decimal(&c.Look.Rotation)
 	case KeyOpacity:
 		integer(&c.Style.Opacity)
+	case KeyRadius:
+		integer(&c.Style.Radius)
 	case KeyLight:
 		integer(&c.Style.Light)
 	case KeySaturation:

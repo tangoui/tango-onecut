@@ -28,17 +28,19 @@ type sceneRenderer struct {
 		Compose([]engine.VideoLayer, []byte) error
 		Close()
 	}
-	rasters      map[rasterKey]*image.RGBA
-	rasterBytes  int
-	stickers     map[string]*stickerMedia
-	stickerBytes int
-	mattes       map[string]*matteCache
-	masks        map[int]cachedMask
-	pickID       int
-	pickImage    *image.RGBA
-	cpuCutouts   bool
-	cubes        map[string]cachedCube
-	gradeTables  map[gradeTableKey]*engine.GradeTable
+	rasters         map[rasterKey]*image.RGBA
+	rasterBytes     int
+	stickers        map[string]*stickerMedia
+	stickerBytes    int
+	mattes          map[string]*matteCache
+	masks           map[int]cachedMask
+	pickID          int
+	pickImage       *image.RGBA
+	cpuCutouts      bool
+	cubes           map[string]cachedCube
+	gradeTables     map[gradeTableKey]*engine.GradeTable
+	backgroundPath  string
+	backgroundImage *image.RGBA
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -60,6 +62,7 @@ func (r *sceneRenderer) close() {
 	r.stickers = nil
 	r.stickerBytes = 0
 	r.cubes, r.gradeTables = nil, nil
+	r.backgroundPath, r.backgroundImage = "", nil
 	if r.compositor != nil {
 		r.compositor.Close()
 		r.compositor = nil
@@ -157,10 +160,13 @@ func layerSourcePosition(c edit.Item, frame, step float64) float64 {
 }
 
 func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (preparedScene, error) {
+	return r.prepareLayers(project, project.SceneAt(frame), frame, step, short, fetch)
+}
+
+func (r *sceneRenderer) prepareLayers(project edit.Project, scene []edit.Layer, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (preparedScene, error) {
 	r.pickImage = nil
 	w, h := exportDimensions(project.Ratio, short)
 	r.reset(w, h)
-	scene := project.SceneAt(frame)
 	var visual []edit.Layer
 	var effects []edit.Layer
 	for _, l := range scene {
@@ -177,7 +183,20 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text, Track: -1, Type: cs.Text,
 			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, X: cs.X, Y: cs.Y}}, Mix: 1})
 	}
+	if c, ok := project.LyricAt(int(frame)); ok {
+		cs := project.CaptionAppearance(c)
+		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text, Track: edit.LyricsTrack, Type: cs.Text,
+			Style: edit.Style{Scale: 75, Opacity: 100, Saturation: 100, Gain: 100, X: cs.X, Y: max(-100, cs.Y-14)}}, Mix: 1})
+	}
 	result := preparedScene{size: image.Pt(w, h), pts: -1, layers: make([]engine.VideoLayer, 0, len(visual)+len(effects))}
+	backgroundID := 0
+	for _, layer := range visual {
+		if layer.Item.Kind == "" && layer.Item.Appearance().Opacity > 0 && layer.Mix > 0 {
+			backgroundID = layer.Item.ID
+			break
+		}
+	}
+	var background []engine.VideoLayer
 	var transition edit.Transition
 	progress := float32(0)
 	if len(visual) > 1 && visual[0].Item.Track == 0 && visual[1].Item.Track == 0 {
@@ -202,6 +221,20 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 				return preparedScene{}, err
 			}
 			img, planes = shot.img, shot.planes
+			if c.ID == backgroundID && c.Background.Mode != "" && (img != nil || planes != nil) {
+				var sourceSize image.Point
+				if planes != nil {
+					sourceSize = planes.Size
+				} else {
+					sourceSize = img.Bounds().Size()
+				}
+				if x, y := fitCanvas(sourceSize, result.size, false); x != 1 || y != 1 {
+					background, err = r.backgroundLayers(c.Background, shot, result.size)
+					if err != nil {
+						return preparedScene{}, err
+					}
+				}
+			}
 			if c.ID == r.pickID {
 				r.pickImage = img
 			}
@@ -277,15 +310,16 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 		if c.Kind != "" {
 			width = float64(size.X) / float64(w)
 			height = float64(size.Y) / float64(h)
-		} else if size.X*h != size.Y*w {
-			ratio := float64(size.X*h) / float64(size.Y*w)
-			width, height = min(1, ratio), min(1, 1/ratio)
+		} else {
+			fitX, fitY := fitCanvas(size, result.size, false)
+			width, height = float64(fitX), float64(fitY)
 		}
 		params := engine.LayerParams{
 			.5 + float32(float64(s.X)/100+motion.X), .5 + float32(float64(s.Y)/100+motion.Y), float32(scale * width), float32(scale * height),
 			float32(float64(s.Opacity) / 100 * motion.Opacity), float32(s.Saturation) / 100, float32(s.Light) / 200,
 		}
 		applyLook(&params, c.Look, s.Filter, motion.Rotation)
+		params[engine.LayerRadius] = float32(s.Radius) / 100
 		if i < 2 && transition.Frames > 0 {
 			applyTransition(&params, transition.Kind, progress, i == 1)
 		}
@@ -306,6 +340,9 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 		if c.Look.Strength > 0 {
 			result.layers = append(result.layers, effectLayer(c.Text, c.Look.Strength, int(frame)-c.Start))
 		}
+	}
+	if len(background) > 0 {
+		result.layers = append(background, result.layers...)
 	}
 	return result, nil
 }

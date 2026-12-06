@@ -1,0 +1,106 @@
+//go:build cgo && (darwin || windows || (linux && !android))
+
+package editor
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+
+	"yijian/internal/edit"
+	"yijian/spike/engine"
+)
+
+func (c *Controller) setCover(cover edit.Cover) {
+	if c.history != nil && c.history.SetCover(cover) {
+		c.edited()
+	}
+}
+
+func (c *Controller) importCover(path string) error {
+	if c.history == nil {
+		return errors.New("请先新建草稿")
+	}
+	path, err := importCanvasImage(path, c.path)
+	if err != nil {
+		return err
+	}
+	c.setCover(edit.Cover{Kind: edit.CoverImage, Image: path})
+	return nil
+}
+
+func renderCover(ctx context.Context, p edit.Project, options exportOptions) ([]byte, image.Point, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, image.Point{}, err
+	}
+	var img *image.RGBA
+	switch p.Cover.Kind {
+	case edit.CoverFrame:
+		if p.Cover.Frame < 0 || p.Cover.Frame >= p.Length() {
+			return nil, image.Point{}, errors.New("封面帧已超出时间线")
+		}
+		if !options.BurnCaptions {
+			p.Captions, p.Lyrics = nil, nil
+		}
+		pool := previewPool{readers: make(map[int]*Preview), renderer: sceneRenderer{cpuCutouts: !engine.UsesMetalComposition}}
+		defer func() {
+			for _, reader := range pool.readers {
+				reader.source.reader.Close()
+			}
+			pool.renderer.close()
+		}()
+		pic, err := pool.frame(p, p.Cover.Frame, options.shortSide())
+		if err != nil {
+			return nil, image.Point{}, fmt.Errorf("生成封面帧: %w", err)
+		}
+		img = pic.img
+	case edit.CoverImage:
+		var err error
+		img, _, _, err = loadCanvasImage(p.Cover.Image)
+		if err != nil {
+			return nil, image.Point{}, fmt.Errorf("读取封面: %w", err)
+		}
+	default:
+		return nil, image.Point{}, errors.New("请选择有效的封面")
+	}
+	var encoded bytes.Buffer
+	err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 90})
+	return encoded.Bytes(), img.Bounds().Size(), errors.Join(err, ctx.Err())
+}
+
+func stageCover(path string, data []byte) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(path), ".yijian-cover-*.jpg")
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+func publishCover(temp, path, tempJPEG, coverPath string) error {
+	if tempJPEG != "" {
+		if err := os.Link(tempJPEG, coverPath); err != nil {
+			return fmt.Errorf("保存封面: %w", err)
+		}
+	}
+	if err := os.Link(temp, path); err != nil {
+		if tempJPEG != "" {
+			created, _ := os.Stat(tempJPEG)
+			target, _ := os.Lstat(coverPath)
+			if created != nil && target != nil && os.SameFile(created, target) {
+				return errors.Join(err, os.Remove(coverPath))
+			}
+		}
+		return err
+	}
+	return nil
+}

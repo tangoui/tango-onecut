@@ -66,6 +66,7 @@ func adjustment(c *ui.Context, label string, value *int, low, high int) {
 
 func (v *View) dialogs(c *ui.Context) {
 	v.captionShiftDialog(c)
+	v.fillerDialog(c)
 	d, e := &v.transitionUI, v.Editor
 	if open := d.id != 0; open {
 		name := presetName(edit.TransitionKinds, d.label)

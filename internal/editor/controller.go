@@ -130,6 +130,7 @@ type Controller struct {
 	aiLast            aiKind
 	aiStatus          string
 	pauseReview       *pauseReview
+	speechReview      *speechReview
 	audition          playbackClock
 	auditionEnd       int64
 	auditionTemp      string
@@ -227,6 +228,7 @@ func (c *Controller) open(path string, p edit.Project) {
 	c.propertyPreview.before, c.propertyPreview.after = edit.Item{}, edit.Item{}
 	c.stopAI()
 	c.pauseReview = nil
+	c.speechReview = nil
 	c.aiStatus, c.aiLast = "", ""
 	c.detach()
 	c.history, c.path = edit.NewHistory(p), path

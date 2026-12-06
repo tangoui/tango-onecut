@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/tangoui/tango/ui"
@@ -64,6 +65,9 @@ func trackRows(p edit.Project) int {
 	if len(p.Captions) > 0 || p.Track(edit.CaptionTrack) != (edit.TrackState{}) {
 		rows++
 	}
+	if len(p.Lyrics) > 0 || p.Track(edit.LyricsTrack) != (edit.TrackState{}) {
+		rows++
+	}
 	return rows
 }
 
@@ -85,8 +89,11 @@ func tracksInDisplayOrder(p edit.Project) []int {
 			tracks = append(tracks, track)
 		}
 	}
-	if trackRows(p) > p.Lanes {
+	if len(p.Captions) > 0 || p.Track(edit.CaptionTrack) != (edit.TrackState{}) {
 		tracks = append(tracks, edit.CaptionTrack)
+	}
+	if len(p.Lyrics) > 0 || p.Track(edit.LyricsTrack) != (edit.TrackState{}) {
+		tracks = append(tracks, edit.LyricsTrack)
 	}
 	return tracks
 }
@@ -259,6 +266,8 @@ func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
 	case "主轨":
 	case "字幕":
 		name = "字幕轨"
+	case "歌词":
+		name = "歌词轨"
 	case "画中画", "文本", "贴纸", "音频":
 		name = fmt.Sprintf("%s轨 %d", name, key)
 	case "特效轨":
@@ -310,6 +319,11 @@ func (v *View) trackPointer(p edit.Project, ev input.Pointer) bool {
 			lane = tracks[row]
 		}
 		v.captionEdit = nil
+		if lane == edit.LyricsTrack {
+			e.Seek(frame)
+			v.libraryTab, v.aiFocus = libraryAI, aiLyrics
+			return true
+		}
 		if lane == edit.CaptionTrack && len(p.Captions) > 0 {
 			for i, caption := range p.Captions {
 				if frame >= caption.Start && frame < caption.End {
@@ -537,18 +551,28 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		}
 		v.paintClip(l, r, p, clip, trackRow[clip.Track], headStyle)
 	}
-	for _, caption := range p.Captions {
-		if caption.End < first || caption.Start > last {
-			continue
+	for row, track := range order {
+		var cues []edit.Caption
+		fill := textClip
+		switch track {
+		case edit.CaptionTrack:
+			cues = p.Captions
+		case edit.LyricsTrack:
+			cues, fill = p.Lyrics, audioClip
 		}
-		x, y := t.x(caption.Start), r.Y+rulerHeight+float32(p.Lanes)*laneHeight+3
-		b := geom.R(x, y, max(2, t.x(caption.End)-x-1), laneHeight-6)
-		l.Fill(b, geom.Rad(5), textClip)
-		l.Clip(b, geom.Rad(5))
-		l.Glyphs(geom.Pt(x+7, y+8), text.Shape(caption.Text, headStyle, text.Options{}).Glyphs, foreground)
-		l.Pop()
-		if v.captionEdit != nil && v.captionEdit.index >= 0 && v.captionEdit.original == caption {
-			l.Stroke(b, geom.Rad(5), 2, foreground)
+		for _, caption := range cues {
+			if caption.End < first || caption.Start > last {
+				continue
+			}
+			x, y := t.x(caption.Start), r.Y+rulerHeight+float32(row)*laneHeight+3
+			b := geom.R(x, y, max(2, t.x(caption.End)-x-1), laneHeight-6)
+			l.Fill(b, geom.Rad(5), fill)
+			l.Clip(b, geom.Rad(5))
+			l.Glyphs(geom.Pt(x+7, y+8), text.Shape(caption.Text, headStyle, text.Options{}).Glyphs, foreground)
+			l.Pop()
+			if track == edit.CaptionTrack && v.captionEdit != nil && v.captionEdit.index >= 0 && v.captionEdit.original == caption {
+				l.Stroke(b, geom.Rad(5), 2, foreground)
+			}
 		}
 	}
 	for row, key := range order {
@@ -574,8 +598,8 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		row, h := mark.lane, float32(laneHeight)
 		if row == edit.NewTrack {
 			row, h = rows, newLaneHeight
-		} else if row == edit.CaptionTrack {
-			row = p.Lanes
+		} else if row == edit.CaptionTrack || row == edit.LyricsTrack {
+			row = slices.Index(order, row)
 		} else if row >= 0 && row < p.Lanes {
 			row = trackRow[row]
 		}
@@ -607,6 +631,9 @@ func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {
 	}
 	if index == edit.CaptionTrack {
 		return "字幕", lucide.Subtitles, secondary
+	}
+	if index == edit.LyricsTrack {
+		return "歌词", lucide.Music, secondary
 	}
 	var kind edit.ItemKind
 	found := false

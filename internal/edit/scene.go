@@ -45,6 +45,7 @@ type Style struct {
 	Mute                       bool
 	Filter                     string
 	Color                      uint32
+	Radius                     int
 }
 
 func (c Item) Appearance() Style {
@@ -55,6 +56,9 @@ func (c Item) Appearance() Style {
 }
 
 func (c Item) valid(a Asset) bool {
+	if !c.Background.valid() || c.Kind != "" && (c.Background != (CanvasBackground{}) || c.Style.Radius != 0) {
+		return false
+	}
 	if !c.Grade.valid() || c.Kind != "" && c.Grade != (Grade{}) {
 		return false
 	}
@@ -80,7 +84,7 @@ func (c Item) valid(a Asset) bool {
 		return false
 	}
 	if s.Scale < 10 || s.Scale > 400 || s.X < -200 || s.X > 200 || s.Y < -200 || s.Y > 200 ||
-		s.Opacity < 0 || s.Opacity > 100 || s.Light < -100 || s.Light > 100 || s.Saturation < 0 || s.Saturation > 200 ||
+		s.Opacity < 0 || s.Opacity > 100 || s.Radius < 0 || s.Radius > 100 || s.Light < -100 || s.Light > 100 || s.Saturation < 0 || s.Saturation > 200 ||
 		s.Gain < 0 || s.Gain > 200 || s.FadeIn < 0 || s.FadeOut < 0 || s.FadeIn > 300 || s.FadeOut > 300 ||
 		(s.Filter != "" && s.Filter != "mono" && s.Filter != "warm") || s.Color > 0xffffff {
 		return false

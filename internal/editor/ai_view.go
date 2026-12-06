@@ -77,6 +77,8 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 	}{
 		{aiSubtitle, "字幕", "识别字幕", lucide.Subtitles},
 		{aiSilence, "停顿", "检测停顿", lucide.AudioLines},
+		{aiSpeech, "口误", "检测口误", lucide.Scissors},
+		{aiLyrics, "歌词", "识别歌词", lucide.Music},
 		{aiMatte, "抠像", "人像抠像", lucide.ScanFace},
 		{aiResources, "资源", "", lucide.FolderOpen},
 	}
@@ -98,8 +100,19 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 		}
 		return
 	}
+	if v.aiFocus == aiSpeech && e.speechReview != nil && len(e.speechReview.rows) > 0 && e.aiJob == nil {
+		v.speechControls(c)
+		if e.aiStatus != "" {
+			ui.Paragraph(c, e.aiStatus).Size(11.5).Color(secondary)
+		}
+		return
+	}
 	item, valid := p.Item(e.SelectedID)
-	disabled := e.aiJob != nil || !valid || item.Kind != "" || item.Frozen
+	eligible := item.Kind == ""
+	if v.aiFocus == aiLyrics {
+		eligible = item.Kind == edit.MusicItem
+	}
+	disabled := e.aiJob != nil || !valid || !eligible || item.Frozen || p.Track(item.Track).Locked
 	ui.Column(c, func() {
 		for _, task := range tasks {
 			if task.kind == v.aiFocus && task.kind != aiResources {
@@ -107,8 +120,18 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 					ui.Icon(c, task.glyph).Size(19).Color(accent)
 					ui.Text(c, task.label).Strong()
 				}, layout.Middle(), layout.Gap(9))
-				if task.kind == aiSubtitle {
-					ui.Select(c, &v.aiLocale, ui.Opts("zh-CN", "en-US")).Size(ui.Small).A11yLabel("字幕语言").Changed()
+				if task.kind == aiSubtitle || task.kind == aiLyrics || task.kind == aiSpeech {
+					label := map[aiKind]string{aiSubtitle: "字幕语言", aiLyrics: "歌词语言", aiSpeech: "口误识别语言"}[task.kind]
+					ui.Select(c, &v.aiLocale, ui.Opts("zh-CN", "en-US")).Size(ui.Small).A11yLabel(label).Changed()
+				}
+				if task.kind == aiSpeech {
+					button(c, "编辑口误词表", lucide.Pencil, e.aiJob != nil, func() {
+						v.fillerInput = defaultFillers
+						if p.Fillers != nil {
+							v.fillerInput = *p.Fillers
+						}
+						v.fillerOpen = true
+					})
 				}
 				primary(c, task.label, nil, disabled, func() { v.startAI(task.kind) })
 			}
@@ -131,8 +154,82 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 		v.captionControls(c, p)
 	case aiSilence:
 		v.pauseControls(c)
+	case aiLyrics:
+		v.lyricControls(c, p)
 	case aiMatte:
 		ui.Paragraph(c, "遮挡或快速运动时可能漏抠、闪烁。").Size(11.5).Color(muted)
+	}
+}
+
+func (v *View) fillerDialog(c *ui.Context) {
+	if !v.fillerOpen {
+		return
+	}
+	m := ui.Modal(c, &v.fillerOpen, "编辑口误词表").Centered().Width(480).OkText("保存词表").CancelText("取消").Body(func() {
+		ui.Input(c, &v.fillerInput).A11yLabel("口误词表").Changed()
+	})
+	if m.Ok() && v.Editor.history != nil {
+		e := v.Editor
+		if len(v.fillerInput) > 4096 {
+			e.aiStatus = "口误词表过长"
+		} else if e.history.SetFillers(v.fillerInput) {
+			e.speechReview = nil
+			e.edited()
+		}
+	}
+}
+
+func (v *View) speechControls(c *ui.Context) {
+	e := v.Editor
+	r := e.speechReview
+	if r == nil || len(r.rows) == 0 {
+		return
+	}
+	ui.Text(c, "口误候选").Strong()
+	button(c, "确认剪除已勾选口误", lucide.Check, !slices.Contains(r.use, true), e.applySpeech)
+	ui.Row(c, func() {
+		tool(c, "停止试听", lucide.Square, e.audition == nil, toolGhost, e.stopAudition)
+		button(c, "返回检测设置", lucide.RotateCcw, false, func() {
+			e.stopAudition()
+			e.speechReview = nil
+			e.aiStatus = ""
+		})
+	}, layout.Middle(), layout.Gap(5))
+	for i, row := range r.rows {
+		ui.Key(c, i, func() {
+			ui.Row(c, func() {
+				kind := "填充词"
+				if row.Repeated {
+					kind = "重复"
+				}
+				label := fmt.Sprintf("%s %s %s – %s", kind, row.Text, timecode(row.Start), timecode(row.End))
+				ui.Checkbox(c, "", &r.use[i]).A11yLabel(label).Changed()
+				ui.Column(c, func() {
+					ui.Text(c, row.Text).Ellipsis()
+					ui.Text(c, timecode(row.Start)+" · "+kind).Size(10.5).Color(muted)
+				}, layout.Grow(1), layout.MinW(0))
+				tool(c, fmt.Sprintf("试听口误 %d", i+1), lucide.Volume2, false, toolGhost, func() { e.playReviewCandidate(&r.pauseReview, i) })
+			}, layout.Middle(), layout.Gap(4))
+		})
+	}
+}
+
+func (v *View) lyricControls(c *ui.Context, p edit.Project) {
+	e := v.Editor
+	locked := p.Track(edit.LyricsTrack).Locked
+	ui.Text(c, fmt.Sprintf("歌词 %d", len(p.Lyrics))).Strong().Size(12)
+	for i, lyric := range p.Lyrics {
+		ui.Key(c, i, func() {
+			ui.Row(c, func() {
+				ui.Text(c, lyric.Text).Size(11.5).Ellipsis().Layout(layout.Grow(1), layout.MinW(0))
+				tool(c, fmt.Sprintf("跳转到歌词 %d", i+1), lucide.Locate, false, toolGhost, func() { e.Seek(lyric.Start) })
+				tool(c, fmt.Sprintf("删除歌词 %d", i+1), lucide.Trash2, locked, toolGhost, func() {
+					if e.history.ReplaceLyrics(slices.Delete(slices.Clone(p.Lyrics), i, i+1)) {
+						e.edited()
+					}
+				})
+			}, layout.Gap(4), layout.Middle())
+		})
 	}
 }
 

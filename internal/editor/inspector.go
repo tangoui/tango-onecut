@@ -314,7 +314,13 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		v.keyProperty(c, item, edit.KeyRotation, "旋转角度", &d.look.Rotation, func(value *float64) {
 			decimalField(c, "旋转角度", value, -36000, 36000, .1, 1)
 		})
+		if item.Kind == "" {
+			v.keyAdjustment(c, item, edit.KeyRadius, "圆角 %", &d.style.Radius, 0, 100)
+		}
 	})
+	if item.Kind == "" {
+		v.backgroundSettings(c, item)
+	}
 	if item.Kind == "" || item.Kind == edit.StickerItem {
 		section(c, "镜像与裁剪", func() {
 			ui.Row(c, func() {

@@ -36,7 +36,7 @@ func TestShiftCaptionsAndVersionEightMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _, err := Load(path)
-	if err != nil || p.Version != 9 || len(p.Captions) != 2 {
+	if err != nil || p.Version != Version || len(p.Captions) != 2 {
 		t.Fatalf("migration: %+v, %v", p, err)
 	}
 	h := NewHistory(p)

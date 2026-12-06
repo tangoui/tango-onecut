@@ -44,6 +44,19 @@ func effectPixel(src *image.RGBA, x, y, w, h int, kind EffectKind, args [4]float
 	rgb := [4]float32{float32(src.Pix[at]) / 255, float32(src.Pix[at+1]) / 255, float32(src.Pix[at+2]) / 255, 1}
 	gain, add := float32(1), float32(0)
 	switch kind {
+	case EffectGaussianHorizontal, EffectGaussianVertical:
+		step := float32(min(w, h)) * s * .008
+		var dx, dy float32
+		if kind == EffectGaussianHorizontal {
+			dx = step / float32(w)
+		} else {
+			dy = step / float32(h)
+		}
+		a, b := linearRGBA(src, u+dx*1.38461538, v+dy*1.38461538), linearRGBA(src, u-dx*1.38461538, v-dy*1.38461538)
+		c, d := linearRGBA(src, u+dx*3.23076923, v+dy*3.23076923), linearRGBA(src, u-dx*3.23076923, v-dy*3.23076923)
+		for i := range 3 {
+			rgb[i] = rgb[i]*.22702703 + (a[i]+b[i])*.31621622 + (c[i]+d[i])*.07027027
+		}
 	case EffectBlur:
 		dx, dy := (1+9*s)/float32(w), (1+9*s)/float32(h)
 		a, b := linearRGBA(src, u+dx, v), linearRGBA(src, u-dx, v)

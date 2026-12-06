@@ -43,6 +43,7 @@ typedef struct {
     const char *muxer;
 } ExportOptions;
 Exporter *export_open_options(const char *path, const ExportOptions *opts, int *err);
+Exporter *export_open_cover(const char *path, const ExportOptions *opts, const uint8_t *jpeg, int size, int width, int height, int *err);
 const char *export_probe_video(const ExportOptions *opts, int *err);
 void export_close(Exporter *e);
 const char *export_encoder(Exporter *e);

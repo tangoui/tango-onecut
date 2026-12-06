@@ -24,6 +24,16 @@ const (
 	appID   = "local.yijian.dev"
 )
 
+func mediaOpenResult(paths []string, err error) ([]string, error) {
+	if errors.Is(err, dialog.ErrCanceled) {
+		return nil, nil
+	}
+	if err == nil && len(paths) == 0 {
+		err = errors.New("未收到文件，请打开文件夹并选择要导入的文件")
+	}
+	return paths, err
+}
+
 func pickFile(app *tango.App, surface *tango.Surface, filename string, action editor.FileAction) (string, error) {
 	opts := dialog.FileOptions{Parent: surface}
 	var path string
@@ -78,6 +88,17 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 		if len(paths) > 0 {
 			path = paths[0]
 		}
+	case editor.ImportBackgroundImage, editor.ImportCoverImage:
+		opts.Title = "导入背景图片"
+		if action == editor.ImportCoverImage {
+			opts.Title = "导入封面图片"
+		}
+		opts.Filters = []dialog.FileFilter{{Name: "图片", Patterns: []string{"*.jpg", "*.jpeg", "*.png"}}}
+		paths, openErr := dialog.Open(app, opts)
+		paths, err = mediaOpenResult(paths, openErr)
+		if len(paths) > 0 {
+			path = paths[0]
+		}
 	case editor.ImportMusic:
 		opts.Title = "导入配乐"
 		opts.Filters = []dialog.FileFilter{{Name: "音频", Patterns: []string{"*.wav", "*.mp3", "*.m4a", "*.aac"}}}
@@ -121,6 +142,9 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 	}
 	if errors.Is(err, dialog.ErrCanceled) {
 		return "", nil
+	}
+	if path == "" && (action == editor.ImportVideo || action == editor.ImportMusic) {
+		_, err = mediaOpenResult(nil, err)
 	}
 	return path, err
 }
@@ -185,9 +209,7 @@ func main() {
 						Parent: surface, Title: "导入带声音的视频", Multiple: true,
 						Filters: []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}},
 					})
-					if errors.Is(err, dialog.ErrCanceled) {
-						err = nil
-					}
+					paths, err = mediaOpenResult(paths, err)
 				} else {
 					var path string
 					path, err = pickFile(app, surface, filename, action)

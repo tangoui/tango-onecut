@@ -12,7 +12,7 @@ import (
 )
 
 const FPS = 30
-const Version = 9
+const Version = 10
 
 type Clip struct {
 	In  int `json:"in"`
@@ -33,6 +33,9 @@ type Project struct {
 	Ratio        Ratio              `json:"ratio,omitempty"`
 	Transitions  []Transition       `json:"transitions,omitempty"`
 	Captions     []Caption          `json:"captions,omitempty"`
+	Lyrics       []Caption          `json:"lyrics,omitempty"`
+	Fillers      *string            `json:"fillers,omitempty"`
+	Cover        Cover              `json:"cover,omitzero"`
 	Beats        []int              `json:"beats,omitempty"`
 	CaptionStyle CaptionStyle       `json:"captionStyle,omitzero"`
 	Tracks       map[int]TrackState `json:"tracks,omitempty"`
@@ -143,6 +146,10 @@ func clone(p Project) Project {
 	p.Items = slices.Clone(p.Items)
 	p.Transitions = slices.Clone(p.Transitions)
 	p.Captions = slices.Clone(p.Captions)
+	p.Lyrics = slices.Clone(p.Lyrics)
+	if p.Fillers != nil {
+		p.Fillers = new(*p.Fillers)
+	}
 	p.Beats = slices.Clone(p.Beats)
 	p.Tracks = maps.Clone(p.Tracks)
 	return p
@@ -292,7 +299,7 @@ func parseDraftAt(path, assetDir string) (Project, []byte, error) {
 			}
 		}
 	}
-	if p.Version >= 2 && p.Version <= 8 {
+	if p.Version >= 2 && p.Version <= 9 {
 		p.Version = Version
 	}
 	if err := p.validate(); err != nil {
@@ -305,6 +312,12 @@ func parseDraftAt(path, assetDir string) (Project, []byte, error) {
 		if path := item.Grade.LUT; path != "" {
 			p.Items[i].Grade.LUT = resolveAssetPath(assetDir, path)
 		}
+		if path := item.Background.Image; path != "" {
+			p.Items[i].Background.Image = resolveAssetPath(assetDir, path)
+		}
+	}
+	if p.Cover.Image != "" {
+		p.Cover.Image = resolveAssetPath(assetDir, p.Cover.Image)
 	}
 	p.refreshLegacy()
 	return p, data, nil
@@ -377,6 +390,14 @@ func draftData(path string, p Project) ([]byte, error) {
 				p.Items[i].Grade.LUT = filepath.ToSlash(rel)
 			}
 		}
+		if path := item.Background.Image; path != "" {
+			if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+				p.Items[i].Background.Image = filepath.ToSlash(rel)
+			}
+		}
+	}
+	if rel, err := filepath.Rel(dir, p.Cover.Image); err == nil && filepath.IsLocal(rel) {
+		p.Cover.Image = filepath.ToSlash(rel)
 	}
 	data, err := json.MarshalIndent(p, "", "  ")
 	return append(data, '\n'), err

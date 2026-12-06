@@ -22,6 +22,8 @@ type aiKind string
 const (
 	aiSubtitle aiKind = "识别字幕"
 	aiSilence  aiKind = "检测停顿"
+	aiSpeech   aiKind = "检测口误"
+	aiLyrics   aiKind = "识别歌词"
 	aiMatte    aiKind = "人像抠像"
 	aiImport   aiKind = "校验模型"
 )
@@ -43,6 +45,7 @@ type localResult struct {
 	err      error
 	captions []edit.Caption
 	pauses   []edit.Interval
+	speech   []speechCandidate
 	matte    string
 	model    *speechModel
 }
@@ -52,6 +55,11 @@ type pauseReview struct {
 	item       edit.Item
 	candidates []edit.Interval
 	use        []bool
+}
+
+type speechReview struct {
+	pauseReview
+	rows []speechCandidate
 }
 
 func (c *Controller) startLocal(kind aiKind, item int, work func(context.Context, func(float64), func()) localResult) {
@@ -74,11 +82,16 @@ func (c *Controller) startLocal(kind aiKind, item int, work func(context.Context
 func (c *Controller) runAI(kind aiKind, locale string) {
 	p := c.Project()
 	item, ok := p.Item(c.SelectedID)
-	if !ok || item.Kind != "" || item.Frozen {
+	if kind == aiLyrics && (!ok || item.Kind != edit.MusicItem) {
+		c.aiStatus = "请选择一个配乐片段"
+		return
+	}
+	if !ok || kind != aiLyrics && item.Kind != "" || item.Frozen {
 		c.aiStatus = "请选择一个视频片段"
 		return
 	}
-	if p.Track(item.Track).Locked || kind == aiSubtitle && p.Track(edit.CaptionTrack).Locked {
+	if p.Track(item.Track).Locked || kind == aiSubtitle && p.Track(edit.CaptionTrack).Locked ||
+		kind == aiLyrics && p.Track(edit.LyricsTrack).Locked {
 		c.aiStatus = edit.ErrTrackLocked.Error()
 		return
 	}
@@ -88,7 +101,19 @@ func (c *Controller) runAI(kind aiKind, locale string) {
 		return
 	}
 	m := c.aiModel
-	c.pauseReview = nil
+	fillers := defaultFillers
+	if p.Fillers != nil {
+		fillers = *p.Fillers
+	}
+	if c.aiJob != nil {
+		return
+	}
+	if kind == aiSilence {
+		c.pauseReview = nil
+	}
+	if kind == aiSpeech {
+		c.speechReview = nil
+	}
 	c.startLocal(kind, item.ID, func(ctx context.Context, progress func(float64), busy func()) localResult {
 		if kind == aiMatte {
 			key, err := buildMatte(ctx, asset, progress)
@@ -115,12 +140,13 @@ func (c *Controller) runAI(kind aiKind, locale string) {
 			return localResult{err: err}
 		}
 		audioItem := item
-		if item.Speed() != 100 {
+		if item.Speed() != 100 || item.Curve != nil || item.Reversed {
 			raw, err = stretchClipFile(ctx, raw, dir, item, 0, item.Duration)
 			if err != nil {
 				return localResult{err: err}
 			}
 			audioItem.In, audioItem.Phase, audioItem.Rate, audioItem.Span = 0, 0, 0, 0
+			audioItem.Curve, audioItem.Reversed = nil, false
 		}
 		if kind == aiSilence {
 			pauses, err := scanSilences(ctx, raw, audioItem, progress)
@@ -129,6 +155,23 @@ func (c *Controller) runAI(kind aiKind, locale string) {
 		wav := filepath.Join(dir, "input.wav")
 		if err := pcmWAV(ctx, raw, wav, audioItem, func(f float64) { progress(f * .2) }); err != nil {
 			return localResult{err: err}
+		}
+		if kind == aiSpeech || kind == aiLyrics {
+			busy()
+			rows, words, err := recognizeSpeech(ctx, wav, locale, m, kind == aiSpeech, progress)
+			if err != nil {
+				return localResult{err: err}
+			}
+			if kind == aiSpeech {
+				levels, err := pcmLevels(ctx, raw, audioItem, func(float64) {})
+				if err != nil {
+					return localResult{err: err}
+				}
+				rows := speechCandidates(words, item, fillers)
+				alignIsolatedFillers(rows, levels, item)
+				return localResult{speech: rows}
+			}
+			return localResult{captions: subtitleRanges(rows, item)}
 		}
 		levels, err := pcmLevels(ctx, raw, audioItem, func(float64) {})
 		if err != nil {
@@ -213,17 +256,29 @@ func (c *Controller) pollAI() {
 		captions := slices.DeleteFunc(job.project.Captions, func(line edit.Caption) bool { return line.Start < item.End() && line.End > item.Start })
 		c.replaceCaptions(append(captions, r.captions...))
 		c.aiStatus = fmt.Sprintf("已添加 %d 条字幕", len(r.captions))
+	case job.kind == aiLyrics:
+		if len(r.captions) == 0 {
+			c.aiStatus = "没有识别到歌词"
+			return
+		}
+		item, _ := job.project.Item(job.item)
+		lyrics := slices.DeleteFunc(c.Project().Lyrics, func(line edit.Caption) bool { return line.Start < item.End() && line.End > item.Start })
+		if c.history.ReplaceLyrics(append(lyrics, r.captions...)) {
+			c.edited()
+		}
+		c.aiStatus = fmt.Sprintf("歌词轨有 %d 条识别结果", len(r.captions))
+	case job.kind == aiSpeech:
+		item, _ := job.project.Item(job.item)
+		rows := slices.DeleteFunc(r.speech, func(row speechCandidate) bool { return intersectsTransition(job.project, row.Interval) })
+		ranges := make([]edit.Interval, len(rows))
+		for i, row := range rows {
+			ranges[i] = row.Interval
+		}
+		c.speechReview = &speechReview{pauseReview{job.project, item, ranges, make([]bool, len(rows))}, rows}
+		c.aiStatus = fmt.Sprintf("%d 个口误候选", len(rows))
 	case job.kind == aiSilence:
 		item, _ := job.project.Item(job.item)
-		safe := slices.DeleteFunc(r.pauses, func(r edit.Interval) bool {
-			for _, edge := range job.project.Transitions {
-				in, _ := job.project.Item(edge.Right)
-				if r.Start < in.Start+edge.Frames && r.End > in.Start {
-					return true
-				}
-			}
-			return false
-		})
+		safe := slices.DeleteFunc(r.pauses, func(r edit.Interval) bool { return intersectsTransition(job.project, r) })
 		c.pauseReview = &pauseReview{job.project, item, safe, make([]bool, len(safe))}
 		c.aiStatus = fmt.Sprintf("%d 个停顿候选", len(safe))
 	case job.kind == aiMatte:
@@ -232,6 +287,16 @@ func (c *Controller) pollAI() {
 		}
 		c.aiStatus = "人像遮罩已生成"
 	}
+}
+
+func intersectsTransition(p edit.Project, r edit.Interval) bool {
+	for _, edge := range p.Transitions {
+		in, _ := p.Item(edge.Right)
+		if r.Start < in.Start+edge.Frames && r.End > in.Start {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Controller) stopAI() {
@@ -248,14 +313,24 @@ func (c *Controller) replaceCaptions(lines []edit.Caption) {
 }
 
 func (c *Controller) applyPauses() {
-	r := c.pauseReview
+	if c.applyReview(c.pauseReview, "停顿") {
+		c.pauseReview = nil
+	}
+}
+
+func (c *Controller) applySpeech() {
+	if c.speechReview != nil && c.applyReview(&c.speechReview.pauseReview, "口误") {
+		c.speechReview = nil
+	}
+}
+
+func (c *Controller) applyReview(r *pauseReview, label string) bool {
 	if r == nil {
-		return
+		return false
 	}
 	if !reflect.DeepEqual(r.project, c.Project()) {
-		c.pauseReview = nil
 		c.aiStatus = "时间线已改动，请重新检测"
-		return
+		return true
 	}
 	var picked []edit.Interval
 	for i, span := range r.candidates {
@@ -263,17 +338,38 @@ func (c *Controller) applyPauses() {
 			picked = append(picked, span)
 		}
 	}
-	if c.history.RemoveRanges(picked) {
-		c.pauseReview = nil
-		c.edited()
-		c.aiStatus = fmt.Sprintf("已剪除 %d 处停顿，可一次撤销", len(picked))
-	} else if c.Project().HasLockedTracks() {
-		c.aiStatus = "无法剪除停顿，请检查相关轨道是否锁定"
+	count := len(picked)
+	if count == 0 {
+		return false
 	}
+	slices.SortFunc(picked, func(a, b edit.Interval) int { return a.Start - b.Start })
+	ranges := picked[:1]
+	for _, span := range picked[1:] {
+		last := &ranges[len(ranges)-1]
+		if last.End >= span.Start {
+			last.End = max(last.End, span.End)
+		} else {
+			ranges = append(ranges, span)
+		}
+	}
+	if c.history.RemoveRanges(ranges) {
+		c.stopAudition()
+		c.edited()
+		c.aiStatus = fmt.Sprintf("已剪除 %d 处%s，可一次撤销", count, label)
+		return true
+	} else if c.Project().HasLockedTracks() {
+		c.aiStatus = "无法剪除" + label + "，请检查相关轨道是否锁定"
+	} else {
+		c.aiStatus = "无法剪除所选范围"
+	}
+	return false
 }
 
 func (c *Controller) playCandidate(i int) {
-	r := c.pauseReview
+	c.playReviewCandidate(c.pauseReview, i)
+}
+
+func (c *Controller) playReviewCandidate(r *pauseReview, i int) {
 	if r == nil || i < 0 || i >= len(r.candidates) || !reflect.DeepEqual(r.project, c.Project()) {
 		return
 	}
@@ -288,7 +384,7 @@ func (c *Controller) playCandidate(i int) {
 	length := int64(end-start) * frameSamples
 	offset := start - r.item.Start
 	source := int64(r.item.SourceStart())*frameSamples/100 + int64(offset)*frameSamples
-	if r.item.Speed() != 100 {
+	if r.item.Speed() != 100 || r.item.Curve != nil || r.item.Reversed {
 		var err error
 		path, err = stretchClipFile(context.Background(), path, "", r.item, offset, end-start)
 		if err != nil {

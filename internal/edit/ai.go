@@ -38,33 +38,77 @@ func (p Project) validateCaptions() error {
 	if !p.CaptionStyle.valid() {
 		return errors.New("字幕轨样式无效")
 	}
-	end := 0
-	for _, c := range p.Captions {
-		if c.Start < end || c.End <= c.Start || c.End > p.Length() || strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || len(c.Text) > 8192 || !c.Style.valid() {
-			return errors.New("字幕时间或文字无效")
+	if p.Fillers != nil && !validFillers(*p.Fillers) {
+		return errors.New("口误词表无效")
+	}
+	length := p.Length()
+	for _, lines := range [][]Caption{p.Captions, p.Lyrics} {
+		end := 0
+		for _, c := range lines {
+			if c.Start < end || c.End <= c.Start || c.End > length || strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || len(c.Text) > 8192 || !c.Style.valid() {
+				return errors.New("字幕时间或文字无效")
+			}
+			end = c.End
 		}
-		end = c.End
 	}
 	return nil
 }
 
 func (p *Project) trimCaptions() {
 	end := p.Length()
-	for i := range p.Captions {
-		p.Captions[i].End = min(end, p.Captions[i].End)
+	for _, lines := range []*[]Caption{&p.Captions, &p.Lyrics} {
+		for i := range *lines {
+			(*lines)[i].End = min(end, (*lines)[i].End)
+		}
+		*lines = slices.DeleteFunc(*lines, func(c Caption) bool { return c.Start >= c.End })
 	}
-	p.Captions = slices.DeleteFunc(p.Captions, func(c Caption) bool { return c.Start >= c.End })
 }
 
 func (p Project) CaptionAt(frame int) (Caption, bool) {
-	if p.Track(CaptionTrack).Hidden {
+	return p.textAt(frame, CaptionTrack, p.Captions)
+}
+
+func (p Project) LyricAt(frame int) (Caption, bool) {
+	return p.textAt(frame, LyricsTrack, p.Lyrics)
+}
+
+func (p Project) textAt(frame, track int, cues []Caption) (Caption, bool) {
+	if p.Track(track).Hidden {
 		return Caption{}, false
 	}
-	i := sort.Search(len(p.Captions), func(i int) bool { return p.Captions[i].End > frame })
-	if i < len(p.Captions) && frame >= p.Captions[i].Start {
-		return p.Captions[i], true
+	i := sort.Search(len(cues), func(i int) bool { return cues[i].End > frame })
+	if i < len(cues) && frame >= cues[i].Start {
+		return cues[i], true
 	}
 	return Caption{}, false
+}
+
+func validFillers(words string) bool {
+	return len(words) <= 4096 && utf8.ValidString(words) && !strings.ContainsRune(words, 0)
+}
+
+func (h *History) SetFillers(words string) bool {
+	if !validFillers(words) || h.current.Fillers != nil && *h.current.Fillers == words {
+		return false
+	}
+	p := h.Project()
+	p.Fillers = &words
+	h.commit(p)
+	return true
+}
+
+func (h *History) ReplaceLyrics(captions []Caption) bool {
+	if h.current.Track(LyricsTrack).Locked {
+		return false
+	}
+	p := h.Project()
+	p.Lyrics = slices.Clone(captions)
+	slices.SortStableFunc(p.Lyrics, func(a, b Caption) int { return a.Start - b.Start })
+	if p.validateCaptions() != nil || slices.Equal(h.current.Lyrics, p.Lyrics) {
+		return false
+	}
+	h.commit(p)
+	return true
 }
 
 func (h *History) ReplaceCaptions(captions []Caption) bool {
@@ -188,13 +232,19 @@ func (h *History) RemoveRanges(ranges []Interval) bool {
 			p.Transitions[i].Right = right[0].item.ID
 		}
 	}
-	for i, c := range p.Captions {
-		p.Captions[i].Start, p.Captions[i].End = mapTime(c.Start), mapTime(c.End)
+	for _, lines := range [][]Caption{p.Captions, p.Lyrics} {
+		for i, c := range lines {
+			lines[i].Start, lines[i].End = mapTime(c.Start), mapTime(c.End)
+		}
 	}
 	p.Items = items
 	p.sort()
 	p.pruneTransitions()
 	p.trimCaptions()
+	if p.Cover.Kind == CoverFrame {
+		p.Cover.Frame = mapTime(p.Cover.Frame)
+		p.trimCover()
+	}
 	for i, at := range p.Beats {
 		p.Beats[i] = mapTime(at)
 	}

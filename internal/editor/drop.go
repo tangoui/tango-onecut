@@ -55,7 +55,7 @@ func (v *View) markDrop(p edit.Project, pos geom.Point, a edit.Asset) dropMarker
 		// Finder provides file paths only after the release.
 		if p.Track(lane).Locked {
 			mark.err = edit.ErrTrackLocked
-		} else if lane == edit.CaptionTrack {
+		} else if lane == edit.CaptionTrack || lane == edit.LyricsTrack {
 			mark.err = edit.ErrTrackIncompatible
 		}
 		return mark
@@ -125,7 +125,10 @@ func probeDropped(paths []string) ([]edit.Asset, error) {
 		case ".wav", ".mp3", ".m4a", ".aac":
 			a, err = probeMusic(path)
 		default:
-			err = errors.New("不支持的文件格式")
+			err = checkImportFile(path)
+			if err == nil {
+				err = errors.New("不支持的文件格式")
+			}
 		}
 		if err == nil && a.Frames <= 0 {
 			err = errors.New("素材时长无效")

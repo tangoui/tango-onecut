@@ -50,6 +50,12 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		t.Fatal("PIP styles")
 	}
 	phase10 := os.Getenv("YIJIAN_PHASE10_PERF") == "1"
+	phase11 := os.Getenv("YIJIAN_PHASE11_PERF") == "1"
+	if phase11 {
+		if !h.SetRatio(edit.Tall) || !h.SetBackground(h.Project().Items[0].ID, edit.CanvasBackground{Mode: edit.BackgroundBlur, Blur: 65}, false) {
+			t.Fatal("phase 11 performance scene")
+		}
+	}
 	if phase10 {
 		grade := phase10Grades(phase10Cube(t))["combined"]
 		if !h.SetGrade(h.Project().Items[0].ID, grade) || !h.SetDenoise(video.ID, 70) {
@@ -124,6 +130,9 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	}
 	if phase10 {
 		perfFile = "phase10-" + perfFile
+	}
+	if phase11 {
+		perfFile = "phase11-blur-" + perfFile
 	}
 	if os.Getenv("YIJIAN_PHASE3_PERF") == "pixels" {
 		checkPerformancePixels(t, h.Project(), dir, effects)

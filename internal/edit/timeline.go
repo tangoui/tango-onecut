@@ -22,32 +22,33 @@ type Asset struct {
 }
 
 type Item struct {
-	ID        int         `json:"id"`
-	Asset     int         `json:"asset"`
-	Track     int         `json:"track"`
-	Start     int         `json:"start"`
-	In        int         `json:"in"`
-	Duration  int         `json:"duration"`
-	Frozen    bool        `json:"frozen,omitempty"`
-	Anchor    int         `json:"anchor,omitempty"`
-	Kind      ItemKind    `json:"kind,omitempty"`
-	Text      string      `json:"text,omitempty"`
-	Style     Style       `json:"style,omitzero"`
-	Type      TextStyle   `json:"typography,omitzero"`
-	Matte     Matte       `json:"matte,omitzero"`
-	Look      Look        `json:"look,omitzero"`
-	Rate      int         `json:"rate,omitempty"`
-	Phase     int         `json:"phase,omitempty"`
-	Span      int         `json:"span,omitempty"`
-	Keys      *Keyframes  `json:"keyframes,omitempty"`
-	Reversed  bool        `json:"reversed,omitempty"`
-	Curve     *SpeedCurve `json:"speedCurve,omitempty"`
-	CurveFrom float64     `json:"curveFrom,omitempty"`
-	CurveTo   float64     `json:"curveTo,omitempty"`
-	Mask      Mask        `json:"mask,omitzero"`
-	Chroma    Chroma      `json:"chroma,omitzero"`
-	Denoise   int         `json:"denoise,omitempty"`
-	Grade     Grade       `json:"grade,omitzero"`
+	ID         int              `json:"id"`
+	Asset      int              `json:"asset"`
+	Track      int              `json:"track"`
+	Start      int              `json:"start"`
+	In         int              `json:"in"`
+	Duration   int              `json:"duration"`
+	Frozen     bool             `json:"frozen,omitempty"`
+	Anchor     int              `json:"anchor,omitempty"`
+	Kind       ItemKind         `json:"kind,omitempty"`
+	Text       string           `json:"text,omitempty"`
+	Style      Style            `json:"style,omitzero"`
+	Type       TextStyle        `json:"typography,omitzero"`
+	Matte      Matte            `json:"matte,omitzero"`
+	Look       Look             `json:"look,omitzero"`
+	Rate       int              `json:"rate,omitempty"`
+	Phase      int              `json:"phase,omitempty"`
+	Span       int              `json:"span,omitempty"`
+	Keys       *Keyframes       `json:"keyframes,omitempty"`
+	Reversed   bool             `json:"reversed,omitempty"`
+	Curve      *SpeedCurve      `json:"speedCurve,omitempty"`
+	CurveFrom  float64          `json:"curveFrom,omitempty"`
+	CurveTo    float64          `json:"curveTo,omitempty"`
+	Mask       Mask             `json:"mask,omitzero"`
+	Chroma     Chroma           `json:"chroma,omitzero"`
+	Denoise    int              `json:"denoise,omitempty"`
+	Grade      Grade            `json:"grade,omitzero"`
+	Background CanvasBackground `json:"background,omitzero"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -147,7 +148,7 @@ func (p Project) validate() error {
 		return errors.New("草稿版本或容量无效")
 	}
 	for track, state := range p.Tracks {
-		if track < CaptionTrack || track >= p.Lanes || track == CaptionTrack && state.Muted {
+		if !p.validTrack(track) || track < 0 && state.Muted {
 			return errors.New("草稿含有无效轨道状态")
 		}
 	}
@@ -192,6 +193,9 @@ func (p Project) validate() error {
 	if err := p.validateBeats(); err != nil {
 		return err
 	}
+	if !p.Cover.valid(p.Length()) {
+		return errors.New("草稿封面无效")
+	}
 	return p.validateCaptions()
 }
 
@@ -234,6 +238,7 @@ func (h *History) normalize(p *Project) error {
 	p.sort()
 	p.pruneTransitions()
 	p.trimCaptions()
+	p.trimCover()
 	if len(p.Beats) > 0 {
 		length := p.Length()
 		p.Beats = slices.DeleteFunc(p.Beats, func(at int) bool { return at >= length })
@@ -246,8 +251,9 @@ func (h *History) normalize(p *Project) error {
 
 func (h *History) finish(p Project) bool {
 	if h.normalize(&p) != nil || (p.Magnet == h.current.Magnet && p.Lanes == h.current.Lanes &&
-		p.Ratio == h.current.Ratio && slices.Equal(p.Transitions, h.current.Transitions) &&
+		p.Ratio == h.current.Ratio && p.Cover == h.current.Cover && slices.Equal(p.Transitions, h.current.Transitions) &&
 		slices.Equal(p.Captions, h.current.Captions) &&
+		slices.Equal(p.Lyrics, h.current.Lyrics) &&
 		slices.Equal(p.Items, h.current.Items) && slices.Equal(p.Assets, h.current.Assets)) {
 		return false
 	}

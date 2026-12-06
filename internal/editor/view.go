@@ -32,6 +32,8 @@ const (
 	RelinkSticker
 	ImportSubtitles
 	ImportGradeLUT
+	ImportBackgroundImage
+	ImportCoverImage
 )
 
 type View struct {
@@ -88,6 +90,9 @@ type View struct {
 	maskHandles         [3]geom.Point
 	maskCanvas          geom.Rect
 	aiLocale            string
+	fillerInput         string
+	fillerOpen          bool
+	backgroundTarget    int
 	captionEdit         *captionEdit
 	captionTrackEdit    *captionTrackEdit
 	captionShiftOpen    bool
@@ -177,6 +182,10 @@ func (v *View) applyFile(action FileAction, path string, after func()) {
 		err = e.AddSticker(path)
 	case ImportSpeechModel:
 		e.importSpeech(path)
+	case ImportBackgroundImage:
+		err = v.importBackground(path)
+	case ImportCoverImage:
+		err = e.importCover(path)
 	case ExportSubtitles:
 		err = e.exportCaptions(path)
 		if err == nil {

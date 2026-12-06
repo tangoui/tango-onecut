@@ -111,7 +111,7 @@ func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedS
 		jobs = append(jobs, decode{reader: r, at: target, planar: planar})
 	}
 	if len(jobs) < 2 {
-		return p.renderer.prepareAt(project, float64(frame), 1, short, func(c edit.Item, n float64) (picture, error) {
+		return p.renderer.prepareLayers(project, layers, float64(frame), 1, short, func(c edit.Item, _ float64) (picture, error) {
 			job := &jobs[byID[c.ID]]
 			return job.reader.read(job.at, true, job.planar)
 		})
@@ -126,7 +126,7 @@ func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedS
 			close(job.done)
 		}()
 	}
-	result, err := p.renderer.prepareAt(project, float64(frame), 1, short, func(c edit.Item, n float64) (picture, error) {
+	result, err := p.renderer.prepareLayers(project, layers, float64(frame), 1, short, func(c edit.Item, _ float64) (picture, error) {
 		job := &jobs[byID[c.ID]]
 		<-job.done
 		return job.pic, job.err

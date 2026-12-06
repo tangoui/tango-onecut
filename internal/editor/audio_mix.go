@@ -17,10 +17,13 @@ import (
 )
 
 func probeMusic(path string) (edit.Asset, error) {
+	if err := checkImportFile(path); err != nil {
+		return edit.Asset{}, err
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".wav", ".mp3", ".m4a", ".aac":
 	default:
-		return edit.Asset{}, errors.New("请选择 WAV、MP3、M4A 或 AAC")
+		return edit.Asset{}, errors.New("不支持的文件格式，请选择 WAV、MP3、M4A 或 AAC")
 	}
 	a, err := engine.OpenAudio(path)
 	if err != nil {

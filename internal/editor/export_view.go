@@ -103,6 +103,9 @@ func (v *View) exportSettings(c *ui.Context) {
 					}
 				})
 				keyValue(c, "时长", timecode(p.Length()))
+				if o.Format == exportMP4 {
+					v.coverSettings(c, p)
+				}
 			}, layout.W(197), layout.Gap(9))
 			ui.Column(c, func() {
 				ui.Row(c, func() {
@@ -123,6 +126,26 @@ func (v *View) exportSettings(c *ui.Context) {
 			}, layout.Grow(1), layout.MinW(0), layout.Gap(8))
 		}, layout.Gap(20))
 	})
+}
+
+func (v *View) coverSettings(c *ui.Context, p edit.Project) {
+	e := v.Editor
+	ui.Column(c, func() {
+		switch p.Cover.Kind {
+		case edit.CoverFrame:
+			keyValue(c, "封面帧", timecode(p.Cover.Frame))
+			button(c, "定位到封面帧", lucide.Locate, false, func() { e.Seek(p.Cover.Frame) })
+		case edit.CoverImage:
+			keyValue(c, "封面", "本地图片")
+		}
+		button(c, "用当前帧作封面", lucide.Frame, p.Length() == 0, func() {
+			e.setCover(edit.Cover{Kind: edit.CoverFrame, Frame: e.Head})
+		})
+		button(c, "导入封面图片", lucide.Image, v.picking, func() { v.Choose(ImportCoverImage) })
+		if p.Cover.Kind != "" {
+			button(c, "移除封面", lucide.X, false, func() { e.setCover(edit.Cover{}) })
+		}
+	}, layout.Gap(4))
 }
 
 func (v *View) videoExportSettings(c *ui.Context, p edit.Project) bool {

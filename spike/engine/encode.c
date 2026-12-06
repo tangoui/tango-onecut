@@ -157,6 +157,10 @@ Exporter *export_open_size(const char *path, int width, int height, int rgba, in
 }
 
 Exporter *export_open_options(const char *path, const ExportOptions *opts, int *err) {
+    return export_open_cover(path, opts, NULL, 0, 0, 0, err);
+}
+
+Exporter *export_open_cover(const char *path, const ExportOptions *opts, const uint8_t *jpeg, int size, int width, int height, int *err) {
     Exporter *e = av_mallocz(sizeof(*e));
     *err = AVERROR(ENOMEM);
     if (!e) return NULL;
@@ -182,9 +186,35 @@ Exporter *export_open_options(const char *path, const ExportOptions *opts, int *
     }
     int wav = !strcmp(opts->muxer, "wav");
     if (wav && (*err = av_opt_set(e->format->priv_data, "rf64", "auto", 0)) < 0) goto fail;
-    if ((*err = open_track(e->format, &e->audio, wav ? "pcm_s16le" : "aac", opts, AV_PIX_FMT_NONE, NULL, 0)) < 0 ||
-        (*err = avio_open(&e->format->pb, path, AVIO_FLAG_WRITE)) < 0 ||
+    if ((*err = open_track(e->format, &e->audio, wav ? "pcm_s16le" : "aac", opts, AV_PIX_FMT_NONE, NULL, 0)) < 0) goto fail;
+    AVStream *cover = NULL;
+    if (jpeg) {
+        if (strcmp(opts->muxer, "mp4") || size <= 0 || width <= 0 || height <= 0) {
+            *err = AVERROR(EINVAL);
+            goto fail;
+        }
+        cover = avformat_new_stream(e->format, NULL);
+        if (!cover) {
+            *err = AVERROR(ENOMEM);
+            goto fail;
+        }
+        cover->disposition = AV_DISPOSITION_ATTACHED_PIC;
+        cover->time_base = (AVRational){1, 1};
+        cover->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
+        cover->codecpar->codec_id = AV_CODEC_ID_MJPEG;
+        cover->codecpar->width = width;
+        cover->codecpar->height = height;
+    }
+    if ((*err = avio_open(&e->format->pb, path, AVIO_FLAG_WRITE)) < 0 ||
         (*err = avformat_write_header(e->format, NULL)) < 0) goto fail;
+    if (cover) {
+        if ((*err = av_new_packet(e->packet, size)) < 0) goto fail;
+        memcpy(e->packet->data, jpeg, size);
+        e->packet->stream_index = cover->index;
+        e->packet->pts = e->packet->dts = 0;
+        e->packet->flags = AV_PKT_FLAG_KEY;
+        if ((*err = av_interleaved_write_frame(e->format, e->packet)) < 0) goto fail;
+    }
     return e;
 fail:
     export_close(e);

@@ -23,10 +23,19 @@ func stretchClipFile(ctx context.Context, path, dir string, item edit.Item, offs
 	if err != nil {
 		return "", err
 	}
-	rate := item.Speed()
-	start := int64(item.SourceStart()+offset*rate) * frameSamples / 100
-	span := int64(min(item.SourceSpan()-offset*rate, frames*rate)) * frameSamples / 100
-	err = errors.Join(stretchPCM(ctx, src, f, start, span, frames*frameSamples, rate), f.Close())
+	var reader io.ReaderAt = src
+	start := int64(item.SourceStart()) * frameSamples / 100
+	if item.Reversed {
+		reader = reversePCM{src, int64(item.SourceStart()+item.SourceSpan()) * frameSamples / 100 * 4}
+		start = 0
+	}
+	from := item.SourceTravel(float64(offset))
+	span := int64((item.SourceTravel(float64(offset+frames)) - from) * frameSamples)
+	start += int64(from * frameSamples)
+	position := func(at int) int64 {
+		return int64((item.SourceTravel(float64(offset)+float64(at)/frameSamples) - from) * frameSamples)
+	}
+	err = errors.Join(stretchMappedPCM(ctx, reader, f, start, span, frames*frameSamples, position), f.Close())
 	if err != nil {
 		_ = os.Remove(f.Name())
 		return "", err

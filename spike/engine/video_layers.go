@@ -11,6 +11,8 @@ const MaxVideoLayers = 8
 
 type LayerParams [32]float32
 
+const LayerRadius = 21
+
 type VideoLayer struct {
 	Image  *image.RGBA
 	Params LayerParams
@@ -68,6 +70,8 @@ const (
 	EffectGrain
 	EffectWhite
 	EffectBlack
+	EffectGaussianHorizontal
+	EffectGaussianVertical
 )
 
 type VideoEffect struct {

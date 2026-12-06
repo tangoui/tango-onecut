@@ -2,7 +2,10 @@
 
 package engine
 
-import "image"
+import (
+	"image"
+	"math"
+)
 
 func linearRGBA(img *image.RGBA, u, v float32) [4]float32 {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
@@ -47,6 +50,13 @@ func (l *cpuLayer) overExtended(out *[3]float32, x, y, w, h int) {
 	if u < p[16] || v < p[17] || u >= 1-p[18] || v >= 1-p[19] {
 		return
 	}
+	opacity := p[4]
+	if p[LayerRadius] > 0 {
+		opacity *= roundAlpha(u, v, float32(w)*p[2], float32(h)*p[3], p)
+		if opacity == 0 {
+			return
+		}
+	}
 	if p[14] > .5 {
 		u = 1 - u
 	}
@@ -85,15 +95,26 @@ func (l *cpuLayer) overExtended(out *[3]float32, x, y, w, h int) {
 	}
 	keep := float32(1)
 	if p[8] <= .5 {
-		keep -= rgba[3] * p[4]
+		keep -= rgba[3] * opacity
 	}
 	for i := range out {
 		front := rgba[i]
 		if p[10] > .5 && rgba[3] > 0 {
 			front = blendChannel(front/rgba[3], min(1, max(0, out[i]/255)), int(p[10])) * rgba[3]
 		}
-		out[i] = front*p[4]*255 + out[i]*keep
+		out[i] = front*opacity*255 + out[i]*keep
 	}
+}
+
+func roundAlpha(u, v, w, h float32, p *LayerParams) float32 {
+	hw, hh := (1-p[16]-p[18])*w*.5, (1-p[17]-p[19])*h*.5
+	radius := min(hw, hh) * p[LayerRadius]
+	x, y := (u-(.5+(p[16]-p[18])*.5))*w, (v-(.5+(p[17]-p[19])*.5))*h
+	qx := float32(math.Abs(float64(x))) - hw + radius
+	qy := float32(math.Abs(float64(y))) - hh + radius
+	dx, dy := max(qx, 0), max(qy, 0)
+	distance := float32(math.Sqrt(float64(dx*dx+dy*dy))) + min(0, max(qx, qy)) - radius
+	return min(1, max(0, .5-distance))
 }
 
 func blendChannel(front, back float32, mode int) float32 {

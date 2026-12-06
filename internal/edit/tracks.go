@@ -7,6 +7,11 @@ import (
 
 // CaptionTrack is a draft key. The subtitle row is drawn after the media lanes.
 const CaptionTrack = -1
+const LyricsTrack = -5
+
+func (p Project) validTrack(track int) bool {
+	return track == LyricsTrack || track == CaptionTrack || track >= 0 && track < p.Lanes
+}
 
 type TrackState struct {
 	Locked bool `json:"locked,omitempty"`
@@ -33,7 +38,7 @@ func (p Project) TrackEffects(track int) (hide, mute bool) {
 		if p.MainLength() == 0 {
 			return true, true
 		}
-	case CaptionTrack:
+	case CaptionTrack, LyricsTrack:
 		return true, false
 	}
 	for _, item := range p.Items {
@@ -47,7 +52,7 @@ func (p Project) TrackEffects(track int) (hide, mute bool) {
 
 func (h *History) SetTrack(track int, state TrackState) bool {
 	p := h.Project()
-	if track < CaptionTrack || track >= p.Lanes || p.Track(track) == state || track == CaptionTrack && state.Muted {
+	if !p.validTrack(track) || p.Track(track) == state || track < 0 && state.Muted {
 		return false
 	}
 	if state == (TrackState{}) {
@@ -68,6 +73,7 @@ func (p Project) preservesLocked(next Project) bool {
 		return true
 	}
 	if p.Track(CaptionTrack).Locked && !slices.Equal(p.Captions, next.Captions) ||
+		p.Track(LyricsTrack).Locked && !slices.Equal(p.Lyrics, next.Lyrics) ||
 		p.Track(0).Locked && !slices.Equal(p.Transitions, next.Transitions) {
 		return false
 	}

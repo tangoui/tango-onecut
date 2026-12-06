@@ -176,12 +176,16 @@ func ProbeVideoEncoder(s ExportSettings) (string, error) {
 }
 
 func OpenConfiguredExporter(path string, s ExportSettings) (*Exporter, error) {
+	return OpenExporterWithCover(path, s, nil, image.Point{})
+}
+
+func OpenExporterWithCover(path string, s ExportSettings, jpeg []byte, size image.Point) (*Exporter, error) {
 	muxer, output := C.CString(s.Muxer), C.CString(path)
 	defer C.free(unsafe.Pointer(muxer))
 	defer C.free(unsafe.Pointer(output))
 	opts := s.native(muxer, true)
 	var code C.int
-	ptr := C.export_open_options(output, &opts, &code)
+	ptr := C.export_open_cover(output, &opts, bytePointer(jpeg), C.int(len(jpeg)), C.int(size.X), C.int(size.Y), &code)
 	if ptr == nil {
 		return nil, fmt.Errorf("open export %s: %w", path, status(code))
 	}

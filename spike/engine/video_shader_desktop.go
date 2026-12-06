@@ -39,6 +39,16 @@ V3 composite(V3 rgb, TEX layer NV12_ARGUMENT, V2 pos, V2 size, V4 box, V4 style,
     }
     V2 uv = local / box.zw + V2(0.5, 0.5);
     if (uv.x < crop.x || uv.y < crop.y || uv.x >= 1.0 - crop.z || uv.y >= 1.0 - crop.w) return rgb;
+    float rounded = 1.0;
+    if (tone.y > 0.0) {
+        V2 halfSize = (1.0 - crop.xy - crop.zw) * box.zw * size * 0.5;
+        float radius = min(halfSize.x, halfSize.y) * tone.y;
+        V2 localPixel = (uv - (0.5 + (crop.xy - crop.zw) * 0.5)) * box.zw * size;
+        V2 q = abs(localPixel) - halfSize + radius;
+        float distance = length(max(q, V2(0, 0))) + min(0.0, max(q.x, q.y)) - radius;
+        rounded = clamp(0.5 - distance, 0.0, 1.0);
+        if (rounded == 0.0) return rgb;
+    }
     if (transform.z > 0.5) uv.x = 1.0 - uv.x;
     if (transform.w > 0.5) uv.y = 1.0 - uv.y;
     V4 rgba = layerSample(layer NV12_FORWARD, uv, base CUTOUT_FORWARD);
@@ -77,8 +87,9 @@ V3 composite(V3 rgb, TEX layer NV12_ARGUMENT, V2 pos, V2 size, V4 box, V4 style,
         else blend = min(fore, back);
         rgba.rgb = blend * rgba.a;
     }
-    float keep = flags.x > 0.5 ? 1.0 : 1.0 - rgba.a * style.x;
-    return rgba.rgb * style.x + rgb * keep;
+    float opacity = style.x * rounded;
+    float keep = flags.x > 0.5 ? 1.0 : 1.0 - rgba.a * opacity;
+    return rgba.rgb * opacity + rgb * keep;
 }
 `
 
@@ -149,6 +160,13 @@ V3 applyEffect(TEX src, V2 pos, V2 size, float kind, V4 args) {
         return SAMPLE(src, pos + offset).rgb;
     }
     V3 rgb = SAMPLE(src, pos).rgb;
+    if (kind >= 11.0) {
+        float step = min(size.x, size.y) * strength * 0.008;
+        V2 d = kind == 11.0 ? V2(step / size.x, 0) : V2(0, step / size.y);
+        V3 nearPair = SAMPLE(src, pos + d * 1.38461538).rgb + SAMPLE(src, pos - d * 1.38461538).rgb;
+        V3 farPair = SAMPLE(src, pos + d * 3.23076923).rgb + SAMPLE(src, pos - d * 3.23076923).rgb;
+        return rgb * 0.22702703 + nearPair * 0.31621622 + farPair * 0.07027027;
+    }
     if (kind == 1.0) {
         V2 d = (1.0 + 9.0 * strength) / size;
         V3 sum = SAMPLE(src, pos + V2(d.x, 0)).rgb + SAMPLE(src, pos - V2(d.x, 0)).rgb

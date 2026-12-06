@@ -128,61 +128,86 @@ type timedText struct {
 }
 
 func recognize(ctx context.Context, wav, locale string, m *speechModel, progress func(float64)) ([]timedText, error) {
+	lines, _, err := recognizeSpeech(ctx, wav, locale, m, false, progress)
+	return lines, err
+}
+
+func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, words bool, progress func(float64)) ([]timedText, []timedText, error) {
 	contents, err := bundleContents()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	engine, err := trustedEngine(ctx, contents)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if m == nil {
 		m = defaultSpeechModel()
 	}
 	if m == nil || m.Weights.Bytes != speechWeightsBytes || m.Weights.SHA256 != speechWeightsSHA {
-		return nil, errors.New("缺少已核实的本地语音权重")
+		return nil, nil, errors.New("缺少已核实的本地语音权重")
 	}
 	if err := m.Weights.verify(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	prefix := filepath.Join(filepath.Dir(wav), "speech-result")
 	language := strings.Split(locale, "-")[0]
 	if language != "en" && language != "zh" {
-		return nil, errors.New("当前字幕仅支持中文和英文")
+		return nil, nil, errors.New("当前识别仅支持中文和英文")
 	}
 	dir := filepath.Dir(wav)
 	weights, input, result, err := speechArguments(ctx, m.Weights, wav, prefix)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	cmd := offlineCommand(ctx, engine, "-m", weights, "-f", input, "-l", language, "-t", "4", "-oj", "-of", result, "-np")
+	format := "-oj"
+	if words {
+		format = "-ojf"
+	}
+	cmd := offlineCommand(ctx, engine, "-m", weights, "-f", input, "-l", language, "-t", "4", format, "-of", result, "-np")
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Whisper 失败: %w (%s)", err, lastOutput(output))
+		return nil, nil, fmt.Errorf("Whisper 失败: %w (%s)", err, lastOutput(output))
 	}
 	data, err := os.ReadFile(prefix + ".json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	progress(1)
+	return decodeRecognition(data, words)
+}
+
+type speechOffsets struct{ From, To float64 }
+
+type speechToken struct {
+	Text    string
+	Offsets *speechOffsets
+}
+
+func decodeRecognition(data []byte, includeWords bool) ([]timedText, []timedText, error) {
 	var payload struct {
 		Transcription []struct {
 			Text    string
-			Offsets struct{ From, To float64 }
+			Offsets speechOffsets
+			Tokens  []speechToken
 		}
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	lines := make([]timedText, 0, len(payload.Transcription))
+	var words []timedText
 	for _, row := range payload.Transcription {
 		lines = append(lines, timedText{row.Offsets.From / 1000, row.Offsets.To / 1000, row.Text})
+		if includeWords {
+			words = appendSpeechWords(words, row.Tokens)
+		}
 	}
-	progress(1)
-	return lines, nil
+	return lines, words, nil
 }
 
 func lastOutput(raw []byte) string {

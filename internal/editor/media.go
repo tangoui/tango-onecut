@@ -34,10 +34,13 @@ func Probe(path string) (engine.Info, int, error) {
 }
 
 func probeVideo(path string) (engine.Info, int, error) {
+	if err := checkImportFile(path); err != nil {
+		return engine.Info{}, 0, err
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mp4", ".mov":
 	default:
-		return engine.Info{}, 0, errors.New("请选择 SDR MP4 或 MOV 文件")
+		return engine.Info{}, 0, errors.New("不支持的文件格式，请选择 SDR MP4 或 MOV")
 	}
 	reader, err := engine.OpenReaderSize(path, previewWidth, previewHeight)
 	if err != nil {
@@ -50,6 +53,20 @@ func probeVideo(path string) (engine.Info, int, error) {
 	}
 	frames := int((info.DurationUS*edit.FPS + 999_999) / 1_000_000)
 	return info, frames, nil
+}
+
+func checkImportFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("无法读取「%s」: %w", filepath.Base(path), err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("「%s」是文件夹，请打开文件夹并选择文件", filepath.Base(path))
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("「%s」不是普通文件", filepath.Base(path))
+	}
+	return nil
 }
 
 func sourceTime(p edit.Project, frame int, info engine.Info) (int64, error) {
@@ -294,6 +311,26 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	var coverPath, tempJPEG string
+	var cover []byte
+	var coverSize image.Point
+	if options.Format == exportMP4 && p.Cover.Kind != "" {
+		coverPath = strings.TrimSuffix(path, filepath.Ext(path)) + ".jpg"
+		if _, err := os.Lstat(coverPath); err == nil {
+			return fmt.Errorf("封面输出已存在: %w", os.ErrExist)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		cover, coverSize, err = renderCover(ctx, p, options)
+		if err != nil {
+			return err
+		}
+		tempJPEG, err = stageCover(coverPath, cover)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tempJPEG)
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".yijian-export-*"+extension)
 	if err != nil {
 		return err
@@ -313,7 +350,7 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 		if err := f.Close(); err != nil {
 			return err
 		}
-		if err := exportMedia(ctx, p, temp, options, settings, progress, observe); err != nil {
+		if err := exportMedia(ctx, p, temp, options, settings, cover, coverSize, progress, observe); err != nil {
 			return err
 		}
 	}
@@ -329,10 +366,10 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 	}
 	// The destination may have appeared since Lstat. Link is atomic and
 	// refuses to replace any existing directory entry.
-	return os.Link(temp, path)
+	return publishCover(temp, path, tempJPEG, coverPath)
 }
 
-func exportMedia(ctx context.Context, p edit.Project, temp string, options exportOptions, settings engine.ExportSettings, progress func(float64), observe func(int, *image.RGBA)) error {
+func exportMedia(ctx context.Context, p edit.Project, temp string, options exportOptions, settings engine.ExportSettings, cover []byte, coverSize image.Point, progress func(float64), observe func(int, *image.RGBA)) error {
 	if p.Length() == 0 {
 		return errors.New("时间线上没有可导出的片段")
 	}
@@ -344,7 +381,7 @@ func exportMedia(ctx context.Context, p edit.Project, temp string, options expor
 			}
 		}
 	}
-	exporter, err := engine.OpenConfiguredExporter(temp, settings)
+	exporter, err := engine.OpenExporterWithCover(temp, settings, cover, coverSize)
 	if err != nil {
 		return videoEncoderError(options.HEVC && options.video(), err)
 	}
@@ -360,7 +397,7 @@ func exportMedia(ctx context.Context, p edit.Project, temp string, options expor
 	}
 	defer audio.close()
 	if !options.BurnCaptions {
-		p.Captions = nil
+		p.Captions, p.Lyrics = nil, nil
 	}
 	return encodeMedia(ctx, p, options, audio, exporter, progress, observe)
 }
