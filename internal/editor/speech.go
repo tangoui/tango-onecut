@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"yijian/internal/edit"
@@ -161,7 +162,17 @@ func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, wo
 		return nil, nil, err
 	}
 	args := []string{"-m", weights, "-f", input, "-l", language, "-t", "4"}
-	cmd := offlineCommand(ctx, engine, append(args, speechResultArgs(language, result, words)...)...)
+	args = append(args, speechResultArgs(language, result, words)...)
+	if runtime.GOOS == "windows" && language == "zh" && words {
+		// Whisper's Windows argv uses the system code page. The response
+		// file preserves the prompt's UTF-8 bytes.
+		const response = "speech-args.txt"
+		if err := os.WriteFile(filepath.Join(dir, response), []byte(strings.Join(args, "\n")+"\n"), 0600); err != nil {
+			return nil, nil, err
+		}
+		args = []string{"@" + response}
+	}
+	cmd := offlineCommand(ctx, engine, args...)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {

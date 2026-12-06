@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +76,13 @@ func TestPhase11SpeechReadback(t *testing.T) {
 			t.Fatalf("%s: %s", language, e.aiStatus)
 		}
 		t.Logf("%s candidates: %+v", language, review.rows)
-		if language != "en" {
+		if language == "zh" {
+			if !slices.ContainsFunc(review.rows, func(row speechCandidate) bool {
+				return !row.Repeated && row.Text == "嗯" && row.Start >= 31 && row.Start <= 36 &&
+					row.End >= 39 && row.End <= 45
+			}) {
+				t.Fatalf("Mandarin filler was not detected in the expected range: %+v", review.rows)
+			}
 			continue
 		}
 		original := e.Project()
