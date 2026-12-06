@@ -30,6 +30,16 @@ func fitCanvas(source, canvas image.Point, fill bool) (float32, float32) {
 	return float32(min(1, ratio)), float32(min(1, 1/ratio))
 }
 
+func canvasContent(img *image.RGBA) *image.RGBA {
+	bounds := fitPixels(img)
+	if bounds.Empty() || bounds == img.Bounds() {
+		return img
+	}
+	content := image.NewRGBA(image.Rectangle{Max: bounds.Size()})
+	draw.Draw(content, content.Bounds(), img, bounds.Min, draw.Src)
+	return content
+}
+
 func loadCanvasImage(path string) (*image.RGBA, []byte, string, error) {
 	if err := checkImportFile(path); err != nil {
 		return nil, nil, "", err

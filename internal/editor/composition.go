@@ -221,7 +221,15 @@ func (r *sceneRenderer) prepareLayers(project edit.Project, scene []edit.Layer, 
 				return preparedScene{}, err
 			}
 			img, planes = shot.img, shot.planes
-			if c.ID == backgroundID && c.Background.Mode != "" && (img != nil || planes != nil) {
+			if c.ID == r.pickID {
+				r.pickImage = img
+			}
+			hasBackground := c.ID == backgroundID && c.Background.Mode != ""
+			if img != nil && (hasBackground || s.Radius > 0) {
+				img = canvasContent(img)
+				shot.img = img
+			}
+			if hasBackground && (img != nil || planes != nil) {
 				var sourceSize image.Point
 				if planes != nil {
 					sourceSize = planes.Size
@@ -234,9 +242,6 @@ func (r *sceneRenderer) prepareLayers(project edit.Project, scene []edit.Layer, 
 						return preparedScene{}, err
 					}
 				}
-			}
-			if c.ID == r.pickID {
-				r.pickImage = img
 			}
 			var bounds image.Rectangle
 			if c.Mask.Kind != "" || c.Chroma.Enabled {

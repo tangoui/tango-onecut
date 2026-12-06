@@ -120,6 +120,34 @@ func TestPhase11CanvasPixels(t *testing.T) {
 	}
 }
 
+func TestCanvasAppearanceUsesContentOfPaddedDecode(t *testing.T) {
+	const short = 180
+	p := edit.New("padded decode")
+	p.Ratio = edit.Tall
+	w, h := exportDimensions(p.Ratio, short)
+	padding := (h - 100) / 2
+	src := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := padding; y < padding+100; y++ {
+		for x := range w {
+			src.SetRGBA(x, y, color.RGBA{R: 255, A: 255})
+		}
+	}
+	item := edit.Item{ID: 1, Asset: 1, Duration: 30, Background: edit.CanvasBackground{Mode: edit.BackgroundColor, Color: 0x123456}}
+	item.Style = item.Appearance()
+	item.Style.Radius = 100
+	p.Items = []edit.Item{item}
+	var r sceneRenderer
+	defer r.close()
+	got, err := r.frame(p, 0, short, func(edit.Item, int) (picture, error) { return picture{img: src}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := color.RGBA{0x12, 0x34, 0x56, 255}
+	if out, corner, middle := got.img.RGBAAt(15, 10), got.img.RGBAAt(1, padding+1), got.img.RGBAAt(w/2, h/2); out != bg || corner != bg || middle != (color.RGBA{R: 255, A: 255}) {
+		t.Fatalf("background=%v, rounded corner=%v, foreground=%v", out, corner, middle)
+	}
+}
+
 func TestPhase11Export(t *testing.T) {
 	src, out := os.Getenv("YIJIAN_PHASE11_SOURCE"), os.Getenv("YIJIAN_PHASE11_OUTPUT")
 	if src == "" || out == "" {
@@ -151,6 +179,16 @@ func TestPhase11Export(t *testing.T) {
 		peak = max(peak, channelDelta(preview.img, encoderInput))
 		frames++
 		if frame == p.Cover.Frame {
+			var bright int
+			for x := 0; x < encoderInput.Bounds().Dx(); x += 8 {
+				pixel := encoderInput.RGBAAt(x, encoderInput.Bounds().Dy()/8)
+				if max(pixel.R, pixel.G, pixel.B) > 24 {
+					bright++
+				}
+			}
+			if bright < 10 {
+				t.Error("decoded source did not fill the letterbox with the blur background")
+			}
 			var encoded bytes.Buffer
 			if err := jpeg.Encode(&encoded, encoderInput, &jpeg.Options{Quality: 90}); err != nil {
 				t.Fatal(err)
