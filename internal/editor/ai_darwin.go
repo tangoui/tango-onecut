@@ -135,15 +135,11 @@ func modelPreference() string {
 }
 
 func savedSpeechModel() *speechModel {
-	b, err := os.ReadFile(modelPreference())
-	if err != nil {
-		return nil
+	m, err := loadSpeechModel(context.Background(), modelPreference())
+	if err == nil {
+		return m
 	}
-	var m speechModel
-	if json.Unmarshal(b, &m) != nil {
-		return nil
-	}
-	return &m
+	return defaultSpeechModel()
 }
 
 func (c *Controller) importSpeech(path string) {

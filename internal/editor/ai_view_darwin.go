@@ -59,10 +59,10 @@ func (v *View) localAI(c *ui.Context) {
 			}, layout.Middle(), layout.Gap(8))
 			ui.Row(c, func() {
 				if model := e.aiModel; model != nil {
-					ui.Text(c, fmt.Sprintf("Whisper %s · %.1f MiB", model.Version, float64(model.Weights.Bytes)/(1<<20)))
+					ui.Text(c, fmt.Sprintf("%s · %.1f MiB", speechVersion, float64(model.Weights.Bytes)/(1<<20)))
 					ui.Paragraph(c, model.Weights.SHA256)
 				} else {
-					ui.Text(c, "macOS 端侧语言资产")
+					ui.Text(c, "可信语音资源不可用")
 				}
 				ui.Spacer(c)
 				button(c, "导入模型清单", lucide.FolderOpen, e.aiJob != nil, func() { v.Choose(ImportSpeechModel) })
@@ -126,6 +126,7 @@ func (v *View) captionControls(c *ui.Context) {
 		button(c, "新建字幕", lucide.Plus, e.Length == 0, func() {
 			v.captionEdit = &captionEdit{-1, edit.Caption{Start: e.Head, End: min(e.Head+90, e.Length), Text: ""}}
 		})
+		ui.Text(c, "抠像限制：遮挡或快速运动时可能漏抠、闪烁。")
 		button(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, func() { v.Choose(ExportSubtitles) })
 	}, layout.Middle(), layout.Gap(8))
 	if d := v.captionEdit; d != nil {

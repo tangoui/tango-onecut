@@ -91,6 +91,25 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--verify-local" {
+		if len(os.Args) != 4 && len(os.Args) != 5 {
+			log.Fatal("usage: --verify-local <fixtures> <evidence> [write-failure.mp4]")
+		}
+		bad := ""
+		if len(os.Args) == 5 {
+			bad = os.Args[4]
+		}
+		if err := editor.VerifyLocalCandidate(os.Args[2], os.Args[3], bad); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "--verify-save-loop" {
+		if err := editor.VerifySaveLoop(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if os.Getenv("TANGO_RENDERER") == "" {
 		// Start video preview in the Metal renderer used for scrub acceptance.
 		_ = os.Setenv("TANGO_RENDERER", "gpu")
