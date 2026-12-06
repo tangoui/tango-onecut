@@ -67,6 +67,22 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 		if len(paths) > 0 {
 			path = paths[0]
 		}
+	case editor.ImportSpeechModel:
+		opts.Title = "导入 Whisper 模型清单"
+		opts.Filters = []dialog.FileFilter{{Name: "JSON 模型清单", Patterns: []string{"*.json"}}}
+		var paths []string
+		paths, err = dialog.Open(app, opts)
+		if len(paths) > 0 {
+			path = paths[0]
+		}
+	case editor.ExportSubtitles:
+		opts.Title = "导出 SRT"
+		opts.Filename = view.Editor.Project().Name + ".srt"
+		opts.Filters = []dialog.FileFilter{{Name: "SubRip 字幕", Patterns: []string{"*.srt"}}}
+		path, err = dialog.Save(app, opts)
+		if path != "" && !strings.HasSuffix(strings.ToLower(path), ".srt") {
+			path += ".srt"
+		}
 	}
 	if errors.Is(err, dialog.ErrCanceled) {
 		return "", nil

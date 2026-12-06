@@ -5,7 +5,7 @@
 #import <IOSurface/IOSurface.h>
 #include "native.h"
 
-enum { LAYERS = 6, PARAMS = 12 };
+enum { LAYERS = 7, PARAMS = 12 };
 struct Composition {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
@@ -38,7 +38,7 @@ static NSString *source =
     "}\n"
     "kernel void compose(texture2d<float> a [[texture(0)]], texture2d<float> b [[texture(1)]],\n"
     "  texture2d<float> c [[texture(2)]], texture2d<float> d [[texture(3)]], texture2d<float> e [[texture(4)]],\n"
-    "  texture2d<float> f [[texture(5)]], texture2d<float, access::write> dest [[texture(6)]], constant Layer *layers [[buffer(0)]],\n"
+    "  texture2d<float> f [[texture(5)]], texture2d<float> g [[texture(6)]], texture2d<float, access::write> dest [[texture(7)]], constant Layer *layers [[buffer(0)]],\n"
     "  constant uint &n [[buffer(1)]], uint2 p [[thread_position_in_grid]]) {\n"
     "  uint2 size = uint2(dest.get_width(),dest.get_height());\n"
     "  if (any(p >= size)) return;\n"
@@ -50,6 +50,7 @@ static NSString *source =
     "  if(n>3) over(out,d,layers[3],uv);\n"
     "  if(n>4) over(out,e,layers[4],uv);\n"
     "  if(n>5) over(out,f,layers[5],uv);\n"
+    "  if(n>6) over(out,g,layers[6],uv);\n"
     "  dest.write(float4(out.rgb,1),p);\n"
     "}\n";
 

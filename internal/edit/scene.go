@@ -53,6 +53,9 @@ func (c Item) Appearance() Style {
 }
 
 func (c Item) valid(a Asset) bool {
+	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") {
+		return false
+	}
 	s := c.Appearance()
 	if c.Style.Scale == 0 && c.Style != (Style{}) {
 		return false

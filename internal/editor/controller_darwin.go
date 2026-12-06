@@ -103,6 +103,13 @@ type Controller struct {
 	serial         uint64
 	job            *exportJob
 	exportObserve  func(int, *image.RGBA)
+	aiJob          *localJob
+	aiModel        *speechModel
+	aiLast         aiKind
+	aiStatus       string
+	pauseReview    *pauseReview
+	audition       playbackClock
+	auditionEnd    int64
 	wake           func()
 }
 
@@ -111,6 +118,7 @@ func NewController() *Controller {
 		Selected:     -1,
 		wake:         func() {},
 		PreviewShort: 360,
+		aiModel:      savedSpeechModel(),
 		startAudio: func(path string, ranges []int64) (playbackClock, error) {
 			return engine.StartPlayback(path, ranges)
 		},
@@ -182,6 +190,8 @@ func (c *Controller) OpenDraft(path string) error {
 }
 
 func (c *Controller) open(path string, p edit.Project) {
+	c.stopAI()
+	c.pauseReview = nil
 	c.detach()
 	c.history, c.path = edit.NewHistory(p), path
 	c.Head, c.Selected, c.SelectedID = 0, -1, 0
@@ -442,6 +452,7 @@ func (c *Controller) drawProject(p edit.Project) {
 }
 
 func (c *Controller) Pause() {
+	c.stopAudition()
 	if p := c.mixing; p != nil {
 		p.cancel()
 		c.mixing = nil
@@ -544,6 +555,7 @@ func (c *Controller) CancelExport() {
 }
 
 func (c *Controller) Poll() {
+	c.pollAI()
 	if c.session != nil {
 		for n := len(c.session.out); n > 0; n-- {
 			u := <-c.session.out
@@ -671,6 +683,11 @@ func (c *Controller) Quality(short int) {
 }
 
 func (c *Controller) Close() {
+	if job := c.aiJob; job != nil {
+		job.cancel()
+		<-job.done
+		c.aiJob = nil
+	}
 	c.detach()
 	if c.retiring != nil {
 		<-c.retiring

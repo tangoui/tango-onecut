@@ -10,7 +10,7 @@ import (
 )
 
 const FPS = 30
-const Version = 3
+const Version = 4
 
 type Clip struct {
 	In  int `json:"in"`
@@ -30,6 +30,7 @@ type Project struct {
 	NextID       int          `json:"nextID"`
 	Ratio        Ratio        `json:"ratio,omitempty"`
 	Transitions  []Transition `json:"transitions,omitempty"`
+	Captions     []Caption    `json:"captions,omitempty"`
 }
 
 func New(name string) Project {
@@ -136,6 +137,7 @@ func clone(p Project) Project {
 	p.Assets = slices.Clone(p.Assets)
 	p.Items = slices.Clone(p.Items)
 	p.Transitions = slices.Clone(p.Transitions)
+	p.Captions = slices.Clone(p.Captions)
 	return p
 }
 
@@ -254,7 +256,7 @@ func parse(path string) (Project, []byte, error) {
 		}
 		p = migrate(p.Name, old.Source, old.SourceFrames, old.Clips)
 	}
-	if p.Version == 2 {
+	if p.Version == 2 || p.Version == 3 {
 		p.Version = Version
 	}
 	if err := p.validate(); err != nil {

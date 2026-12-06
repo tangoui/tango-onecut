@@ -31,6 +31,7 @@ type Item struct {
 	Kind     ItemKind `json:"kind,omitempty"`
 	Text     string   `json:"text,omitempty"`
 	Style    Style    `json:"style,omitzero"`
+	Matte    Matte    `json:"matte,omitzero"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -160,7 +161,10 @@ func (p Project) validate() error {
 		ids[c.ID] = true
 		prevTrack, prevEnd = c.Track, c.End()
 	}
-	return p.validateScene()
+	if err := p.validateScene(); err != nil {
+		return err
+	}
+	return p.validateCaptions()
 }
 
 // Apply the main clip's displacement to each anchored child once per edit.
@@ -201,8 +205,10 @@ func (h *History) finish(p Project) bool {
 	}
 	p.sort()
 	p.pruneTransitions()
+	p.trimCaptions()
 	if p.validate() != nil || (p.Magnet == h.current.Magnet && p.Lanes == h.current.Lanes &&
 		p.Ratio == h.current.Ratio && slices.Equal(p.Transitions, h.current.Transitions) &&
+		slices.Equal(p.Captions, h.current.Captions) &&
 		slices.Equal(p.Items, h.current.Items) && slices.Equal(p.Assets, h.current.Assets)) {
 		return false
 	}

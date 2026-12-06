@@ -28,6 +28,8 @@ const (
 	ExportVideo
 	RelinkVideo
 	ImportMusic
+	ImportSpeechModel
+	ExportSubtitles
 )
 
 type View struct {
@@ -44,6 +46,10 @@ type View struct {
 	exportShort  int
 	canvasDrag   canvasGesture
 	canvasBox    geom.Rect
+	aiOpen       bool
+	aiLocale     string
+	captionEdit  *captionEdit
+	matteEdit    *matteEdit
 }
 
 var (
@@ -91,6 +97,13 @@ func (v *View) Choose(action FileAction) {
 		err = e.Relink(v.relinkAsset, path)
 	case ImportMusic:
 		err = e.AddMusic(path)
+	case ImportSpeechModel:
+		e.importSpeech(path)
+	case ExportSubtitles:
+		err = e.exportCaptions(path)
+		if err == nil {
+			e.aiStatus = "SRT 已导出"
+		}
 	}
 	if err == nil && (action == NewDraft || action == OpenDraft) {
 		v.timelineUI = trackView{}
@@ -112,7 +125,7 @@ func button(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action 
 func (v *View) Page(c *ui.Context) {
 	e := v.Editor
 	e.Poll()
-	if e.Playing() || e.Exporting() {
+	if e.Playing() || e.Exporting() || e.aiJob != nil || e.audition != nil {
 		c.WakeAt(c.Now().Add(12 * time.Millisecond))
 	}
 	ui.Column(c, func() {
@@ -133,6 +146,7 @@ func (v *View) Page(c *ui.Context) {
 		ui.Row(c, func() { ui.Text(c, e.Status) }, layout.PadVH(5, 14), layout.H(31)).Bg(panel)
 	}, layout.Fill(), layout.Gap(2)).Bg(backdrop)
 	v.dialogs(c)
+	v.localAI(c)
 }
 
 func (v *View) toolbar(c *ui.Context) {
@@ -163,6 +177,7 @@ func (v *View) library(c *ui.Context) {
 		ui.Text(c, "素材")
 		button(c, "导入视频", lucide.Film, e.DraftPath() == "", func() { v.Choose(ImportVideo) })
 		button(c, "导入配乐", lucide.Music, e.DraftPath() == "", func() { v.Choose(ImportMusic) })
+		button(c, "本地 AI", lucide.Sparkles, e.DraftPath() == "", func() { v.aiOpen = true })
 		ui.Row(c, func() {
 			button(c, "文字", lucide.Type, e.DraftPath() == "", func() { e.AddOverlay(edit.TextItem, "新文字") })
 			button(c, "贴纸", lucide.Star, e.DraftPath() == "", func() { e.AddOverlay(edit.StickerItem, "star") })
@@ -208,6 +223,12 @@ func (v *View) inspector(c *ui.Context) {
 		}
 		ui.Text(c, fmt.Sprintf("时长  %s", timecode(clip.Duration)))
 		button(c, "编辑属性", lucide.SlidersHorizontal, false, func() { v.openAppearance(clip) })
+		if clip.Matte.Key != "" {
+			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() {
+				v.matteEdit = &matteEdit{clip.ID, clip.Matte}
+			})
+			button(c, "移除遮罩", lucide.Eraser, false, func() { e.setMatte(clip.ID, edit.Matte{}) })
+		}
 		if clip.Track > 0 {
 			label := "绑定主轨"
 			if clip.Anchor != 0 {

@@ -3,9 +3,11 @@
 package editor
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"math"
+	"os"
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
@@ -25,6 +27,7 @@ type sceneRenderer struct {
 	w, h    int
 	gpu     *engine.Composition
 	rasters map[rasterKey]*image.RGBA
+	mattes  map[string]*matteCache
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -37,6 +40,10 @@ func (r *sceneRenderer) reset(w, h int) {
 }
 
 func (r *sceneRenderer) close() {
+	for _, m := range r.mattes {
+		_ = m.file.Close()
+	}
+	r.mattes = nil
 	if r.gpu != nil {
 		r.gpu.Close()
 		r.gpu = nil
@@ -55,6 +62,10 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 			visual = append(visual, l)
 		}
 	}
+	if c, ok := project.CaptionAt(frame); ok {
+		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text,
+			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, Y: 37}}, Mix: 1})
+	}
 	if len(visual) == 0 {
 		if w == previewWidth && h == previewHeight {
 			return picture{blackPicture, -1}, nil
@@ -65,7 +76,7 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 		}
 		return picture{dst, -1}, nil
 	}
-	if len(visual) == 1 && visual[0].Item.Kind == "" && untreated(visual[0].Item.Appearance()) {
+	if len(visual) == 1 && visual[0].Item.Kind == "" && visual[0].Item.Matte.Key == "" && untreated(visual[0].Item.Appearance()) {
 		p, err := fetch(visual[0].Item, visual[0].Source)
 		// The default wide source fills the canvas. The compositor handles
 		// alpha from sources fitted into a differently shaped canvas.
@@ -98,6 +109,36 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 				return picture{}, err
 			}
 			img = shot.img
+			if c.Matte.Key != "" && c.Matte.Strength > 0 {
+				a, _ := project.Asset(c.Asset)
+				if r.mattes == nil {
+					r.mattes = make(map[string]*matteCache)
+				}
+				key := c.Matte.Key + ":" + a.Path
+				m := r.mattes[key]
+				if m == nil {
+					if len(r.mattes) >= 8 {
+						for _, old := range r.mattes {
+							_ = old.file.Close()
+						}
+						clear(r.mattes)
+					}
+					m, err = openMatte(a.Path, c.Matte.Key)
+					if err != nil {
+						return picture{}, err
+					}
+					r.mattes[key] = m
+				}
+				stat, err := os.Stat(a.Path)
+				if err != nil || !os.SameFile(stat, m.src) || stat.Size() != m.src.Size() || !stat.ModTime().Equal(m.src.ModTime()) {
+					return picture{}, errors.New("源素材已变更，请重新生成遮罩")
+				}
+				mask, err := m.mask(shot.pts)
+				if err != nil {
+					return picture{}, err
+				}
+				img = applyMatte(img, m.fit, mask, c.Matte)
+			}
 			if c.Track == 0 || mainPTS < 0 {
 				mainPTS = shot.pts
 			}

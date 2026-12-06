@@ -1,10 +1,22 @@
 # 一剪 · macOS 开发版
 
-新建或打开 `.yijian` 草稿，可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。v1 草稿可重开，下次保存写入 v2。
+新建或打开 `.yijian` 草稿，可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。
 
 主轨和副轨按轨道顺序合成。可把副轨视频缩小为画中画，再在画布上拖动图层或拖动角点缩放。片段属性支持透明度、亮度、饱和度、原色/黑白/暖色、文字和星形/心形贴纸。相邻主轨片段可添加叠化，时长取决于上一段的源素材余量。独立配乐支持 WAV、MP3、M4A、AAC，视频原声和配乐可调音量、静音和淡入淡出。主轨空隙显示仍在该时刻的副轨，整帧无图层时为黑。
 
-可选 16:9、9:16、1:1、4:3，720p 或 1080p。导出为 30 fps SDR H.264/AAC MP4。v1/v2 草稿加载后可保存为 v3。全画质预览使用 1080p 原片，流畅预览用 360p，16:9 可用原有逐帧代理。
+可选 16:9、9:16、1:1、4:3，720p 或 1080p。导出为 30 fps SDR H.264/AAC MP4。v1 至 v3 草稿加载后可保存为 v4。全画质预览使用 1080p 原片，流畅预览用 360p，16:9 可用原有逐帧代理。
+
+## 本地 AI
+
+选中普通视频片段后打开「本地 AI」。可识别片段字幕、编辑帧区间和文字、导出 UTF-8 SRT。检测到的停顿默认未勾选，试听并确认后才对时间线做一次可撤销剪切。人像抠像使用 macOS Vision，设置遮罩强度和柔化后由预览和导出共用同一源 PTS 遮罩。遮罩是本机缓存，复制草稿到另一台机器后可重新生成。每个遮罩文件上限为 128 MiB。
+
+语音识别支持已安装的 Apple Speech 语言资产或导入 Whisper 清单。清单需有 Version、EngineLicense、WeightsLicense，以及 Engine、Weights 的 Path、Bytes、SHA256。相对路径按清单目录解析。Whisper CLI 使用本机文件并在禁网沙盒运行。Apple Speech 资产由系统管理，本程序只探测已安装状态。macOS 26 可运行下列命令，以构建可选的系统语音助手。
+
+```sh
+xcrun swiftc -O tools/local-speech/main.swift -o build/yijian-local-speech
+```
+
+缓存根路径可由 `YIJIAN_AI_CACHE` 覆盖，系统语音助手路径可由 `YIJIAN_LOCAL_SPEECH` 覆盖。
 
 ## 构建
 
@@ -74,3 +86,20 @@ python3 scripts/phase3-verify.py "$phase3_report" "$phase3_report/wide-NNN" "$ph
 ```
 
 用测试日志中的实际横、竖屏目录替换示例名称。性能测试走编辑器播放和 Tango Metal 离屏呈现，替换真实音频设备时钟。音画偏差用三分钟导出文件独立解码测量。
+
+### 第 4 批复验
+
+先准备经授权的 NASA 肖像文件 `astronaut.png` 与经过校验的本地 Whisper 清单。测试日志给出实际的样例目录。
+
+```sh
+phase4_report=/path/to/reports/phase4
+sh scripts/phase4-fixtures.sh "$phase4_report"
+CGO_ENABLED=1 go test -c -o "$phase4_report/editor.test" ./internal/editor
+YIJIAN_PHASE4_REPORT="$phase4_report" YIJIAN_PHASE4_MODEL="$phase4_report/whisper/manifest.json" \
+  /usr/bin/time -l "$phase4_report/editor.test" -test.v -test.run '^TestPhase4RealWhisper$'
+YIJIAN_PHASE4_REPORT="$phase4_report" /usr/bin/time -l /usr/bin/sandbox-exec \
+  -p '(version 1) (allow default) (deny network*)' "$phase4_report/editor.test" \
+  -test.v -test.run 'TestPhase4Silence|TestPhase4Matte|TestPhase4Job|TestPhase4Cancel|TestLocalManifest'
+python3 scripts/phase4-verify.py "$phase4_report" "$phase4_report/asr-english-NNN" \
+  "$phase4_report/asr-chinese-NNN" "$phase4_report/matte-NNN"
+```

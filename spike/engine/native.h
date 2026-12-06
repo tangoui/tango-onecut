@@ -24,6 +24,10 @@ int mixer_read(Mixer *m, uint8_t *bgra);
 uintptr_t mixer_surface(Mixer *m);
 void surface_retain(uintptr_t surface);
 void surface_release(uintptr_t surface);
+typedef struct PersonMatte PersonMatte;
+PersonMatte *person_matte_open(void);
+void person_matte_close(PersonMatte *p);
+int person_matte_frame(PersonMatte *p,const uint8_t *rgba,int w,int h,uint8_t *mask,int mw,int mh);
 uintptr_t surface_from_rgba(const uint8_t *pixels,int width,int height);
 
 typedef struct Exporter Exporter;

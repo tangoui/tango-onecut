@@ -49,7 +49,7 @@ func TestVersionTwoKeepsLayerOrderAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	layers := p.Scene(24)
-	if p.Version != 3 || len(layers) != 2 || layers[0].Source != 24 || layers[1].Source != 34 ||
+	if p.Version != Version || len(layers) != 2 || layers[0].Source != 24 || layers[1].Source != 34 ||
 		layers[1].Item.Appearance().Opacity != 100 || layers[1].Item.Appearance().Gain != 100 || layers[1].Item.Anchor != 2 {
 		t.Fatalf("version two migration: %+v %+v", p, layers)
 	}
@@ -57,7 +57,7 @@ func TestVersionTwoKeepsLayerOrderAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened, recovered, err := Load(path)
-	if err != nil || recovered || reopened.Version != 3 || reopened.Items[1] != p.Items[1] {
+	if err != nil || recovered || reopened.Version != Version || reopened.Items[1] != p.Items[1] {
 		t.Fatalf("v3 save: %+v %v %v", reopened, recovered, err)
 	}
 }
