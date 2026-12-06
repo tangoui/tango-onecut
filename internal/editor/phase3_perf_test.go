@@ -115,6 +115,10 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if phase8 != "" {
 		perfFile = "phase8-" + perfFile
 	}
+	if os.Getenv("YIJIAN_PHASE3_PERF") == "pixels" {
+		checkPerformancePixels(t, h.Project(), dir, effects)
+		return
+	}
 	e.PreviewShort = short
 	v := &View{Editor: e}
 	d, fence, closeDriver, backend, err := newDrawDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 760, Theme: Theme()})
