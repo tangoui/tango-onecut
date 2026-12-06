@@ -160,11 +160,8 @@ func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, wo
 	if err != nil {
 		return nil, nil, err
 	}
-	format := "-oj"
-	if words {
-		format = "-ojf"
-	}
-	cmd := offlineCommand(ctx, engine, "-m", weights, "-f", input, "-l", language, "-t", "4", format, "-of", result, "-np")
+	args := []string{"-m", weights, "-f", input, "-l", language, "-t", "4"}
+	cmd := offlineCommand(ctx, engine, append(args, speechResultArgs(language, result, words)...)...)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -179,6 +176,17 @@ func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, wo
 	}
 	progress(1)
 	return decodeRecognition(data, words)
+}
+
+func speechResultArgs(language, result string, fillers bool) []string {
+	if !fillers {
+		return []string{"-oj", "-of", result, "-np"}
+	}
+	args := []string{"-ojf", "-of", result, "-np"}
+	if language == "zh" {
+		args = append(args, "--prompt", "嗯，啊，呃，那个。嗯。", "--no-fallback")
+	}
+	return args
 }
 
 type speechOffsets struct{ From, To float64 }

@@ -225,9 +225,20 @@ func (v *Preview) at(target int64, allowCache bool) (picture, error) {
 }
 
 func (v *Preview) read(target int64, allowCache, planar bool) (picture, error) {
+	return v.readFitted(target, allowCache, planar, false)
+}
+
+func (v *Preview) readFitted(target int64, allowCache, planar, content bool) (picture, error) {
+	size := image.Pt(v.width, v.height)
+	decode := v.source.reader.AtRGBA
+	if content && v.proxy == nil {
+		size = v.source.reader.ContentSize()
+		decode = v.source.reader.AtContentRGBA
+	}
 	if allowCache {
 		for _, c := range v.cache {
-			if c.target == target && (planar || c.pic.planes == nil) {
+			if c.target == target && (c.pic.planes != nil && planar ||
+				c.pic.img != nil && c.pic.img.Bounds().Size() == size) {
 				return c.pic, nil
 			}
 		}
@@ -247,7 +258,7 @@ func (v *Preview) read(target int64, allowCache, planar bool) (picture, error) {
 			return pic, nil
 		}
 	}
-	raw := make([]byte, v.width*v.height*4)
+	raw := make([]byte, size.X*size.Y*4)
 	var pts int64
 	var err error
 	var img *image.RGBA
@@ -257,8 +268,8 @@ func (v *Preview) read(target int64, allowCache, planar bool) (picture, error) {
 			img = frameImageSized(raw, v.width, v.height)
 		}
 	} else {
-		pts, err = v.source.readPixels(target, raw, v.source.reader.AtRGBA)
-		img = &image.RGBA{Pix: raw, Stride: v.width * 4, Rect: image.Rect(0, 0, v.width, v.height)}
+		pts, err = v.source.readPixels(target, raw, decode)
+		img = &image.RGBA{Pix: raw, Stride: size.X * 4, Rect: image.Rectangle{Max: size}}
 	}
 	if err != nil {
 		return picture{}, err

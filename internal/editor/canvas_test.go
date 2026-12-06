@@ -169,9 +169,29 @@ func TestPhase11Export(t *testing.T) {
 	path := filepath.Join(out, "appearance.mp4")
 	pool := previewPool{readers: make(map[int]*Preview)}
 	defer closePixelPool(&pool)
+	w, height := exportDimensions(p.Ratio, opts.shortSide())
+	reader, err := newPreviewSize(src, w, height)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.close()
+	target := engine.TargetUS(9)
+	padded, err := reader.readFitted(target, true, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fitted, err := reader.readFitted(target, true, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fitted.img.Rect == padded.img.Rect || fitted.pts != padded.pts ||
+		!bytes.Equal(fitted.img.Pix, canvasContent(padded.img).Pix) {
+		t.Fatalf("tight decode differs from visible content: %v at %d, padded %v at %d",
+			fitted.img.Rect, fitted.pts, padded.img.Rect, padded.pts)
+	}
 	frames, peak := 0, 0
 	var expectedCover []byte
-	err := exportWithOptions(t.Context(), p, path, opts, nil, func(frame int, encoderInput *image.RGBA) {
+	err = exportWithOptions(t.Context(), p, path, opts, nil, func(frame int, encoderInput *image.RGBA) {
 		preview, err := pool.frame(p, frame, opts.shortSide())
 		if err != nil {
 			t.Fatal(err)

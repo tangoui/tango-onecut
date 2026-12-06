@@ -38,13 +38,23 @@ func renderCover(ctx context.Context, p edit.Project, options exportOptions) ([]
 	if err := ctx.Err(); err != nil {
 		return nil, image.Point{}, err
 	}
+	img, err := coverPicture(p, options.shortSide(), options.BurnCaptions)
+	if err != nil {
+		return nil, image.Point{}, err
+	}
+	var encoded bytes.Buffer
+	err = jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 90})
+	return encoded.Bytes(), img.Bounds().Size(), errors.Join(err, ctx.Err())
+}
+
+func coverPicture(p edit.Project, short int, burnCaptions bool) (*image.RGBA, error) {
 	var img *image.RGBA
 	switch p.Cover.Kind {
 	case edit.CoverFrame:
 		if p.Cover.Frame < 0 || p.Cover.Frame >= p.Length() {
-			return nil, image.Point{}, errors.New("封面帧已超出时间线")
+			return nil, errors.New("封面帧已超出时间线")
 		}
-		if !options.BurnCaptions {
+		if !burnCaptions {
 			p.Captions, p.Lyrics = nil, nil
 		}
 		pool := previewPool{readers: make(map[int]*Preview), renderer: sceneRenderer{cpuCutouts: !engine.UsesMetalComposition}}
@@ -54,23 +64,21 @@ func renderCover(ctx context.Context, p edit.Project, options exportOptions) ([]
 			}
 			pool.renderer.close()
 		}()
-		pic, err := pool.frame(p, p.Cover.Frame, options.shortSide())
+		pic, err := pool.frame(p, p.Cover.Frame, short)
 		if err != nil {
-			return nil, image.Point{}, fmt.Errorf("生成封面帧: %w", err)
+			return nil, fmt.Errorf("生成封面帧: %w", err)
 		}
 		img = pic.img
 	case edit.CoverImage:
 		var err error
 		img, _, _, err = loadCanvasImage(p.Cover.Image)
 		if err != nil {
-			return nil, image.Point{}, fmt.Errorf("读取封面: %w", err)
+			return nil, fmt.Errorf("读取封面: %w", err)
 		}
 	default:
-		return nil, image.Point{}, errors.New("请选择有效的封面")
+		return nil, errors.New("请选择有效的封面")
 	}
-	var encoded bytes.Buffer
-	err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 90})
-	return encoded.Bytes(), img.Bounds().Size(), errors.Join(err, ctx.Err())
+	return img, nil
 }
 
 func stageCover(path string, data []byte) (string, error) {

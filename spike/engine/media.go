@@ -41,9 +41,10 @@ func status(code C.int) error {
 }
 
 type Reader struct {
-	ptr   *C.Reader
-	bytes int
-	size  image.Point
+	ptr     *C.Reader
+	bytes   int
+	size    image.Point
+	content image.Point
 }
 
 func OpenReader(path string) (*Reader, error) {
@@ -61,7 +62,10 @@ func OpenReaderSize(path string, width, height int) (*Reader, error) {
 	if ptr == nil {
 		return nil, fmt.Errorf("open video %s: %w", path, status(code))
 	}
-	return &Reader{ptr: ptr, bytes: width * height * 4, size: image.Pt(width, height)}, nil
+	var contentWidth, contentHeight C.int
+	C.reader_content_size(ptr, &contentWidth, &contentHeight)
+	return &Reader{ptr: ptr, bytes: width * height * 4, size: image.Pt(width, height),
+		content: image.Pt(int(contentWidth), int(contentHeight))}, nil
 }
 
 func (r *Reader) Close() { C.reader_close(r.ptr) }
@@ -91,20 +95,31 @@ func (r *Reader) Next(dst []byte) (int64, error) {
 // At returns the presentation frame covering the requested source time.
 // Callers use seek for a discontinuity and can reuse the decode cursor during playback.
 func (r *Reader) At(us int64, seek bool, dst []byte) (int64, error) {
-	return r.at(us, seek, false, dst)
+	return r.at(us, seek, false, false, dst)
 }
 
 // AtRGBA decodes the same frame as At in RGBA byte order.
 func (r *Reader) AtRGBA(us int64, seek bool, dst []byte) (int64, error) {
-	return r.at(us, seek, true, dst)
+	return r.at(us, seek, true, false, dst)
 }
 
-func (r *Reader) at(us int64, seek, rgba bool, dst []byte) (int64, error) {
-	if len(dst) != r.bytes {
+// ContentSize is the size of the fitted picture before transparent canvas padding.
+func (r *Reader) ContentSize() image.Point { return r.content }
+
+func (r *Reader) AtContentRGBA(us int64, seek bool, dst []byte) (int64, error) {
+	return r.at(us, seek, true, true, dst)
+}
+
+func (r *Reader) at(us int64, seek, rgba, content bool, dst []byte) (int64, error) {
+	size := r.size
+	if content {
+		size = r.content
+	}
+	if len(dst) != size.X*size.Y*4 {
 		return 0, errors.New("invalid decode buffer")
 	}
 	var pts C.int64_t
-	code := C.reader_at(r.ptr, C.int64_t(us), flag(seek), flag(rgba), bytePointer(dst), &pts)
+	code := C.reader_at(r.ptr, C.int64_t(us), flag(seek), flag(rgba), flag(content), bytePointer(dst), &pts)
 	return int64(pts), status(code)
 }
 

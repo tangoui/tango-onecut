@@ -134,7 +134,12 @@ int reader_info(Reader *r, int64_t *duration_us, int64_t *start_us, int *width, 
     return 0;
 }
 
-static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts, enum AVPixelFormat format) {
+void reader_content_size(Reader *r, int *width, int *height) {
+    *width = r->dw;
+    *height = r->dh;
+}
+
+static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts, enum AVPixelFormat format, int content) {
     if (f->best_effort_timestamp == AV_NOPTS_VALUE) return AVERROR_INVALIDDATA;
     *pts = av_rescale_q(f->best_effort_timestamp - origin(r), r->stream->time_base, microseconds);
     int w = r->rotation % 2 ? r->dh : r->dw;
@@ -147,16 +152,15 @@ static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts, enum AVPixe
     int rc = sws_setColorspaceDetails(r->scale, matrix, f->color_range == AVCOL_RANGE_JPEG,
         matrix, 1, 0, 1 << 16, 1 << 16);
     if (rc < 0) return rc;
-    int x0 = (r->width - r->dw) / 2, y0 = (r->height - r->dh) / 2;
-    if (x0 || y0 || r->dw != r->width || r->dh != r->height) {
-        for (int i = 0; i < r->width * r->height; i++) {
-            memset(out + i * 4, 0, 3);
-            out[i * 4 + 3] = 0;
-        }
+    int width = content ? r->dw : r->width;
+    int height = content ? r->dh : r->height;
+    int x0 = (width - r->dw) / 2, y0 = (height - r->dh) / 2;
+    if (r->dw != width || r->dh != height) {
+        memset(out, 0, (size_t)width * height * 4);
     }
-    uint8_t *base = out + ((size_t)y0 * r->width + x0) * 4;
+    uint8_t *base = out + ((size_t)y0 * width + x0) * 4;
     uint8_t *data[] = {r->rotation ? r->rotated : base, NULL, NULL, NULL};
-    int stride[] = {4 * (r->rotation ? w : r->width), 0, 0, 0};
+    int stride[] = {4 * (r->rotation ? w : width), 0, 0, 0};
     rc = sws_scale(r->scale, (const uint8_t *const *)f->data, f->linesize, 0, f->height, data, stride);
     if (rc != h) return rc < 0 ? rc : AVERROR_INVALIDDATA;
     if (r->rotation) {
@@ -164,7 +168,7 @@ static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts, enum AVPixe
             for (int x = 0; x < w; x++) {
                 int dx = r->rotation == 1 ? y : r->rotation == 2 ? w - 1 - x : h - 1 - y;
                 int dy = r->rotation == 1 ? w - 1 - x : r->rotation == 2 ? h - 1 - y : x;
-                memcpy(base + ((size_t)dy * r->width + dx) * 4, r->rotated + ((size_t)y * w + x) * 4, 4);
+                memcpy(base + ((size_t)dy * width + dx) * 4, r->rotated + ((size_t)y * w + x) * 4, 4);
             }
         }
     }
@@ -180,7 +184,7 @@ int reader_next(Reader *r, uint8_t *bgra, int64_t *pts) {
         rc = receive(r, r->current);
     }
     if (rc < 0) return rc;
-    rc = pixels(r, r->current, bgra, pts, AV_PIX_FMT_BGRA);
+    rc = pixels(r, r->current, bgra, pts, AV_PIX_FMT_BGRA, 0);
     av_frame_unref(r->current);
     return rc;
 }
@@ -243,10 +247,10 @@ static int frame_at(Reader *r, int64_t us, int seek) {
     return 0;
 }
 
-int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *pts) {
+int reader_at(Reader *r, int64_t us, int seek, int rgba, int content, uint8_t *out, int64_t *pts) {
     int rc = frame_at(r, us, seek);
     if (rc < 0) return rc;
-    return pixels(r, r->current, out, pts, rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_BGRA);
+    return pixels(r, r->current, out, pts, rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_BGRA, content);
 }
 
 int reader_at_nv12(Reader *r, int64_t us, int seek, uint8_t *out, int64_t *pts) {

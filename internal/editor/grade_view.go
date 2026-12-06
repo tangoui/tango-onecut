@@ -45,7 +45,7 @@ func (v *View) advancedGrade(c *ui.Context, project edit.Project, item edit.Item
 	inspectorTabs(c, []string{"HSL", "曲线", "LUT"}, d.tab, func(tab string) {
 		d.tab, d.dragging = tab, false
 	})
-	ui.Scroll(c, func() {
+	inspectorScroll(c, func() {
 		ui.Column(c, func() {
 			switch d.tab {
 			case "HSL":
@@ -76,7 +76,7 @@ func (v *View) advancedGrade(c *ui.Context, project edit.Project, item edit.Item
 				}
 			}
 		}, layout.Gap(8))
-	}, layout.Grow(1), layout.PadVH(10, 14))
+	}, 10)
 	preview := item
 	preview.Grade = d.pending
 	if d.dragging {

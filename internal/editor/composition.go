@@ -163,6 +163,15 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 	return r.prepareLayers(project, project.SceneAt(frame), frame, step, short, fetch)
 }
 
+func canvasBackgroundItem(scene []edit.Layer) int {
+	for _, layer := range scene {
+		if layer.Visible() && layer.Item.Kind == "" && layer.Item.Appearance().Opacity > 0 && layer.Mix > 0 {
+			return layer.Item.ID
+		}
+	}
+	return 0
+}
+
 func (r *sceneRenderer) prepareLayers(project edit.Project, scene []edit.Layer, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (preparedScene, error) {
 	r.pickImage = nil
 	w, h := exportDimensions(project.Ratio, short)
@@ -189,13 +198,7 @@ func (r *sceneRenderer) prepareLayers(project edit.Project, scene []edit.Layer, 
 			Style: edit.Style{Scale: 75, Opacity: 100, Saturation: 100, Gain: 100, X: cs.X, Y: max(-100, cs.Y-14)}}, Mix: 1})
 	}
 	result := preparedScene{size: image.Pt(w, h), pts: -1, layers: make([]engine.VideoLayer, 0, len(visual)+len(effects))}
-	backgroundID := 0
-	for _, layer := range visual {
-		if layer.Item.Kind == "" && layer.Item.Appearance().Opacity > 0 && layer.Mix > 0 {
-			backgroundID = layer.Item.ID
-			break
-		}
-	}
+	backgroundID := canvasBackgroundItem(visual)
 	var background []engine.VideoLayer
 	var transition edit.Transition
 	progress := float32(0)

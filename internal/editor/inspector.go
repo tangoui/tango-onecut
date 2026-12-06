@@ -23,7 +23,7 @@ func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 			if !p.Track(edit.CaptionTrack).Locked && p.CaptionStyle == d.original {
 				v.Editor.clearPropertyPreview()
 				inspectorTabs(c, []string{"字幕轨样式"}, "字幕轨样式", nil)
-				ui.Scroll(c, func() { v.captionTrackFields(c, d) }, layout.Grow(1), layout.PadVH(12, 14))
+				inspectorScroll(c, func() { v.captionTrackFields(c, d) }, 12)
 				return
 			}
 			v.captionTrackEdit = nil
@@ -32,7 +32,7 @@ func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 			if d.index < 0 || d.index < len(p.Captions) && p.Captions[d.index] == d.original {
 				v.Editor.clearPropertyPreview()
 				inspectorTabs(c, []string{"字幕"}, "字幕", nil)
-				ui.Scroll(c, func() { v.captionFields(c, p, d) }, layout.Grow(1), layout.PadVH(12, 14))
+				inspectorScroll(c, func() { v.captionFields(c, p, d) }, 12)
 				return
 			}
 			v.captionEdit = nil
@@ -40,12 +40,17 @@ func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 		if !selected {
 			v.Editor.clearPropertyPreview()
 			inspectorTabs(c, []string{"草稿"}, "草稿", nil)
-			ui.Scroll(c, func() { v.projectSettings(c, p) }, layout.Grow(1), layout.PadVH(12, 14))
+			inspectorScroll(c, func() { v.projectSettings(c, p) }, 12)
 			v.inspectorUI = appearanceDialog{}
 			return
 		}
 		v.itemSettings(c, p, item)
 	}, layout.W(width), layout.MinH(0)).Clip().Label("属性")
+}
+
+func inspectorScroll(c *ui.Context, body func(), verticalPadding float32) {
+	ui.Scroll(c, body, layout.Grow(1), layout.MinH(0), layout.PadVH(verticalPadding, 14)).
+		Always().Label("属性滚动区域")
 }
 
 func inspectorTabs(c *ui.Context, tabs []string, active string, selectTab func(string)) {
@@ -145,11 +150,17 @@ func switchRow(c *ui.Context, name, detail string, on bool, set func(bool)) {
 func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	d, e := &v.inspectorUI, v.Editor
 	if d.original != item {
-		*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), look: item.Look,
-			typography: item.Typography(), speed: item.Speed(), frames: item.Duration, label: item.Text}
-		v.denoiseStrength = item.Denoise
-		if d.id != v.inspectorItem {
-			v.inspectorTab, v.inspectorItem = "", d.id
+		previous := d.original
+		previous.Background = item.Background
+		if previous == item {
+			d.original = item
+		} else {
+			*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), look: item.Look,
+				typography: item.Typography(), speed: item.Speed(), frames: item.Duration, label: item.Text}
+			v.denoiseStrength = item.Denoise
+			if d.id != v.inspectorItem {
+				v.inspectorTab, v.inspectorItem = "", d.id
+			}
 		}
 	}
 	if item.Kind == edit.EffectItem {
@@ -177,7 +188,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 		v.advancedGrade(c, p, item)
 		return
 	}
-	ui.Scroll(c, func() {
+	inspectorScroll(c, func() {
 		ui.Column(c, func() {
 			switch v.inspectorTab {
 			case "画面", "样式", "贴纸":
@@ -223,7 +234,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 				})
 			}
 		}, layout.Gap(13))
-	}, layout.Grow(1), layout.PadVH(10, 14))
+	}, 10)
 	typography := item.Type
 	if item.Kind == edit.TextItem && d.typography != item.Typography() {
 		typography = d.typography
@@ -344,12 +355,12 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 
 func (v *View) effectSettings(c *ui.Context, p edit.Project, item edit.Item, d *appearanceDialog) {
 	inspectorTabs(c, []string{"特效"}, "特效", nil)
-	ui.Scroll(c, func() {
+	inspectorScroll(c, func() {
 		section(c, itemName(p, item), func() {
 			number(c, "特效时长（帧）", &d.frames, 1, edit.MaxFrames-item.Start)
 			v.keyAdjustment(c, item, edit.KeyStrength, "特效强度 %", &d.look.Strength, 0, 100)
 		})
-	}, layout.Grow(1), layout.PadVH(10, 14))
+	}, 10)
 	if d.frames != item.Duration || d.look.Strength != item.Look.Strength {
 		ui.Row(c, func() {
 			ui.Spacer(c)

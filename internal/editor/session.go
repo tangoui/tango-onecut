@@ -87,16 +87,18 @@ func (p *previewPool) frameAt(project edit.Project, frame, step float64, short i
 func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedScene, error) {
 	w, h := exportDimensions(project.Ratio, short)
 	type decode struct {
-		reader *Preview
-		at     int64
-		planar bool
-		pic    picture
-		err    error
-		done   chan struct{}
+		reader  *Preview
+		at      int64
+		planar  bool
+		content bool
+		pic     picture
+		err     error
+		done    chan struct{}
 	}
 	layers := project.Scene(frame)
 	jobs := make([]decode, 0, len(layers))
 	byID := make(map[int]int, len(layers))
+	backgroundID := canvasBackgroundItem(layers)
 	for _, layer := range layers {
 		item := layer.Item
 		if !layer.Visible() || item.Kind != "" || (item.Appearance().Opacity == 0 && item.ID != p.renderer.pickID) {
@@ -108,12 +110,14 @@ func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedS
 			return preparedScene{}, err
 		}
 		byID[item.ID] = len(jobs)
-		jobs = append(jobs, decode{reader: r, at: target, planar: planar})
+		content := item.ID != p.renderer.pickID && (item.Appearance().Radius > 0 ||
+			item.ID == backgroundID && item.Background.Mode != "")
+		jobs = append(jobs, decode{reader: r, at: target, planar: planar, content: content})
 	}
 	if len(jobs) < 2 {
 		return p.renderer.prepareLayers(project, layers, float64(frame), 1, short, func(c edit.Item, _ float64) (picture, error) {
 			job := &jobs[byID[c.ID]]
-			return job.reader.read(job.at, true, job.planar)
+			return job.reader.readFitted(job.at, true, job.planar, job.content)
 		})
 	}
 	// Each job owns its clip's reader until preparation finishes. The scene
@@ -122,7 +126,7 @@ func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedS
 		job := &jobs[i]
 		job.done = make(chan struct{})
 		go func() {
-			job.pic, job.err = job.reader.read(job.at, true, job.planar)
+			job.pic, job.err = job.reader.readFitted(job.at, true, job.planar, job.content)
 			close(job.done)
 		}()
 	}

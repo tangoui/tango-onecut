@@ -90,6 +90,8 @@ func (v *View) dialogs(c *ui.Context) {
 	}
 	if v.exportOpen {
 		v.exportSettings(c)
+	} else {
+		v.exportThumbnail = nil
 	}
 	if e.Exporting() {
 		v.exportProgress(c)

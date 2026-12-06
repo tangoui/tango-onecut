@@ -4,6 +4,7 @@ package editor
 
 import (
 	"fmt"
+	"image"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -22,6 +23,67 @@ type encoderProbe struct {
 	settings engine.ExportSettings
 	done     chan struct{}
 	err      error
+}
+
+type exportThumbnail struct {
+	serial uint64
+	cover  edit.Cover
+	burn   bool
+	done   chan struct{}
+	image  *image.RGBA
+	err    error
+}
+
+func (v *View) thumbnail(c *ui.Context, p edit.Project, o exportOptions) {
+	e := v.Editor
+	cover := p.Cover
+	if o.Format != exportMP4 || cover.Kind == "" {
+		cover = edit.Cover{Kind: edit.CoverFrame, Frame: e.Head}
+	}
+	burn := o.BurnCaptions
+	var img *image.RGBA
+	var message string
+	job := v.exportThumbnail
+	pending := false
+	if job != nil {
+		select {
+		case <-job.done:
+			if job.serial == e.serial && job.cover == cover && job.burn == burn {
+				img = job.image
+				if job.err != nil {
+					message = "无法预览画面"
+				}
+			} else {
+				job = nil
+			}
+		default:
+			pending = true
+		}
+	}
+	if job == nil && p.Length() > 0 {
+		p.Cover = cover
+		job = &exportThumbnail{serial: e.serial, cover: cover, burn: burn, done: make(chan struct{})}
+		v.exportThumbnail = job
+		pending = true
+		wake := e.wake
+		go func() {
+			job.image, job.err = coverPicture(p, 112, burn)
+			close(job.done)
+			wake()
+		}()
+	}
+	box := ui.Div(c, layout.H(112), layout.Center()).Bg(stageColor).Radius(8).Clip()
+	if pending {
+		message = "正在生成预览…"
+	}
+	if message != "" {
+		box.Body(func() { ui.Text(c, message).Size(11).Color(muted) })
+	}
+	if img != nil {
+		box.Paint(func(l *paint.List, r geom.Rect) {
+			l.DrawImage(img, fitRect(r, float32(img.Rect.Dx())/float32(img.Rect.Dy())), geom.Radii{})
+		})
+	}
 }
 
 func (v *View) currentExportOptions() exportOptions {
@@ -79,7 +141,7 @@ func exportIntSelect(c *ui.Context, label string, current *int, opts []ui.Option
 }
 
 func (v *View) exportSettings(c *ui.Context) {
-	e, p := v.Editor, v.Editor.Project()
+	p := v.Editor.Project()
 	v.exportOptions = v.currentExportOptions()
 	o := &v.exportOptions
 	canExport := true
@@ -97,11 +159,7 @@ func (v *View) exportSettings(c *ui.Context) {
 	}).Body(func() {
 		ui.Row(c, func() {
 			ui.Column(c, func() {
-				ui.Div(c, layout.H(112)).Bg(stageColor).Radius(8).Clip().Paint(func(l *paint.List, r geom.Rect) {
-					if e.Picture != nil {
-						l.DrawImage(e.Picture, fitRect(r, float32(e.Picture.Rect.Dx())/float32(e.Picture.Rect.Dy())), geom.Radii{})
-					}
-				})
+				v.thumbnail(c, p, *o)
 				keyValue(c, "时长", timecode(p.Length()))
 				if o.Format == exportMP4 {
 					v.coverSettings(c, p)

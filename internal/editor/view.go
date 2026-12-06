@@ -80,6 +80,7 @@ type View struct {
 	exportOptions       exportOptions
 	exportCustomBitrate bool
 	exportEncoderProbe  *encoderProbe
+	exportThumbnail     *exportThumbnail
 	keysOpen            bool
 	statusSeen          string
 	statusUntil         time.Time
