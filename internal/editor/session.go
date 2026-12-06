@@ -159,7 +159,7 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				if ctx.Err() != nil || budget <= 0 {
 					return
 				}
-				if asset.size < 0 || asset.Audio {
+				if asset.size < 0 || asset.Audio || asset.Sticker {
 					continue
 				}
 				p, err := makeProxyBudget(ctx, asset.Path, "", budget)
@@ -251,7 +251,11 @@ func prepareVisuals(ctx context.Context, assets []sourceStamp, paths map[int]str
 			continue
 		}
 		visual := &Visual{}
-		if !a.Audio {
+		if a.Sticker {
+			if media, err := loadSticker(a.Path); err == nil {
+				visual.Thumbs = []*image.RGBA{media.at(0)}
+			}
+		} else if !a.Audio {
 			visual.Thumbs = makeThumbs(ctx, a.Asset)
 		}
 		send(update{asset: a.ID, visual: visual})

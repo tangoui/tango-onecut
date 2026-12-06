@@ -61,3 +61,24 @@ func TestVersionTwoKeepsLayerOrderAndDefaults(t *testing.T) {
 		t.Fatalf("v3 save: %+v %v %v", reopened, recovered, err)
 	}
 }
+
+func TestTransitionHoldsLastFrameAfterTail(t *testing.T) {
+	h := NewHistory(New("hold tail"))
+	if err := h.Import("left.mp4", 30); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Import("right.mp4", 30); err != nil {
+		t.Fatal(err)
+	}
+	left, right := h.Project().Items[0], h.Project().Items[1]
+	if !h.Trim(left.ID, false, 28) || !h.SetTransition(right.ID, 8, "push") {
+		t.Fatal("transition with a short source tail")
+	}
+	p := h.Project()
+	for i, want := range []int{28, 29, 29, 29, 29, 29, 29, 29} {
+		layers := p.Scene(28 + i)
+		if len(layers) != 2 || layers[0].Source != want || layers[1].Source != i {
+			t.Fatalf("transition frame %d: %+v", i, layers)
+		}
+	}
+}

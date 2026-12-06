@@ -61,6 +61,17 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 		if path != "" && !strings.HasSuffix(strings.ToLower(path), ".mp4") {
 			path += ".mp4"
 		}
+	case editor.ImportSticker, editor.RelinkSticker:
+		opts.Title = "导入贴纸"
+		if action == editor.RelinkSticker {
+			opts.Title = "重定位贴纸"
+		}
+		opts.Filters = []dialog.FileFilter{{Name: "图片与动图", Patterns: []string{"*.png", "*.gif", "*.apng", "*.webp"}}}
+		var paths []string
+		paths, err = dialog.Open(app, opts)
+		if len(paths) > 0 {
+			path = paths[0]
+		}
 	case editor.ImportMusic:
 		opts.Title = "导入配乐"
 		opts.Filters = []dialog.FileFilter{{Name: "音频", Patterns: []string{"*.wav", "*.mp3", "*.m4a", "*.aac"}}}

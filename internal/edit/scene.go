@@ -3,6 +3,7 @@ package edit
 import (
 	"errors"
 	"slices"
+	"unicode/utf8"
 )
 
 type Ratio string
@@ -56,6 +57,13 @@ func (c Item) valid(a Asset) bool {
 	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") || !c.Look.valid() || !c.rateValid() {
 		return false
 	}
+	if c.Kind == TextItem {
+		if !c.Type.Valid() {
+			return false
+		}
+	} else if c.Type != (TextStyle{}) || c.Look.In.glyph() || c.Look.Out.glyph() || c.Look.Loop.glyph() {
+		return false
+	}
 	s := c.Appearance()
 	if c.Style.Scale == 0 && c.Style != (Style{}) {
 		return false
@@ -70,9 +78,11 @@ func (c Item) valid(a Asset) bool {
 	case EffectItem:
 		return c.Asset == 0 && c.Track > 0 && !c.Frozen && c.In == 0 && PresetIndex(Effects, c.Text) >= 0 &&
 			c.Look == (Look{Strength: c.Look.Strength})
-	case TextItem, StickerItem:
-		return c.Asset == 0 && c.Track > 0 && !c.Frozen && c.In == 0 && len(c.Text) <= 512 &&
-			(c.Kind == TextItem || c.Text == "star" || c.Text == "heart")
+	case TextItem:
+		return c.Asset == 0 && c.Track > 0 && !c.Frozen && c.In == 0 && len(c.Text) <= 512 && utf8.ValidString(c.Text)
+	case StickerItem:
+		return c.Track > 0 && !c.Frozen && c.In == 0 &&
+			(c.Asset == 0 && PresetIndex(Stickers, c.Text) >= 0 || a.Sticker && c.Text == "")
 	case MusicItem:
 		if !a.Audio || c.Track == 0 || c.Frozen {
 			return false
@@ -84,7 +94,7 @@ func (c Item) valid(a Asset) bool {
 	default:
 		return false
 	}
-	return a.ID != 0 && c.In >= 0 && c.In < a.Frames && (c.Frozen || c.SourceSpan() <= a.Frames*100-c.SourceStart())
+	return a.ID != 0 && !a.Sticker && c.In >= 0 && c.In < a.Frames && (c.Frozen || c.SourceSpan() <= a.Frames*100-c.SourceStart())
 }
 
 type Transition struct {
@@ -112,7 +122,7 @@ func (p Project) ItemAudible(c Item) bool {
 
 func (p Project) itemHasAudio(c Item) bool {
 	a, ok := p.Asset(c.Asset)
-	return ok && !c.Frozen && !a.Silent
+	return ok && !a.Sticker && !c.Frozen && !a.Silent
 }
 
 func (p Project) ItemVisible(c Item) bool {
@@ -132,7 +142,9 @@ func (p Project) Scene(frame int) []Layer {
 			if edge, ok := p.Transition(c.ID); ok && frame-c.Start < edge.Frames {
 				left, _ := p.Item(edge.Left)
 				alpha := float64(frame-c.Start) / float64(edge.Frames-1)
-				layers = append(layers, Layer{left, left.SourceAt(left.Duration + frame - c.Start), 1 - alpha, state, p.ItemAudible(left)}, Layer{c, src, alpha, state, p.ItemAudible(c)})
+				asset, _ := p.Asset(left.Asset)
+				tail := min(asset.Frames-1, left.SourceAt(left.Duration+frame-c.Start))
+				layers = append(layers, Layer{left, tail, 1 - alpha, state, p.ItemAudible(left)}, Layer{c, src, alpha, state, p.ItemAudible(c)})
 				continue
 			}
 		}
@@ -155,12 +167,18 @@ func (p Project) transitionLimit(left, right Item) int {
 		left.Frozen || right.Frozen || left.Kind != "" || right.Kind != "" {
 		return 0
 	}
-	asset, _ := p.Asset(left.Asset)
-	limit := min(90, right.Duration, (asset.Frames*100-left.SourceStart())/left.Speed()-left.Duration)
+	limit := min(90, right.Duration)
 	if limit < 2 {
 		return 0
 	}
 	return limit
+}
+
+func (p Project) TransitionTail(right int) int {
+	c, _ := p.Item(right)
+	left, _ := p.Hit(0, c.Start-1)
+	a, _ := p.Asset(left.Asset)
+	return max(0, (a.Frames*100-left.SourceStart()+left.Speed()-1)/left.Speed()-left.Duration)
 }
 
 func (p Project) TransitionLimit(right int) int {
@@ -244,6 +262,18 @@ func (p Project) availableLane(kind ItemKind, at, duration int) int {
 }
 
 func (h *History) AddOverlay(kind ItemKind, label string, at int) (int, bool) {
+	return h.AddStyledOverlay(kind, label, TextStyle{}, at)
+}
+
+func (h *History) AddStyledOverlay(kind ItemKind, label string, typography TextStyle, at int) (int, bool) {
+	return h.addOverlay(kind, label, typography, "", at)
+}
+
+func (h *History) AddSticker(path string, at int) (int, bool) {
+	return h.addOverlay(StickerItem, "", TextStyle{}, path, at)
+}
+
+func (h *History) addOverlay(kind ItemKind, label string, typography TextStyle, path string, at int) (int, bool) {
 	p := h.Project()
 	duration := 3 * FPS
 	lane := p.availableLane(kind, at, duration)
@@ -257,7 +287,20 @@ func (h *History) AddOverlay(kind ItemKind, label string, at int) (int, bool) {
 		style.X = 26
 		style.Color = 0xf4b740
 	}
-	p.Items = append(p.Items, Item{ID: id, Kind: kind, Text: label, Track: lane, Start: at, Duration: duration, Style: style})
+	asset := 0
+	if path != "" {
+		for _, a := range p.Assets {
+			if a.Sticker && a.Path == path {
+				asset = a.ID
+				break
+			}
+		}
+		if asset == 0 {
+			asset = p.id()
+			p.Assets = append(p.Assets, Asset{ID: asset, Path: path, Frames: 1, Sticker: true, Silent: true})
+		}
+	}
+	p.Items = append(p.Items, Item{ID: id, Asset: asset, Kind: kind, Text: label, Track: lane, Start: at, Duration: duration, Style: style, Type: typography})
 	p.Lanes = max(p.Lanes, lane+1)
 	return id, h.finish(p)
 }

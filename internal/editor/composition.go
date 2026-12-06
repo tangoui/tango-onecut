@@ -9,18 +9,17 @@ import (
 	"math"
 	"os"
 
-	"github.com/tangoui/tango/ui/geom"
-	"github.com/tangoui/tango/ui/paint"
-	"github.com/tangoui/tango/ui/text"
-
 	"yijian/internal/edit"
 	"yijian/spike/engine"
 )
 
 type rasterKey struct {
-	kind  edit.ItemKind
-	label string
-	color uint32
+	kind        edit.ItemKind
+	label       string
+	color       uint32
+	style       edit.TextStyle
+	reveal, pop float64
+	source      *image.RGBA
 }
 
 type sceneRenderer struct {
@@ -29,8 +28,11 @@ type sceneRenderer struct {
 		Compose([]engine.VideoLayer, []byte) error
 		Close()
 	}
-	rasters map[rasterKey]*image.RGBA
-	mattes  map[string]*matteCache
+	rasters      map[rasterKey]*image.RGBA
+	rasterBytes  int
+	stickers     map[string]*stickerMedia
+	stickerBytes int
+	mattes       map[string]*matteCache
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -40,6 +42,7 @@ func (r *sceneRenderer) reset(w, h int) {
 	r.close()
 	r.w, r.h = w, h
 	r.rasters = make(map[rasterKey]*image.RGBA)
+	r.rasterBytes = 0
 }
 
 func (r *sceneRenderer) close() {
@@ -47,6 +50,8 @@ func (r *sceneRenderer) close() {
 		_ = m.file.Close()
 	}
 	r.mattes = nil
+	r.stickers = nil
+	r.stickerBytes = 0
 	if r.compositor != nil {
 		r.compositor.Close()
 		r.compositor = nil
@@ -136,8 +141,9 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 		}
 	}
 	if c, ok := project.CaptionAt(frame); ok {
-		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text,
-			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, Y: 37}}, Mix: 1})
+		cs := project.CaptionAppearance(c)
+		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text, Track: -1, Type: cs.Text,
+			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, X: cs.X, Y: cs.Y}}, Mix: 1})
 	}
 	result := preparedScene{size: image.Pt(w, h), pts: -1, layers: make([]engine.VideoLayer, 0, len(visual)+len(effects))}
 	var transition edit.Transition
@@ -155,6 +161,7 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 			continue
 		}
 		var img *image.RGBA
+		motion := c.Motion(frame)
 		if c.Kind == "" {
 			shot, err := fetch(c, layer.Source)
 			if err != nil {
@@ -194,13 +201,19 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 			if c.Track == 0 || result.pts < 0 {
 				result.pts = shot.pts
 			}
+		} else if c.Kind == edit.StickerItem && c.Asset != 0 {
+			a, _ := project.Asset(c.Asset)
+			var err error
+			img, err = r.importedSticker(a.Path, frame-c.Start)
+			if err != nil {
+				return preparedScene{}, err
+			}
 		} else {
-			img = r.raster(c)
+			img = r.raster(c, motion)
 		}
 		if img == nil {
 			continue
 		}
-		motion := c.Motion(frame)
 		scale := float64(s.Scale) / 100 * motion.Scale
 		width, height := 1.0, 1.0
 		if c.Kind != "" {
@@ -235,38 +248,35 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 	return result, nil
 }
 
-func (r *sceneRenderer) raster(c edit.Item) *image.RGBA {
-	key := rasterKey{c.Kind, c.Text, c.Appearance().Color}
+func (r *sceneRenderer) raster(c edit.Item, motion edit.Motion) *image.RGBA {
+	key := rasterKey{kind: c.Kind, label: c.Text, color: c.Appearance().Color}
+	if c.Kind == edit.TextItem {
+		key.style, key.reveal, key.pop = c.Typography(), motion.Reveal, motion.Pop
+	}
 	if im, ok := r.rasters[key]; ok {
 		return im
-	}
-	if len(r.rasters) >= 24 {
-		clear(r.rasters)
 	}
 	short := min(r.w, r.h)
 	var img *image.RGBA
 	if c.Kind == edit.TextItem {
-		if c.Text == "" {
-			return nil
-		}
-		lay := text.Shape(c.Text, text.Style{Size: float32(short) * .076, Weight: text.Bold}, text.Options{MaxWidth: float32(r.w) * .75})
-		w, h := max(1, int(math.Ceil(float64(lay.Width)))+12), max(1, int(math.Ceil(float64(lay.Height)))+10)
-		var list paint.List
-		tint := color.NRGBA{255, 255, 255, 255}
-		if key.color != 0 {
-			tint = rgb(key.color)
-		}
-		stroke := paint.TextStroke{Width: 1, Color: color.NRGBA{A: 200}}
-		list.GlyphsWithStroke(geom.Pt(6, 5), lay.Glyphs, tint, stroke)
-		cpu := paint.NewCPU()
-		if err := cpu.Render(&list, geom.Size{W: float32(w), H: float32(h)}, 1); err == nil {
-			img = cpu.Image()
-		}
+		img = renderText(c.Text, key.style, short, r.w, r.h, key.reveal, key.pop)
 	} else {
 		img = sticker(c.Text, short/5, rgb(key.color))
 	}
-	r.rasters[key] = img
+	if img == nil {
+		return nil
+	}
+	r.cacheRaster(key, img)
 	return img
+}
+
+func (r *sceneRenderer) cacheRaster(key rasterKey, img *image.RGBA) {
+	if r.rasterBytes+len(img.Pix) > 48<<20 || len(r.rasters) >= 128 {
+		clear(r.rasters)
+		r.rasterBytes = 0
+	}
+	r.rasterBytes += len(img.Pix)
+	r.rasters[key] = img
 }
 
 func rgb(value uint32) color.NRGBA {
@@ -274,6 +284,9 @@ func rgb(value uint32) color.NRGBA {
 }
 
 func sticker(name string, size int, tint color.NRGBA) *image.RGBA {
+	if name != "star" && name != "heart" {
+		return vectorSticker(name, size, tint)
+	}
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	for y := range size {
 		for x := range size {

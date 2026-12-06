@@ -76,7 +76,7 @@ func TestDraftV5EffectsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, _, err := Load(path)
-	if err != nil || q.Version != 6 || !q.Track(0).Hidden || (Item{}).Speed() != 100 {
+	if err != nil || q.Version != Version || !q.Track(0).Hidden || (Item{}).Speed() != 100 {
 		t.Fatalf("migration = %+v, %v", q, err)
 	}
 	if look := q.Items[0].Look; look.Filter != "mono" || look.Strength != 100 {

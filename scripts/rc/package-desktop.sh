@@ -14,6 +14,8 @@ trap 'rm -rf "$kit"' EXIT HUP INT TERM
 docs="$kit/docs"
 mkdir -p "$docs"
 install -m 644 "$repo/docs/rc/desktop.md" "$docs/README.md"
+mkdir -p "$docs/fonts"
+install -m 644 "$repo"/internal/editor/fonts/*-OFL.txt "$repo/internal/editor/fonts/README.md" "$docs/fonts/"
 tar -xOf "$ff" ffmpeg-8.1.4/COPYING.LGPLv2.1 >"$docs/FFmpeg-COPYING.LGPLv2.1"
 tar -xOf "$ff" ffmpeg-8.1.4/LICENSE.md >"$docs/FFmpeg-LICENSE.md"
 install -m 644 "$whisper" "$docs/Whisper-LICENSE.txt"

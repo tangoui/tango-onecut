@@ -33,7 +33,10 @@ var BlendModes = []Preset{
 
 var Animations = []Preset{
 	{"", "无"}, {"fade", "渐变"}, {"zoom", "缩放"}, {"slide", "滑动"}, {"spin", "旋转"},
+	{"bounce", "弹跳"}, {"blink", "闪烁"}, {"swing", "摇摆"},
 }
+
+var TextAnimations = append(slices.Clone(Animations), Preset{"typewriter", "打字机"}, Preset{"pop", "逐字弹入"})
 
 var Filters = []Preset{
 	{"", "原色"}, {"mono", "黑白"}, {"warm", "暖色"}, {"cool", "冷调"},
@@ -59,8 +62,10 @@ func PresetIndex(presets []Preset, id string) int {
 
 func (a Animation) valid() bool {
 	return a.Kind == "" && a.Frames == 0 ||
-		a.Kind != "" && PresetIndex(Animations, a.Kind) > 0 && a.Frames >= 2 && a.Frames <= 300
+		a.Kind != "" && PresetIndex(TextAnimations, a.Kind) > 0 && a.Frames >= 2 && a.Frames <= 300
 }
+
+func (a Animation) glyph() bool { return a.Kind == "typewriter" || a.Kind == "pop" }
 
 func (l Look) valid() bool {
 	return l.Rotation >= -36000 && l.Rotation <= 36000 &&
@@ -76,10 +81,11 @@ func (l Look) valid() bool {
 
 type Motion struct {
 	X, Y, Scale, Opacity, Rotation float64
+	Reveal, Pop                    float64
 }
 
 func (c Item) Motion(frame int) Motion {
-	m := Motion{Scale: 1, Opacity: 1, Rotation: c.Look.Rotation}
+	m := Motion{Scale: 1, Opacity: 1, Rotation: c.Look.Rotation, Reveal: 1, Pop: 1}
 	at := max(0, min(c.Duration-1, frame-c.Start))
 	apply := func(a Animation, progress, direction float64, loop bool) {
 		switch a.Kind {
@@ -89,6 +95,16 @@ func (c Item) Motion(frame int) Motion {
 			m.Scale *= .55 + .45*progress
 		case "slide":
 			m.X += direction * (1 - progress)
+		case "typewriter":
+			m.Reveal = min(m.Reveal, progress)
+		case "pop":
+			m.Pop = min(m.Pop, progress)
+		case "bounce":
+			m.Y -= .12 * math.Abs(math.Sin(progress*math.Pi*2)) * (1 - .5*progress)
+		case "blink":
+			m.Opacity *= .2 + .8*math.Abs(math.Cos(progress*2*math.Pi))
+		case "swing":
+			m.Rotation += 15 * math.Sin(progress*2*math.Pi)
 		case "spin":
 			if loop {
 				m.Rotation += 360 * progress
@@ -105,7 +121,8 @@ func (c Item) Motion(frame int) Motion {
 	}
 	if a := c.Look.Loop; a.Frames > 0 {
 		p := float64(at%a.Frames) / float64(a.Frames)
-		if a.Kind != "spin" {
+		switch a.Kind {
+		case "fade", "zoom", "slide":
 			p = 1 - .35*math.Sin(math.Pi*p)*math.Sin(math.Pi*p)
 		}
 		apply(a, p, 1, true)
@@ -167,6 +184,11 @@ func (h *History) SetLook(id int, look Look, speed int) bool {
 }
 
 func (h *History) SetAppearance(id int, style Style, label string, look Look, speed int) bool {
+	c, ok := h.current.Item(id)
+	return ok && h.SetTypography(id, style, label, look, speed, c.Type)
+}
+
+func (h *History) SetTypography(id int, style Style, label string, look Look, speed int, typography TextStyle) bool {
 	if speed < 10 || speed > 1000 {
 		return false
 	}
@@ -175,7 +197,7 @@ func (h *History) SetAppearance(id int, style Style, label string, look Look, sp
 		if c.ID != id {
 			continue
 		}
-		c.Style, c.Text, c.Look = style, label, look
+		c.Style, c.Text, c.Look, c.Type = style, label, look, typography
 		if c.Speed() != speed {
 			if c.Frozen || (c.Kind != "" && c.Kind != MusicItem) {
 				return false

@@ -113,7 +113,7 @@ func (v *View) mediaLibrary(c *ui.Context, p edit.Project, width float32) {
 		Bg(panelAlt).Radius(7)
 	var assets []edit.Asset
 	for _, a := range p.Assets {
-		if !a.Audio {
+		if !a.Audio && !a.Sticker {
 			assets = append(assets, a)
 		}
 	}
@@ -194,27 +194,24 @@ func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 	}
 }
 
-func (v *View) textLibrary(c *ui.Context) {
-	libraryHeading(c, "新建文本", nil)
-	ui.Row(c, func() {
-		libraryTile(c, "文字", "默认文本", lucide.Type, false, func() { v.Editor.AddOverlay(edit.TextItem, "新文字") })
-		libraryTile(c, "字幕工具", "识别字幕", lucide.Subtitles, false, func() { v.libraryTab, v.aiFocus = libraryAI, aiSubtitle })
-	}, layout.Gap(8))
-}
-
-func (v *View) stickerLibrary(c *ui.Context) {
-	libraryHeading(c, "贴纸", nil)
-	ui.Row(c, func() {
-		libraryTile(c, "贴纸", "星形", lucide.Star, false, func() { v.Editor.AddOverlay(edit.StickerItem, "star") })
-		libraryTile(c, "添加心形", "心形", lucide.Heart, false, func() { v.Editor.AddOverlay(edit.StickerItem, "heart") })
-	}, layout.Gap(8))
-}
-
 func (v *View) transitionLibrary(c *ui.Context, p edit.Project) {
 	libraryHeading(c, "转场", nil)
 	id := v.Editor.SelectedID
 	item, _ := p.Item(id)
-	presetLibrary(c, libraryTransition, edit.TransitionKinds, p.TransitionLimit(id) < 2 || p.Track(item.Track).Locked, func(kind string) {
+	limit := p.TransitionLimit(id)
+	message := ""
+	switch {
+	case p.Track(item.Track).Locked:
+		message = "主轨已锁定"
+	case limit < 2:
+		message = "请选择与前一段视频相邻的主轨片段"
+	case p.TransitionTail(id) < limit:
+		message = "左侧余量不足时会定格补帧"
+	}
+	if message != "" {
+		ui.Paragraph(c, message).Size(11).Color(secondary)
+	}
+	presetLibrary(c, libraryTransition, edit.TransitionKinds, limit < 2 || p.Track(item.Track).Locked, func(kind string) {
 		v.openTransition(p, id, kind)
 	})
 }

@@ -26,6 +26,7 @@ install -m 444 "$ff/ffmpeg-8.1.4/COPYING.LGPLv2.1" "$res/licenses/ffmpeg/COPYING
 install -m 444 "$ff/ffmpeg-8.1.4/LICENSE.md" "$res/licenses/ffmpeg/LICENSE.md"
 install -m 444 "$repo/docs/rc/third-party.md" "$res/第三方组件.md"
 install -m 444 "$repo/docs/rc/usage.md" "$res/本地候选说明.md"
+install -m 444 "$repo"/internal/editor/fonts/*-OFL.txt "$repo/internal/editor/fonts/README.md" "$res/licenses/"
 
 for lib in libavcodec.62 libavformat.62 libavutil.60 libswscale.9 libswresample.6; do
     install -m 755 "$prefix/lib/$lib.dylib" "$contents/Frameworks/$lib.dylib"

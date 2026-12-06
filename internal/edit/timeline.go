@@ -7,36 +7,38 @@ import (
 	"sort"
 )
 
-const MaxLanes = 5
+const MaxLanes = 8
 const MaxAssets = 32
 const MaxFrames = FPS * 60 * 60 * 12
 const MaxItems = 10000
 
 type Asset struct {
-	ID     int    `json:"id"`
-	Path   string `json:"path"`
-	Frames int    `json:"frames"`
-	Audio  bool   `json:"audio,omitempty"`
-	Silent bool   `json:"silent,omitempty"`
+	ID      int    `json:"id"`
+	Path    string `json:"path"`
+	Frames  int    `json:"frames"`
+	Audio   bool   `json:"audio,omitempty"`
+	Silent  bool   `json:"silent,omitempty"`
+	Sticker bool   `json:"sticker,omitempty"`
 }
 
 type Item struct {
-	ID       int      `json:"id"`
-	Asset    int      `json:"asset"`
-	Track    int      `json:"track"`
-	Start    int      `json:"start"`
-	In       int      `json:"in"`
-	Duration int      `json:"duration"`
-	Frozen   bool     `json:"frozen,omitempty"`
-	Anchor   int      `json:"anchor,omitempty"`
-	Kind     ItemKind `json:"kind,omitempty"`
-	Text     string   `json:"text,omitempty"`
-	Style    Style    `json:"style,omitzero"`
-	Matte    Matte    `json:"matte,omitzero"`
-	Look     Look     `json:"look,omitzero"`
-	Rate     int      `json:"rate,omitempty"`
-	Phase    int      `json:"phase,omitempty"`
-	Span     int      `json:"span,omitempty"`
+	ID       int       `json:"id"`
+	Asset    int       `json:"asset"`
+	Track    int       `json:"track"`
+	Start    int       `json:"start"`
+	In       int       `json:"in"`
+	Duration int       `json:"duration"`
+	Frozen   bool      `json:"frozen,omitempty"`
+	Anchor   int       `json:"anchor,omitempty"`
+	Kind     ItemKind  `json:"kind,omitempty"`
+	Text     string    `json:"text,omitempty"`
+	Style    Style     `json:"style,omitzero"`
+	Type     TextStyle `json:"typography,omitzero"`
+	Matte    Matte     `json:"matte,omitzero"`
+	Look     Look      `json:"look,omitzero"`
+	Rate     int       `json:"rate,omitempty"`
+	Phase    int       `json:"phase,omitempty"`
+	Span     int       `json:"span,omitempty"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -146,7 +148,8 @@ func (p Project) validate() error {
 	var laneKinds [MaxLanes]ItemKind
 	var laneUsed [MaxLanes]bool
 	for _, a := range p.Assets {
-		if a.ID <= 0 || a.ID >= p.NextID || ids[a.ID] || a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames {
+		if a.ID <= 0 || a.ID >= p.NextID || ids[a.ID] || a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames ||
+			a.Sticker && (a.Audio || !a.Silent || a.Frames != 1) {
 			return errors.New("草稿含有无效素材")
 		}
 		ids[a.ID], assets[a.ID] = true, a
@@ -254,7 +257,7 @@ func (h *History) AddLane() bool {
 func (h *History) Add(asset, start, track, duration int) (int, bool) {
 	p := h.Project()
 	a, ok := p.Asset(asset)
-	if !ok || a.Audio || start < 0 || track < 0 || track >= MaxLanes || !p.compatibleTrack(track, "") {
+	if !ok || a.Audio || a.Sticker || start < 0 || track < 0 || track >= MaxLanes || !p.compatibleTrack(track, "") {
 		return 0, false
 	}
 	p.Lanes = max(p.Lanes, track+1)
@@ -447,7 +450,7 @@ func (h *History) RelinkAsset(id int, replacement Asset) bool {
 		return false
 	}
 	for i, a := range p.Assets {
-		if a.ID == id && a.Audio == replacement.Audio {
+		if a.ID == id && a.Audio == replacement.Audio && a.Sticker == replacement.Sticker {
 			replacement.ID, replacement.Path = id, abs
 			p.Assets[i] = replacement
 			return h.finish(p)

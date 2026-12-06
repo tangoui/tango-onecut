@@ -28,52 +28,59 @@ const (
 	ImportMusic
 	ImportSpeechModel
 	ExportSubtitles
+	ImportSticker
+	RelinkSticker
 )
 
 type View struct {
-	Editor        *Controller
-	Pick          func(FileAction) (string, error)
-	PickVideos    func() ([]string, error)
-	PickAsync     func(FileAction, string, func([]string, error))
-	LastDrawnSeq  uint64
-	Stage         geom.Rect
-	RecentPath    string
-	recent        []string
-	recentCovers  map[string]image.Image
-	recentLoaded  bool
-	homeOpen      bool
-	draftsOnly    bool
-	draftSearch   string
-	draftSort     string
-	draftName     string
-	nameEditing   bool
-	nameFieldID   ui.ID
-	relinkAsset   int
-	timelineUI    trackView
-	libraryRect   geom.Rect
-	canvasRect    geom.Rect
-	assetTargets  map[int]geom.Rect
-	assetDrag     assetDrag
-	snapOff       bool
-	inspectorUI   appearanceDialog
-	transitionUI  appearanceDialog
-	inspectorTab  string
-	inspectorItem int
-	libraryTab    libraryTab
-	aiFocus       aiKind
-	exportOpen    bool
-	exportShort   int
-	exportName    string
-	keysOpen      bool
-	statusSeen    string
-	statusUntil   time.Time
-	canvasDrag    canvasGesture
-	canvasBox     geom.Rect
-	canvasRotate  geom.Rect
-	aiLocale      string
-	captionEdit   *captionEdit
-	matteEdit     *matteEdit
-	picking       bool
+	Editor                *Controller
+	Pick                  func(FileAction) (string, error)
+	PickVideos            func() ([]string, error)
+	PickAsync             func(FileAction, string, func([]string, error))
+	LastDrawnSeq          uint64
+	Stage                 geom.Rect
+	RecentPath            string
+	recent                []string
+	recentCovers          map[string]image.Image
+	recentLoaded          bool
+	homeOpen              bool
+	draftsOnly            bool
+	draftSearch           string
+	draftSort             string
+	draftName             string
+	nameEditing           bool
+	nameFieldID           ui.ID
+	relinkAsset           int
+	timelineUI            trackView
+	libraryRect           geom.Rect
+	canvasRect            geom.Rect
+	assetTargets          map[int]geom.Rect
+	assetDrag             assetDrag
+	snapOff               bool
+	inspectorUI           appearanceDialog
+	transitionUI          appearanceDialog
+	inspectorTab          string
+	inspectorItem         int
+	libraryTab            libraryTab
+	textLibraryTab        string
+	systemFonts           []string
+	fontQuery             string
+	aiFocus               aiKind
+	exportOpen            bool
+	exportShort           int
+	exportName            string
+	exportWithoutCaptions bool
+	keysOpen              bool
+	statusSeen            string
+	statusUntil           time.Time
+	canvasDrag            canvasGesture
+	canvasBox             geom.Rect
+	canvasRotate          geom.Rect
+	aiLocale              string
+	captionEdit           *captionEdit
+	captionTrackEdit      *captionTrackEdit
+	matteEdit             *matteEdit
+	picking               bool
 }
 
 func (v *View) Choose(action FileAction) { v.chooseAfter(action, nil) }
@@ -146,11 +153,13 @@ func (v *View) applyFile(action FileAction, path string, after func()) {
 	case ImportVideo:
 		err = e.Import(path)
 	case ExportVideo:
-		e.StartExportSize(path, max(720, v.exportShort))
-	case RelinkVideo:
+		e.startExport(path, max(720, v.exportShort), !v.exportWithoutCaptions)
+	case RelinkVideo, RelinkSticker:
 		err = e.Relink(v.relinkAsset, path)
 	case ImportMusic:
 		err = e.AddMusic(path)
+	case ImportSticker:
+		err = e.AddSticker(path)
 	case ImportSpeechModel:
 		e.importSpeech(path)
 	case ExportSubtitles:
@@ -234,10 +243,7 @@ func itemName(p edit.Project, item edit.Item) string {
 		return filepath.Base(a.Path)
 	}
 	if item.Kind == edit.StickerItem {
-		if item.Text == "heart" {
-			return "心形"
-		}
-		return "星形"
+		return presetName(edit.Stickers, item.Text)
 	}
 	return item.Text
 }

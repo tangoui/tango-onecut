@@ -47,24 +47,29 @@ type videoPass struct {
 var fullFrame = LayerParams{.5, .5, 1, 1, 1, 1}
 
 func videoPasses(layers []VideoLayer) ([]videoPass, error) {
-	if len(layers) > MaxVideoLayers {
-		return nil, errors.New("合成图层超出上限")
-	}
 	passes := make([]videoPass, 0, 1)
+	appendLayers := func(batch []VideoLayer) {
+		for len(batch) > 0 || len(passes) == 0 {
+			previous := len(passes) > 0
+			limit := MaxVideoLayers
+			if previous {
+				limit--
+			}
+			n := min(limit, len(batch))
+			passes = append(passes, videoPass{layers: batch[:n], previous: previous})
+			batch = batch[n:]
+		}
+	}
 	start := 0
 	for i, layer := range layers {
 		if layer.Effect.Kind == 0 {
 			continue
 		}
-		if i > start || len(passes) == 0 {
-			passes = append(passes, videoPass{layers: layers[start:i], previous: len(passes) > 0})
-		}
+		appendLayers(layers[start:i])
 		passes = append(passes, videoPass{previous: true, effect: layer.Effect})
 		start = i + 1
 	}
-	if start < len(layers) || len(passes) == 0 {
-		passes = append(passes, videoPass{layers: layers[start:], previous: len(passes) > 0})
-	}
+	appendLayers(layers[start:])
 	return passes, nil
 }
 

@@ -12,6 +12,7 @@ type Interval struct{ Start, End int }
 type Caption struct {
 	Start, End int
 	Text       string
+	Style      CaptionStyle `json:"style,omitzero"`
 }
 type Matte struct {
 	Key               string
@@ -34,9 +35,12 @@ func (m Matte) Valid() bool {
 }
 
 func (p Project) validateCaptions() error {
+	if !p.CaptionStyle.valid() {
+		return errors.New("字幕轨样式无效")
+	}
 	end := 0
 	for _, c := range p.Captions {
-		if c.Start < end || c.End <= c.Start || c.End > p.Length() || strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || len(c.Text) > 8192 {
+		if c.Start < end || c.End <= c.Start || c.End > p.Length() || strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || len(c.Text) > 8192 || !c.Style.valid() {
 			return errors.New("字幕时间或文字无效")
 		}
 		end = c.End

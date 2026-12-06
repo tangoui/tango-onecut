@@ -12,7 +12,7 @@ import (
 )
 
 const FPS = 30
-const Version = 6
+const Version = 7
 
 type Clip struct {
 	In  int `json:"in"`
@@ -33,6 +33,7 @@ type Project struct {
 	Ratio        Ratio              `json:"ratio,omitempty"`
 	Transitions  []Transition       `json:"transitions,omitempty"`
 	Captions     []Caption          `json:"captions,omitempty"`
+	CaptionStyle CaptionStyle       `json:"captionStyle,omitzero"`
 	Tracks       map[int]TrackState `json:"tracks,omitempty"`
 }
 
@@ -284,6 +285,8 @@ func parse(path string) (Project, []byte, error) {
 				c.Style.Filter = ""
 			}
 		}
+	}
+	if p.Version >= 2 && p.Version <= 6 {
 		p.Version = Version
 	}
 	if err := p.validate(); err != nil {

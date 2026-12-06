@@ -19,8 +19,18 @@ import (
 func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 	item, selected := p.Item(v.Editor.SelectedID)
 	ui.Column(c, func() {
+		if d := v.captionTrackEdit; d != nil {
+			if !p.Track(edit.CaptionTrack).Locked && p.CaptionStyle == d.original {
+				v.Editor.clearPropertyPreview()
+				inspectorTabs(c, []string{"字幕轨样式"}, "字幕轨样式", nil)
+				ui.Scroll(c, func() { v.captionTrackFields(c, d) }, layout.Grow(1), layout.PadVH(12, 14))
+				return
+			}
+			v.captionTrackEdit = nil
+		}
 		if d := v.captionEdit; d != nil {
 			if d.index < 0 || d.index < len(p.Captions) && p.Captions[d.index] == d.original {
+				v.Editor.clearPropertyPreview()
 				inspectorTabs(c, []string{"字幕"}, "字幕", nil)
 				ui.Scroll(c, func() { v.captionFields(c, p, d) }, layout.Grow(1), layout.PadVH(12, 14))
 				return
@@ -28,6 +38,7 @@ func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 			v.captionEdit = nil
 		}
 		if !selected {
+			v.Editor.clearPropertyPreview()
 			inspectorTabs(c, []string{"草稿"}, "草稿", nil)
 			ui.Scroll(c, func() { v.projectSettings(c, p) }, layout.Grow(1), layout.PadVH(12, 14))
 			v.inspectorUI = appearanceDialog{}
@@ -130,12 +141,13 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	d, e := &v.inspectorUI, v.Editor
 	if d.original != item {
 		*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), look: item.Look,
-			speed: item.Speed(), frames: item.Duration, label: item.Text}
+			typography: item.Typography(), speed: item.Speed(), frames: item.Duration, label: item.Text}
 		if d.id != v.inspectorItem {
 			v.inspectorTab, v.inspectorItem = "", d.id
 		}
 	}
 	if item.Kind == edit.EffectItem {
+		v.Editor.clearPropertyPreview()
 		v.effectSettings(c, p, item, d)
 		return
 	}
@@ -145,7 +157,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	}
 	switch item.Kind {
 	case edit.TextItem:
-		tabs = []string{"文本", "动画"}
+		tabs = []string{"样式", "花字", "动画"}
 	case edit.StickerItem:
 		tabs = []string{"贴纸", "动画"}
 	case edit.MusicItem:
@@ -158,8 +170,10 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	ui.Scroll(c, func() {
 		ui.Column(c, func() {
 			switch v.inspectorTab {
-			case "画面", "文本", "贴纸":
+			case "画面", "样式", "贴纸":
 				v.visualSettings(c, item, d)
+			case "花字":
+				textPresetTiles(c, edit.WordArt, "花字", func(p edit.TextPreset) { d.typography = p.Style })
 			case "音频":
 				section(c, "音量", func() {
 					adjustment(c, "音量 %", &d.style.Gain, 0, 200)
@@ -195,7 +209,20 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 			}
 		}, layout.Gap(13))
 	}, layout.Grow(1), layout.PadVH(10, 14))
-	changed := d.style != item.Appearance() || d.label != item.Text || d.look != item.Look || d.speed != item.Speed()
+	typography := item.Type
+	if item.Kind == edit.TextItem && d.typography != item.Typography() {
+		typography = d.typography
+	}
+	changed := d.style != item.Appearance() || d.label != item.Text || d.look != item.Look || d.speed != item.Speed() || typography != item.Type
+	preview := item
+	if changed && !p.Track(item.Track).Locked && len(d.label) <= 512 {
+		preview.Style, preview.Look, preview.Text, preview.Type = d.style, d.look, d.label, typography
+	}
+	if preview != item {
+		e.setPropertyPreview(item, preview)
+	} else {
+		e.clearPropertyPreview()
+	}
 	if item.Track > 0 || changed {
 		rule(c)
 		ui.Row(c, func() {
@@ -210,8 +237,12 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 			if changed {
 				button(c, "取消", lucide.X, false, func() {
 					d.style, d.label, d.look, d.speed = item.Appearance(), item.Text, item.Look, item.Speed()
+					d.typography = item.Typography()
+					e.clearPropertyPreview()
 				})
-				primary(c, "应用", lucide.Check, false, func() { e.SetAppearance(item, d.style, d.label, d.look, d.speed) })
+				primary(c, "应用", lucide.Check, false, func() {
+					e.setTypography(item, d.style, d.label, d.look, d.speed, typography)
+				})
 			}
 		}, layout.PadVH(5, 10), layout.Gap(4), layout.Middle())
 	}
@@ -226,14 +257,14 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 	}
 	switch item.Kind {
 	case edit.TextItem:
-		section(c, "内容", func() { ui.Input(c, &d.label).A11yLabel("文字内容").Changed() })
+		section(c, "内容", func() { ui.TextArea(c, &d.label).Rows(2).MaxLength(512).A11yLabel("文字内容").Changed() })
+		typographyFields(c, &d.typography)
 	case edit.StickerItem:
-		section(c, "形状", func() {
-			label := map[string]string{"star": "星形", "heart": "心形"}[d.label]
-			if ui.Select(c, &label, ui.Opts("星形", "心形")).A11yLabel("贴纸形状").Changed() {
-				d.label = map[string]string{"星形": "star", "心形": "heart"}[label]
-			}
-		})
+		if item.Asset == 0 {
+			section(c, "形状", func() {
+				selectPreset(c, "贴纸形状", &d.label, edit.Stickers)
+			})
+		}
 	}
 	section(c, "位置与大小", func() {
 		adjustment(c, "缩放 %", &d.style.Scale, 10, 400)
@@ -241,12 +272,15 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		adjustment(c, "垂直位置", &d.style.Y, -200, 200)
 		decimalField(c, "旋转角度", &d.look.Rotation, -36000, 36000, .1, 1)
 	})
-	if item.Kind == "" {
+	if item.Kind == "" || item.Kind == edit.StickerItem {
 		section(c, "镜像与裁剪", func() {
 			ui.Row(c, func() {
 				ui.Checkbox(c, "水平镜像", &d.look.FlipX)
 				ui.Checkbox(c, "垂直镜像", &d.look.FlipY)
 			}, layout.Gap(8))
+			if item.Kind == edit.StickerItem {
+				return
+			}
 			adjustment(c, "左侧裁剪 %", &d.look.CropLeft, 0, 99-d.look.CropRight)
 			adjustment(c, "右侧裁剪 %", &d.look.CropRight, 0, 99-d.look.CropLeft)
 			adjustment(c, "上方裁剪 %", &d.look.CropTop, 0, 99-d.look.CropBottom)

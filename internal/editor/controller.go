@@ -107,6 +107,7 @@ type Controller struct {
 	serial           uint64
 	job              *exportJob
 	exportObserve    func(int, *image.RGBA)
+	propertyPreview  struct{ before, after edit.Item }
 	aiJob            *localJob
 	aiModel          *speechModel
 	aiLast           aiKind
@@ -206,6 +207,7 @@ func (c *Controller) OpenDraft(path string) error {
 }
 
 func (c *Controller) open(path string, p edit.Project) {
+	c.propertyPreview.before, c.propertyPreview.after = edit.Item{}, edit.Item{}
 	c.stopAI()
 	c.pauseReview = nil
 	c.aiStatus, c.aiLast = "", ""
@@ -284,6 +286,9 @@ func (c *Controller) Select(id int) {
 		id = 0
 	}
 	c.SelectedID = id
+	if c.propertyPreview.after.ID != 0 && c.propertyPreview.after.ID != id {
+		c.clearPropertyPreview()
+	}
 }
 
 func (c *Controller) SetTrack(track int, state edit.TrackState) {
@@ -394,11 +399,20 @@ func (c *Controller) Relink(asset int, path string) error {
 			return edit.ErrTrackLocked
 		}
 	}
-	assets, err := probeDropped([]string{path})
-	if err != nil {
-		return err
+	replacement := old
+	if old.Sticker {
+		if _, err := loadSticker(path); err != nil {
+			return err
+		}
+		replacement.Path = path
+	} else {
+		assets, err := probeDropped([]string{path})
+		if err != nil {
+			return err
+		}
+		replacement = assets[0]
 	}
-	if !c.history.RelinkAsset(old.ID, assets[0]) {
+	if !c.history.RelinkAsset(old.ID, replacement) {
 		return errors.New("替换素材无法覆盖原有片段")
 	}
 	c.edited()
@@ -439,6 +453,7 @@ func (c *Controller) updateCaptionStatus(before []edit.Caption) {
 }
 
 func (c *Controller) edited() {
+	c.propertyPreview.before, c.propertyPreview.after = edit.Item{}, edit.Item{}
 	c.Pause()
 	c.refresh()
 	c.SetError(c.Save())
@@ -469,12 +484,13 @@ func (c *Controller) selectAt() {
 
 func (c *Controller) refreshSources(p edit.Project) {
 	stamps := sourceStamps(p.Assets)
-	if slices.EqualFunc(stamps, c.stamps, sameSource) {
+	needSession := len(stamps) > 0 || p.Length() > 0
+	if (c.session != nil) == needSession && slices.EqualFunc(stamps, c.stamps, sameSource) {
 		return
 	}
 	c.stopSession()
 	c.stamps = stamps
-	if len(stamps) > 0 {
+	if needSession {
 		c.audio = make(map[int]string)
 		c.proxies = make(map[int]bool)
 		c.Visuals = make(map[int]*Visual)
@@ -500,7 +516,27 @@ func (c *Controller) stopSession() {
 
 func (c *Controller) needPicture() {
 	p := c.Project()
+	if draft := c.propertyPreview; draft.after.ID != 0 && draft.after.ID == c.SelectedID {
+		for i, item := range p.Items {
+			if item == draft.before && !p.Track(item.Track).Locked {
+				p.Items[i] = draft.after
+				break
+			}
+		}
+	}
 	c.drawProject(p)
+}
+
+func (c *Controller) setPropertyPreview(before, after edit.Item) {
+	if c.propertyPreview.before == before && c.propertyPreview.after == after {
+		return
+	}
+	c.propertyPreview.before, c.propertyPreview.after = before, after
+	c.needPicture()
+}
+
+func (c *Controller) clearPropertyPreview() {
+	c.setPropertyPreview(edit.Item{}, edit.Item{})
 }
 
 func (c *Controller) previewAppearance(id int, s edit.Style, look edit.Look) {
@@ -619,6 +655,10 @@ func (c *Controller) StartExport(path string) {
 }
 
 func (c *Controller) StartExportSize(path string, short int) {
+	c.startExport(path, short, true)
+}
+
+func (c *Controller) startExport(path string, short int, burnCaptions bool) {
 	if c.job != nil || c.Length == 0 {
 		return
 	}
@@ -627,6 +667,9 @@ func (c *Controller) StartExportSize(path string, short int) {
 	job := &exportJob{cancel: cancel, finished: make(chan struct{}), path: path}
 	c.job = job
 	p, wake, observe := c.Project(), c.wake, c.exportObserve
+	if !burnCaptions {
+		p.Captions = nil
+	}
 	go func() {
 		job.err = exportScene(ctx, p, path, short, func(p float64) {
 			job.progress.Store(uint32(p * 100))
@@ -730,11 +773,15 @@ func (c *Controller) Style(id int, s edit.Style, label string) {
 }
 
 func (c *Controller) SetAppearance(item edit.Item, style edit.Style, label string, look edit.Look, speed int) {
-	if c.history != nil && c.history.SetAppearance(item.ID, style, label, look, speed) {
+	c.setTypography(item, style, label, look, speed, item.Type)
+}
+
+func (c *Controller) setTypography(item edit.Item, style edit.Style, label string, look edit.Look, speed int, typography edit.TextStyle) {
+	if c.history != nil && c.history.SetTypography(item.ID, style, label, look, speed, typography) {
 		c.edited()
 	} else {
 		c.needPicture()
-		if speed != item.Speed() || look != item.Look {
+		if speed != item.Speed() || look != item.Look || typography != item.Type || label != item.Text || style != item.Appearance() {
 			c.SetError(errors.New("不能应用此设置，请检查裁剪范围、片段重叠或轨道锁定"))
 		}
 	}
@@ -770,14 +817,38 @@ func (c *Controller) AddEffect(kind string) {
 }
 
 func (c *Controller) AddOverlay(kind edit.ItemKind, label string) {
+	c.addStyledOverlay(kind, label, edit.TextStyle{})
+}
+
+func (c *Controller) addStyledOverlay(kind edit.ItemKind, label string, typography edit.TextStyle) {
 	if c.history == nil {
 		return
 	}
-	id, ok := c.history.AddOverlay(kind, label, c.Head)
+	id, ok := c.history.AddStyledOverlay(kind, label, typography, c.Head)
 	if ok {
 		c.Select(id)
 	}
 	c.apply(ok)
+}
+
+func (c *Controller) AddSticker(path string) error {
+	if c.history == nil {
+		return errors.New("请先新建草稿")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if _, err := loadSticker(abs); err != nil {
+		return err
+	}
+	id, ok := c.history.AddSticker(abs, c.Head)
+	if !ok {
+		return errors.New("当前位置没有可用的贴纸轨或素材数量已达上限")
+	}
+	c.Select(id)
+	c.edited()
+	return nil
 }
 
 func (c *Controller) AddMusic(path string) error {

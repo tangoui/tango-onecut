@@ -19,6 +19,10 @@ type captionEdit struct {
 	index             int
 	original, caption edit.Caption
 }
+
+type captionTrackEdit struct {
+	original, style edit.CaptionStyle
+}
 type matteEdit struct {
 	id    int
 	matte edit.Matte
@@ -178,7 +182,12 @@ func (v *View) captionControls(c *ui.Context, p edit.Project) {
 		ui.Text(c, fmt.Sprintf("字幕 %d", len(p.Captions))).Strong().Size(12)
 		ui.Spacer(c)
 		tool(c, "新建字幕", lucide.Plus, e.Length == 0 || locked, toolSolid, func() {
+			v.captionTrackEdit = nil
 			v.captionEdit = &captionEdit{index: -1, caption: edit.Caption{Start: e.Head, End: min(e.Head+90, e.Length)}}
+		})
+		tool(c, "编辑字幕轨样式", lucide.Paintbrush, locked, toolSolid, func() {
+			v.captionEdit = nil
+			v.captionTrackEdit = &captionTrackEdit{original: p.CaptionStyle, style: p.CaptionAppearance(edit.Caption{})}
 		})
 		tool(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, toolSolid, func() { v.Choose(ExportSubtitles) })
 	}, layout.Middle(), layout.Gap(5))
@@ -199,6 +208,7 @@ func (v *View) selectCaption(index int, line edit.Caption) {
 		return
 	}
 	v.Editor.Pause()
+	v.captionTrackEdit = nil
 	v.captionEdit = &captionEdit{index: index, original: line, caption: line}
 }
 
@@ -208,6 +218,16 @@ func (v *View) captionFields(c *ui.Context, p edit.Project, d *captionEdit) {
 		section(c, "内容", func() { ui.Input(c, &d.caption.Text).A11yLabel("字幕正文").Changed() })
 		number(c, "开始帧", &d.caption.Start, 0, max(0, e.Length-1))
 		number(c, "结束帧", &d.caption.End, 1, max(1, e.Length))
+		override := d.caption.Style != (edit.CaptionStyle{})
+		switchRow(c, "覆盖字幕轨样式", "", override, func(on bool) {
+			d.caption.Style = edit.CaptionStyle{}
+			if on {
+				d.caption.Style = p.CaptionAppearance(edit.Caption{})
+			}
+		})
+		if override {
+			captionStyleFields(c, &d.caption.Style)
+		}
 		ui.Row(c, func() {
 			primary(c, "保存字幕", lucide.Check, false, func() {
 				if d.index >= 0 && d.caption == d.original {
@@ -229,5 +249,33 @@ func (v *View) captionFields(c *ui.Context, p edit.Project, d *captionEdit) {
 			})
 			button(c, "取消编辑", lucide.X, false, func() { v.captionEdit = nil })
 		}, layout.Gap(8))
+	}, layout.Gap(10))
+}
+
+func captionStyleFields(c *ui.Context, style *edit.CaptionStyle) {
+	section(c, "字幕位置", func() {
+		adjustment(c, "字幕水平位置", &style.X, -100, 100)
+		adjustment(c, "字幕垂直位置", &style.Y, -100, 100)
+	})
+	typographyFields(c, &style.Text)
+}
+
+func (v *View) captionTrackFields(c *ui.Context, d *captionTrackEdit) {
+	e := v.Editor
+	ui.Column(c, func() {
+		captionStyleFields(c, &d.style)
+		primary(c, "保存字幕轨样式", lucide.Check, false, func() {
+			if e.history.SetCaptionStyle(d.style, false) {
+				e.edited()
+			}
+			v.captionTrackEdit = nil
+		})
+		button(c, "应用样式到所有字幕", lucide.Copy, false, func() {
+			if e.history.SetCaptionStyle(d.style, true) {
+				e.edited()
+			}
+			v.captionTrackEdit = nil
+		})
+		button(c, "取消字幕轨样式", lucide.X, false, func() { v.captionTrackEdit = nil })
 	}, layout.Gap(10))
 }

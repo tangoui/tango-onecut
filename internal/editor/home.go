@@ -54,7 +54,7 @@ func (v *View) openedDraft() {
 	v.assetDrag = assetDrag{}
 	v.libraryTab, v.inspectorTab = libraryMedia, ""
 	v.inspectorUI, v.transitionUI = appearanceDialog{}, appearanceDialog{}
-	v.captionEdit, v.matteEdit = nil, nil
+	v.captionEdit, v.captionTrackEdit, v.matteEdit = nil, nil, nil
 	v.loadRecent()
 	path, err := filepath.Abs(v.Editor.DraftPath())
 	if err != nil {

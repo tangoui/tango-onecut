@@ -24,6 +24,7 @@ type appearanceDialog struct {
 	original          edit.Item
 	style             edit.Style
 	look              edit.Look
+	typography        edit.TextStyle
 	speed             int
 	label             string
 	maxFrames, frames int
@@ -76,6 +77,9 @@ func (v *View) dialogs(c *ui.Context) {
 		}
 		m := ui.Modal(c, &open, name).Width(460).Centered().OkText("应用").CancelText("取消").Body(func() {
 			adjustment(c, label, &d.frames, 0, d.maxFrames)
+			if d.frames > e.Project().TransitionTail(d.id) {
+				ui.Paragraph(c, "左侧素材尾帧用完后，转场沿用最后一帧。").Size(11).Color(secondary)
+			}
 		})
 		if m.Ok() {
 			e.SetTransition(d.id, d.frames, d.label)
@@ -165,6 +169,12 @@ func (v *View) exportSettings(c *ui.Context) {
 				keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", w, h))
 				keyValue(c, "帧率", "30 fps")
 				keyValue(c, "格式", "MP4 · H.264 / AAC")
+				if len(p.Captions) != 0 {
+					burn := !v.exportWithoutCaptions
+					if ui.Checkbox(c, "将字幕烧录到画面", &burn).Changed() {
+						v.exportWithoutCaptions = !burn
+					}
+				}
 			})
 			rule(c)
 			section(c, "其他", func() {

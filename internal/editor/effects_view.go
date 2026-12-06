@@ -135,11 +135,17 @@ func animationSettings(c *ui.Context, d *appearanceDialog) {
 	}{
 		{"入场动画", "渐显", "滑入", "旋入", &d.look.In},
 		{"出场动画", "渐隐", "滑出", "旋出", &d.look.Out},
-		{"组合动画", "呼吸", "摆动", "旋转", &d.look.Loop},
+		{"循环动画", "呼吸", "摆动", "旋转", &d.look.Loop},
 	} {
 		section(c, group.name, func() {
 			presets := []edit.Preset{{ID: "", Name: "无"}, {ID: "fade", Name: group.fade},
 				{ID: "zoom", Name: "缩放"}, {ID: "slide", Name: group.slide}, {ID: "spin", Name: group.spin}}
+			if d.original.Kind == edit.TextItem || d.original.Kind == edit.StickerItem {
+				presets = append(presets, edit.Animations[5:]...)
+			}
+			if d.original.Kind == edit.TextItem {
+				presets = append(presets, edit.TextAnimations[len(edit.Animations):]...)
+			}
 			selectPreset(c, group.name, &group.a.Kind, presets)
 			if group.a.Kind == "" {
 				group.a.Frames = 0

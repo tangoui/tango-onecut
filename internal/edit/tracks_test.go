@@ -54,7 +54,7 @@ func TestTrackStateEvaluationUndoAndSave(t *testing.T) {
 	if err := h.Import("main.mov", 120); err != nil {
 		t.Fatal(err)
 	}
-	if !h.ReplaceCaptions([]Caption{{0, 30, "caption"}}) ||
+	if !h.ReplaceCaptions([]Caption{{Start: 0, End: 30, Text: "caption"}}) ||
 		!h.SetTrack(CaptionTrack, TrackState{Hidden: true, Locked: true}) ||
 		!h.SetTrack(0, TrackState{Hidden: true, Muted: true}) {
 		t.Fatal("apply switches")

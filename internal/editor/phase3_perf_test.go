@@ -44,6 +44,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		t.Fatal("PIP styles")
 	}
 	effects := os.Getenv("YIJIAN_EFFECTS_PERF") == "1"
+	textOverlays := os.Getenv("YIJIAN_TEXT_PERF") == "1"
 	if effects {
 		p := h.Project()
 		first := p.Items[0]
@@ -61,6 +62,23 @@ func TestPhase3EditorPerformance(t *testing.T) {
 			}
 		}
 	}
+	if textOverlays {
+		for i, preset := range edit.WordArt[:5] {
+			style := edit.Style{Scale: 59, Opacity: 93, Saturation: 100, Gain: 100, X: -28 + i*14, Y: -24 + i*9}
+			for at := 0; at < 180; at += 90 {
+				id, ok := h.AddStyledOverlay(edit.TextItem, preset.Text, preset.Style, at)
+				if !ok || !h.SetTypography(id, style, preset.Text,
+					edit.Look{Loop: edit.Animation{Kind: []string{"fade", "zoom", "swing", "bounce", "blink"}[i], Frames: 22}},
+					100, preset.Style) {
+					t.Fatalf("set performance text %s at %d", preset.ID, at)
+				}
+			}
+		}
+		if !h.ReplaceCaptions([]edit.Caption{{Start: 0, End: 180, Text: "样式字幕 · 1080p30",
+			Style: edit.CaptionStyle{Text: edit.WordArt[4].Style, Y: 37}}}) {
+			t.Fatal("performance caption")
+		}
+	}
 	e := NewController()
 	e.SurfacePreview = runtime.GOOS == "darwin"
 	defer e.Close()
@@ -74,6 +92,9 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	}
 	if effects {
 		perfFile = "effects-" + perfFile
+	}
+	if textOverlays {
+		perfFile = "styled-" + perfFile
 	}
 	e.PreviewShort = short
 	v := &View{Editor: e}
@@ -91,6 +112,12 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	}
 	e.SetWake(d.Runner().Invalidate)
 	e.open(filepath.Join(t.TempDir(), "performance.yijian"), h.Project())
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("editor status=%q length=%d audio=%d/%d picture=%d/%d drawn=%d", e.Status, e.Length,
+				len(e.audio), len(usedAudio(e.Project())), e.PictureSeq, e.serial, v.LastDrawnSeq)
+		}
+	})
 	d.Frame()
 	waitFrame(t, d, func() bool {
 		return e.ReadyToPlay() && (e.Picture != nil || e.PictureSurface != nil) &&
