@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/gen2brain/malgo v0.11.28
-	github.com/tangoui/tango v0.0.0-20261205130406-653f10e6e7fd
+	github.com/tangoui/tango v0.6.1-0.20261206074643-133d5033e0dc
 	github.com/yalue/onnxruntime_go v1.17.0
 	golang.org/x/image v0.47.0
 	golang.org/x/sys v0.49.0
