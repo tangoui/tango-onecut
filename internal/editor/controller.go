@@ -718,6 +718,7 @@ func (c *Controller) CancelExport() {
 
 func (c *Controller) Poll() {
 	c.pollAI()
+	c.pollPlayback()
 	if c.session != nil {
 		for n := len(c.session.out); n > 0; n-- {
 			u := <-c.session.out
@@ -775,19 +776,6 @@ func (c *Controller) Poll() {
 		default:
 		}
 	}
-	if c.play != nil {
-		position := c.play.Position()
-		if position >= 0 {
-			frame := min(c.Length-1, c.playStart+int(position)/frameSamples)
-			if frame != c.Head {
-				c.Head = frame
-				c.queuePicture(true, false)
-			}
-			if c.playStart+int(position)/frameSamples >= c.Length {
-				c.Pause()
-			}
-		}
-	}
 	if job := c.job; job != nil {
 		select {
 		case <-job.finished:
@@ -802,6 +790,25 @@ func (c *Controller) Poll() {
 			}
 		default:
 		}
+	}
+}
+
+func (c *Controller) pollPlayback() {
+	if c.play == nil {
+		return
+	}
+	position := c.play.Position()
+	if position < 0 {
+		return
+	}
+	at := c.playStart + int(position)/frameSamples
+	frame := min(c.Length-1, at)
+	if frame != c.Head {
+		c.Head = frame
+		c.queuePicture(true, false)
+	}
+	if at >= c.Length {
+		c.Pause()
 	}
 }
 

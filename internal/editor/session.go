@@ -180,7 +180,9 @@ func (p *previewPool) selectReader(item edit.Item, a edit.Asset, n float64, w, h
 			r.proxy = q
 		}
 	}
-	return r, target, p.planar && p.renderer.pickID != item.ID && item.Matte.Key == "", nil
+	// Chroma thresholds operate on the same 8-bit RGB values used by export.
+	planar := p.planar && p.renderer.pickID != item.ID && item.Matte.Key == "" && !item.Chroma.Enabled
+	return r, target, planar, nil
 }
 
 type proxyReady struct {
