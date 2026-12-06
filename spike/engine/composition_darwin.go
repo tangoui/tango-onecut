@@ -23,6 +23,7 @@ const UsesMetalComposition = true
 
 type Composition struct {
 	ptr           *C.Composition
+	cutouts       *C.Composition
 	width, height int
 }
 
@@ -64,19 +65,33 @@ func (s *PreviewSurface) Texture(r geom.Rect, seq uint64) paint.ExternalTexture 
 	}
 }
 
-var metalSource = metalComputeShader()
+var (
+	metalSource  = metalComputeShader(false)
+	metalCutouts = metalComputeShader(true)
+)
 
-func OpenComposition(width, height int) (*Composition, error) {
-	source := C.CString(metalSource)
+func openMetalComposition(width, height int, shader string) (*C.Composition, error) {
+	source := C.CString(shader)
 	defer C.free(unsafe.Pointer(source))
 	p := C.composition_open(C.int(width), C.int(height), source)
 	if p == nil {
 		return nil, errors.New("无法初始化 Metal 合成")
 	}
-	return &Composition{p, width, height}, nil
+	return p, nil
 }
 
-func (p *Composition) Close() { C.composition_close(p.ptr) }
+func OpenComposition(width, height int) (*Composition, error) {
+	p, err := openMetalComposition(width, height, metalSource)
+	if err != nil {
+		return nil, err
+	}
+	return &Composition{ptr: p, width: width, height: height}, nil
+}
+
+func (p *Composition) Close() {
+	C.composition_close(p.ptr)
+	C.composition_close(p.cutouts)
+}
 
 func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 	if len(dst) != p.width*p.height*4 {
@@ -86,6 +101,19 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 	if err != nil {
 		return err
 	}
+	compositor := p.ptr
+	for _, layer := range layers {
+		if layer.Cutout != nil {
+			if p.cutouts == nil {
+				p.cutouts, err = openMetalComposition(p.width, p.height, metalCutouts)
+				if err != nil {
+					return err
+				}
+			}
+			compositor = p.cutouts
+			break
+		}
+	}
 	for i, pass := range passes {
 		stopUpload := PreviewTimer("upload")
 		var previous C.int
@@ -93,7 +121,7 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 			previous = 1
 		}
 		for j, l := range pass.layers {
-			if err := p.Layer(j+int(previous), l.Image, l.Params); err != nil {
+			if err := uploadMetalLayer(compositor, j+int(previous), l.Image, l.Params); err != nil {
 				return err
 			}
 		}
@@ -102,14 +130,21 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 		if i == len(passes)-1 {
 			out = bytePointer(dst)
 		}
-		u := passParameters(p.width, p.height, pass)
+		view, packed := metalPassParameters(p.width, p.height, pass)
+		parameters := unsafe.Pointer(&packed[0][0])
+		paramBytes := unsafe.Sizeof(packed)
+		if compositor == p.cutouts {
+			u := passParameters(p.width, p.height, pass)
+			parameters = unsafe.Pointer(&u.layers[0][0][0])
+			paramBytes = unsafe.Sizeof(u.layers)
+		}
 		var gpu C.double
 		var timing *C.double
 		if PreviewTiming {
 			timing = &gpu
 		}
-		if C.composition_render_pass(p.ptr, (*C.float)(unsafe.Pointer(&u.viewport[0])), previous,
-			(*C.float)(unsafe.Pointer(&u.layers[0][0][0])), out, timing) != 0 {
+		if C.composition_render_pass(compositor, (*C.float)(unsafe.Pointer(&view[0])), previous,
+			(*C.float)(parameters), C.size_t(paramBytes), out, timing) != 0 {
 			return errors.New("Metal 无法完成合成")
 		}
 		if gpu > 0 {
@@ -119,8 +154,30 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 	return nil
 }
 
+func metalPassParameters(w, h int, pass videoPass) ([4]float32, [MaxVideoLayers]LayerParams) {
+	var packed [MaxVideoLayers]LayerParams
+	n := 0
+	if pass.previous {
+		packed[0] = fullFrame
+		n++
+	}
+	for _, layer := range pass.layers {
+		packed[n] = layer.Params
+		n++
+	}
+	if pass.effect.Kind != 0 {
+		effect := effectParameters(pass.effect)
+		copy(packed[0][:4], effect[:])
+	}
+	return [4]float32{float32(w), float32(h), float32(n), float32(pass.effect.Kind)}, packed
+}
+
 func (p *Composition) Layer(index int, img *image.RGBA, params LayerParams) error {
-	if img.Stride != img.Rect.Dx()*4 || C.composition_layer(p.ptr, C.int(index), bytePointer(img.Pix),
+	return uploadMetalLayer(p.ptr, index, img, params)
+}
+
+func uploadMetalLayer(compositor *C.Composition, index int, img *image.RGBA, params LayerParams) error {
+	if img.Stride != img.Rect.Dx()*4 || C.composition_layer(compositor, C.int(index), bytePointer(img.Pix),
 		C.int(img.Rect.Dx()), C.int(img.Rect.Dy()), (*C.float)(unsafe.Pointer(&params[0]))) != 0 {
 		return errors.New("无法上传合成图层")
 	}

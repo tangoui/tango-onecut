@@ -5,7 +5,7 @@
 #import <IOSurface/IOSurface.h>
 #include "native.h"
 
-enum { LAYERS = 8, PARAMS = 30 * 4 };
+enum { LAYERS = 8, PARAMS = 32 };
 struct Composition {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
@@ -108,13 +108,13 @@ int composition_layer(Composition *p, int index, const uint8_t *pixels, int widt
         }
         if (!p->input[index]) return -1;
         [p->input[index] replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:pixels bytesPerRow:width*4];
-        memcpy(p->params[index],params,32 * sizeof(float));
+        memcpy(p->params[index],params,sizeof(p->params[index]));
         return 0;
     }
 }
 
 int composition_render_pass(Composition *p, const float *viewport, int previous,
-                            const float *params, uint8_t *rgba, double *gpu_seconds) {
+                            const float *params, size_t param_bytes, uint8_t *rgba, double *gpu_seconds) {
     @autoreleasepool {
         int layers=(int)viewport[2];
         if (layers<0 || layers>LAYERS) return -1;
@@ -134,7 +134,7 @@ int composition_render_pass(Composition *p, const float *viewport, int previous,
             [enc setTexture:src atIndex:i];
         }
         [enc setTexture:out atIndex:LAYERS];
-        [enc setBytes:params length:sizeof(p->params) atIndex:0];
+        [enc setBytes:params length:param_bytes atIndex:0];
         [enc setBytes:viewport length:sizeof(float)*4 atIndex:1];
         [enc dispatchThreads:MTLSizeMake(p->width,p->height,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];
         [enc endEncoding];
@@ -150,7 +150,7 @@ int composition_render_pass(Composition *p, const float *viewport, int previous,
 
 int composition_render(Composition *p, int layers, uint8_t *rgba) {
     float viewport[]={p->width,p->height,layers,0};
-    return composition_render_pass(p,viewport,0,&p->params[0][0],rgba,NULL);
+    return composition_render_pass(p,viewport,0,&p->params[0][0],sizeof(p->params),rgba,NULL);
 }
 
 uintptr_t surface_from_rgba(const uint8_t *pixels, int width, int height) {

@@ -54,7 +54,7 @@ SamplerState filterLinear : register(s0);
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
 	src.WriteString("float4 main(float4 pixel : SV_Position) : SV_Target { if (viewport.w < 0.0) return cutoutPixel(tex0, uv0, floor(pixel.xy), viewport.xy, 0); float2 pos = pixel.xy / viewport.xy; float3 rgb = 0;\n")
-	src.WriteString(videoBody())
+	src.WriteString(videoBody(videoLayerVectors))
 	src.WriteString("return float4(rgb, 1.0); }")
 	return src.String()
 }

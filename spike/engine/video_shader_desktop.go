@@ -163,18 +163,18 @@ V3 applyEffect(TEX src, V2 pos, V2 size, float kind, V4 args) {
 }
 `
 
-func videoCalls() string {
+func videoCalls(stride int) string {
 	var source strings.Builder
 	for i := range MaxVideoLayers {
 		fmt.Fprintf(&source, "if (viewport.z > %d.0) rgb = composite(rgb, tex%d NV12_BIND(uv%d), pos, viewport.xy", i, i, i)
 		for j := range 8 {
-			fmt.Fprintf(&source, ", params[%d]", i*videoLayerVectors+j)
+			fmt.Fprintf(&source, ", params[%d]", i*stride+j)
 		}
-		fmt.Fprintf(&source, ", %d CUTOUT_FORWARD);\n", i*videoLayerVectors)
+		fmt.Fprintf(&source, ", %d CUTOUT_FORWARD);\n", i*stride)
 	}
 	return source.String()
 }
 
-func videoBody() string {
-	return "if (viewport.w > 0.0) rgb = applyEffect(tex0, pos, viewport.xy, viewport.w, params[0]);\nelse {\n" + videoCalls() + "}\n"
+func videoBody(stride int) string {
+	return "if (viewport.w > 0.0) rgb = applyEffect(tex0, pos, viewport.xy, viewport.w, params[0]);\nelse {\n" + videoCalls(stride) + "}\n"
 }

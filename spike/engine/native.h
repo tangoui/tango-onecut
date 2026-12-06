@@ -58,7 +58,7 @@ void composition_close(Composition *p);
 int composition_layer(Composition *p, int index, const uint8_t *pixels, int width, int height, const float *params);
 int composition_render(Composition *p, int layers, uint8_t *rgba);
 int composition_render_pass(Composition *p, const float *viewport, int previous,
-                            const float *params, uint8_t *rgba, double *gpu_seconds);
+                            const float *params, size_t param_bytes, uint8_t *rgba, double *gpu_seconds);
 
 typedef struct AudioReader AudioReader;
 AudioReader *audio_open(const char *path, int *err);

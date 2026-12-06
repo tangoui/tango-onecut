@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func metalComputeShader() string {
+func metalComputeShader(cutouts bool) string {
 	var src strings.Builder
 	src.WriteString(`#include <metal_stdlib>
 using namespace metal;
@@ -28,7 +28,13 @@ float4 readLinear(texture2d<float> tex, float2 uv) {
 }
 #define SAMPLE(src, uv) readLinear(src, uv)
 `)
-	src.WriteString(cutoutShader)
+	stride := 8
+	if cutouts {
+		stride = videoLayerVectors
+		src.WriteString(cutoutShader)
+	} else {
+		src.WriteString(`V4 layerSample(TEX layer, V2 uv, int base CUTOUT_ARGUMENT) { return SAMPLE(layer, uv); }`)
+	}
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
 	src.WriteString("kernel void compose(")
@@ -43,7 +49,7 @@ float4 readLinear(texture2d<float> tex, float2 uv) {
     float2 pos = (float2(pixel) + 0.5) / viewport.xy;
     float3 rgb = 0;
 `, MaxVideoLayers)
-	src.WriteString(videoBody())
+	src.WriteString(videoBody(stride))
 	src.WriteString("dest.write(float4(rgb, 1), pixel); }")
 	return src.String()
 }

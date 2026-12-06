@@ -109,7 +109,7 @@ out vec4 outputColor;
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
 	src.WriteString("void main() { if (viewport.w < 0.0) { outputColor = cutoutPixel(tex0, uv0, floor(gl_FragCoord.xy), viewport.xy, 0); return; } vec2 pos = gl_FragCoord.xy / viewport.xy; vec3 rgb = vec3(0);\n")
-	src.WriteString(videoBody())
+	src.WriteString(videoBody(videoLayerVectors))
 	src.WriteString("outputColor = vec4(rgb, 1.0); }")
 	return src.String()
 }
