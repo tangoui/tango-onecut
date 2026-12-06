@@ -88,7 +88,7 @@ func (m *sampleMixer) take(dst []int16) error {
 		}
 		for _, l := range layers {
 			c, s := l.Item, l.Item.Appearance()
-			if c.Frozen || c.Asset == 0 || s.Mute || s.Gain == 0 {
+			if !l.Audible() {
 				continue
 			}
 			file := m.files[c.Asset]

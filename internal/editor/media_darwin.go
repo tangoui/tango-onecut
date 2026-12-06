@@ -26,6 +26,14 @@ const (
 )
 
 func Probe(path string) (engine.Info, int, error) {
+	info, frames, err := probeVideo(path)
+	if err == nil && !info.HasAudio {
+		return engine.Info{}, 0, errors.New("请选择带声音的视频")
+	}
+	return info, frames, err
+}
+
+func probeVideo(path string) (engine.Info, int, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mp4", ".mov":
 	default:
@@ -39,9 +47,6 @@ func Probe(path string) (engine.Info, int, error) {
 	info, err := reader.Info()
 	if err != nil {
 		return engine.Info{}, 0, fmt.Errorf("读取 SDR 视频信息: %w", err)
-	}
-	if !info.HasAudio {
-		return engine.Info{}, 0, errors.New("此版本需要带声音的视频")
 	}
 	frames := int((info.DurationUS*edit.FPS + 999_999) / 1_000_000)
 	return info, frames, nil
@@ -205,7 +210,7 @@ func playbackSpans(p edit.Project, from int, sources map[int]string) []engine.Pl
 func usedAudio(p edit.Project) map[int]bool {
 	used := make(map[int]bool)
 	for _, c := range p.Items {
-		if c.Asset != 0 && !c.Frozen && !c.Appearance().Mute && c.Appearance().Gain != 0 {
+		if p.ItemAudible(c) {
 			used[c.Asset] = true
 		}
 	}
@@ -265,7 +270,7 @@ func exportScene(ctx context.Context, p edit.Project, path string, short int, pr
 		return errors.New("支持 720p 或 1080p 导出")
 	}
 	for _, c := range p.Items {
-		if c.Asset == 0 {
+		if c.Asset == 0 || !p.ItemAudible(c) && !p.ItemVisible(c) {
 			continue
 		}
 		a, _ := p.Asset(c.Asset)

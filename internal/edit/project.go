@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 )
 
 const FPS = 30
-const Version = 4
+const Version = 5
 
 type Clip struct {
 	In  int `json:"in"`
@@ -18,19 +19,20 @@ type Clip struct {
 }
 
 type Project struct {
-	Version      int          `json:"version"`
-	Name         string       `json:"name"`
-	Source       string       `json:"-"`
-	SourceFrames int          `json:"-"`
-	Clips        []Clip       `json:"-"`
-	Assets       []Asset      `json:"assets"`
-	Items        []Item       `json:"items"`
-	Magnet       bool         `json:"magnet"`
-	Lanes        int          `json:"lanes"`
-	NextID       int          `json:"nextID"`
-	Ratio        Ratio        `json:"ratio,omitempty"`
-	Transitions  []Transition `json:"transitions,omitempty"`
-	Captions     []Caption    `json:"captions,omitempty"`
+	Version      int                `json:"version"`
+	Name         string             `json:"name"`
+	Source       string             `json:"-"`
+	SourceFrames int                `json:"-"`
+	Clips        []Clip             `json:"-"`
+	Assets       []Asset            `json:"assets"`
+	Items        []Item             `json:"items"`
+	Magnet       bool               `json:"magnet"`
+	Lanes        int                `json:"lanes"`
+	NextID       int                `json:"nextID"`
+	Ratio        Ratio              `json:"ratio,omitempty"`
+	Transitions  []Transition       `json:"transitions,omitempty"`
+	Captions     []Caption          `json:"captions,omitempty"`
+	Tracks       map[int]TrackState `json:"tracks,omitempty"`
 }
 
 func New(name string) Project {
@@ -138,6 +140,7 @@ func clone(p Project) Project {
 	p.Items = slices.Clone(p.Items)
 	p.Transitions = slices.Clone(p.Transitions)
 	p.Captions = slices.Clone(p.Captions)
+	p.Tracks = maps.Clone(p.Tracks)
 	return p
 }
 
@@ -200,6 +203,9 @@ func (h *History) ImportAssets(assets []Asset) error {
 		at += a.Frames
 	}
 	p.sort()
+	if !h.current.preservesLocked(p) {
+		return ErrTrackLocked
+	}
 	if err := p.validate(); err != nil {
 		return err
 	}
@@ -266,8 +272,9 @@ func parse(path string) (Project, []byte, error) {
 		}
 		p = migrate(p.Name, old.Source, old.SourceFrames, old.Clips)
 	}
-	if p.Version == 2 || p.Version == 3 {
+	if p.Version >= 2 && p.Version <= 4 {
 		p.Version = Version
+		p.Tracks = nil
 	}
 	if err := p.validate(); err != nil {
 		return p, nil, err

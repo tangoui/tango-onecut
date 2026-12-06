@@ -22,6 +22,7 @@ import (
 )
 
 const rulerHeight, laneHeight, laneLabel = 28, 52, 156
+const newLaneHeight = 32
 
 var (
 	laneBackground = uiColor(0x16191e)
@@ -39,6 +40,7 @@ type gesture struct {
 	start           geom.Point
 	at, lane, guide int
 	moved           bool
+	err             error
 }
 
 const (
@@ -49,9 +51,18 @@ const (
 )
 
 type trackView struct {
-	rect          geom.Rect
-	scale, offset float64
-	drag          gesture
+	rect, viewport geom.Rect
+	scale, offset  float64
+	drag           gesture
+	drop           dropMarker
+}
+
+func trackRows(p edit.Project) int {
+	rows := p.Lanes
+	if len(p.Captions) > 0 || p.Track(edit.CaptionTrack) != (edit.TrackState{}) {
+		rows++
+	}
+	return rows
 }
 
 func (t *trackView) origin() float64          { return float64(t.rect.X) + laneLabel }
@@ -110,7 +121,9 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 		})
 	}, layout.H(39), layout.Middle(), layout.PadVH(0, 8), layout.Gap(2))
 	rule(c)
-	ui.Scroll(c, func() { v.trackCanvas(c, p, height) }, layout.H(height))
+	ui.Div(c, layout.H(height)).Paint(func(_ *paint.List, r geom.Rect) { t.viewport = r }).Body(func() {
+		ui.Scroll(c, func() { v.trackCanvas(c, p, height) }, layout.Fill())
+	})
 }
 
 func aiTool(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
@@ -138,11 +151,12 @@ func (v *View) zoom(scale float64) {
 
 func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 	e, t := v.Editor, &v.timelineUI
-	rows := max(1, p.Lanes)
-	if len(p.Captions) > 0 {
-		rows++
+	rows := trackRows(p)
+	content := rulerHeight + laneHeight*float32(rows)
+	if p.Lanes < edit.MaxLanes {
+		content += newLaneHeight
 	}
-	b := ui.Div(c, layout.H(max(height, rulerHeight+laneHeight*float32(rows)))).Bg(panel).Clip().
+	b := ui.Div(c, layout.H(max(height, content))).Bg(panel).Clip().
 		Label("时间线").Semantics(a11y.RoleSlider, "播放头").A11y(func(node *a11y.Node) {
 		node.HasRange = true
 		node.ValueNow, node.ValueMax, node.Step = float64(e.Head), float64(max(0, e.Length-1)), 1
@@ -202,17 +216,74 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 	style := c.TextStyle(11, text.Regular)
 	style.FontFamily = "JetBrains Mono, Menlo"
 	b.Paint(func(l *paint.List, r geom.Rect) { t.rect = r; v.paintTracks(l, r, e.Project(), style) })
+	b.Body(func() {
+		for row := range rows {
+			key := row
+			if row == p.Lanes {
+				key = edit.CaptionTrack
+			}
+			ui.Key(c, key, func() { v.trackHead(c, p, key, row) })
+		}
+	})
+}
+
+func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
+	name, _, _ := laneInfo(p, row)
+	switch name {
+	case "主轨":
+	case "字幕":
+		name = "字幕轨"
+	case "画中画", "文本", "贴纸", "音频":
+		name = fmt.Sprintf("%s轨 %d", name, key)
+	}
+	state := p.Track(key)
+	hide, mute := p.TrackEffects(key)
+	ui.Row(c, func() {
+		toggle := func(offName, onName string, offIcon, onIcon *icon.Icon, on bool, change func(*edit.TrackState)) {
+			label, glyph, style := offName, offIcon, toolGhost
+			if on {
+				label, glyph, style = onName, onIcon, toolSelected
+			}
+			ui.Tooltip(c, label+name, func() {
+				button := actionBox(c, label+name, false, style, func(ink color.NRGBA) {
+					ui.Icon(c, glyph).Size(13).Color(ink)
+				}, func() {
+					next := v.Editor.Project().Track(key)
+					change(&next)
+					v.Editor.SetTrack(key, next)
+					if key == edit.CaptionTrack && next.Locked {
+						v.captionEdit = nil
+					}
+				}, layout.Size(20, 22), layout.Center())
+				button.A11yState(a11y.Toggleable)
+				if on {
+					button.A11yState(a11y.Pressed)
+				}
+			})
+		}
+		toggle("锁定", "解锁", lucide.LockOpen, lucide.Lock, state.Locked, func(s *edit.TrackState) { s.Locked = !s.Locked })
+		if hide {
+			toggle("隐藏", "显示", lucide.Eye, lucide.EyeOff, state.Hidden, func(s *edit.TrackState) { s.Hidden = !s.Hidden })
+		}
+		if mute {
+			toggle("静音", "取消静音", lucide.Volume2, lucide.VolumeX, state.Muted, func(s *edit.TrackState) { s.Muted = !s.Muted })
+		}
+	}, layout.Abs(0, rulerHeight+laneHeight*float32(row)+15, layout.Unset, layout.Unset), layout.W(laneLabel), layout.End(), layout.Gap(2), layout.PadVH(0, 4))
 }
 
 func (v *View) trackPointer(p edit.Project, ev input.Pointer) bool {
 	t, e := &v.timelineUI, v.Editor
 	d := &t.drag
-	if ev.Kind == input.Press && ev.Button == input.ButtonLeft && t.rect.Contains(ev.Pos) && float64(ev.Pos.X) >= t.origin() {
+	if ev.Kind == input.Press && ev.Button == input.ButtonLeft && t.rect.Intersect(t.viewport).Contains(ev.Pos) && float64(ev.Pos.X) >= t.origin() {
 		frame, lane := t.frame(ev.Pos.X), t.trackAt(ev.Pos.Y)
 		v.captionEdit = nil
 		if lane == p.Lanes && len(p.Captions) > 0 {
 			for i, caption := range p.Captions {
 				if frame >= caption.Start && frame < caption.End {
+					if p.Track(edit.CaptionTrack).Locked {
+						e.SetError(edit.ErrTrackLocked)
+						return true
+					}
 					e.Seek(frame)
 					v.selectCaption(i, caption)
 					return true
@@ -226,6 +297,12 @@ func (v *View) trackPointer(p edit.Project, ev input.Pointer) bool {
 			if hit && math.Abs(float64(t.x(left.End())-ev.Pos.X)) <= 5 {
 				c, ok = left, true
 			}
+		}
+		if ok && p.Track(c.Track).Locked {
+			e.Select(0)
+			e.SetError(edit.ErrTrackLocked)
+			*d = gesture{}
+			return true
 		}
 		*d = gesture{item: c, start: ev.Pos, guide: -1}
 		if !ok {
@@ -272,7 +349,11 @@ func (v *View) trackPointer(p edit.Project, ev input.Pointer) bool {
 		if d.moved {
 			switch d.mode {
 			case move:
-				e.MoveClip(d.item.ID, d.lane, d.at)
+				if d.err != nil {
+					e.SetError(d.err)
+				} else {
+					e.MoveClip(d.item.ID, d.lane, d.at)
+				}
 			case trimLeft, trimRight:
 				e.TrimClip(d.item.ID, d.mode == trimLeft, d.at)
 			}
@@ -302,6 +383,10 @@ func (v *View) previewGesture(p edit.Project, pos geom.Point) {
 	d.guide = -1
 	if d.mode == move {
 		d.lane = max(0, min(t.trackAt(pos.Y), p.Lanes-1))
+		d.err = p.MoveTarget(d.item, d.lane)
+		if d.err != nil {
+			return
+		}
 	}
 	if !v.snapOff {
 		end := d.at
@@ -355,10 +440,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		}
 		l.Line(geom.Pt(x, r.Y+rulerHeight-height), geom.Pt(x, r.Y+rulerHeight), 1, muted)
 	}
-	rows := max(1, p.Lanes)
-	if len(p.Captions) > 0 {
-		rows++
-	}
+	rows := trackRows(p)
 	headStyle := style
 	headStyle.FontFamily = "Manrope, PingFang SC"
 	for i := range rows {
@@ -373,16 +455,23 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		l.Glyphs(geom.Pt(r.X+32, y+18), text.Shape(label, headStyle, text.Options{}).Glyphs, ink)
 		l.Line(geom.Pt(r.X, y), geom.Pt(r.Right(), y), 1, line)
 	}
+	if p.Lanes < edit.MaxLanes {
+		y := r.Y + rulerHeight + laneHeight*float32(rows)
+		l.Line(geom.Pt(r.X, y), geom.Pt(r.Right(), y), 1, line)
+		l.StrokeDashed(geom.R(base+8, y+5, max(0, r.Right()-base-16), newLaneHeight-10), geom.Rad(5), 1, lineStrong, []float32{4, 4})
+		drawGlyph(l, lucide.Plus, base+18, y+9, 14, muted)
+		l.Glyphs(geom.Pt(base+38, y+8), text.Shape("拖到这里新建轨道", headStyle, text.Options{}).Glyphs, muted)
+	}
 	l.Line(geom.Pt(base, r.Y), geom.Pt(base, r.Bottom()), 1, line)
 	l.Clip(geom.R(base, r.Y+rulerHeight, max(0, r.Right()-base), r.H-rulerHeight), geom.Radii{})
 	if p.MainLength() == 0 {
 		box := geom.R(base+8, r.Y+rulerHeight+6, max(0, r.Right()-base-16), laneHeight-12)
 		l.StrokeDashed(box, geom.Rad(6), 1, lineStrong, []float32{4, 4})
 		drawGlyph(l, lucide.Plus, box.X+12, box.Y+12, 15, muted)
-		l.Glyphs(geom.Pt(box.X+34, box.Y+11), text.Shape("在左侧导入视频，开始剪辑", headStyle, text.Options{}).Glyphs, muted)
+		l.Glyphs(geom.Pt(box.X+34, box.Y+11), text.Shape("把视频拖到这里，开始剪辑", headStyle, text.Options{}).Glyphs, muted)
 	}
 	for _, clip := range p.Items {
-		if v.timelineUI.drag.moved && v.timelineUI.drag.item.ID == clip.ID {
+		if t.drag.moved && t.drag.err == nil && t.drag.item.ID == clip.ID {
 			d := t.drag
 			switch d.mode {
 			case move:
@@ -411,6 +500,47 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		l.Pop()
 		if v.captionEdit != nil && v.captionEdit.index >= 0 && v.captionEdit.original == caption {
 			l.Stroke(b, geom.Rad(5), 2, foreground)
+		}
+	}
+	for row := range rows {
+		key := row
+		if row == p.Lanes {
+			key = edit.CaptionTrack
+		}
+		state := p.Track(key)
+		y := r.Y + rulerHeight + laneHeight*float32(row)
+		lane := geom.R(base, y, max(0, r.Right()-base), laneHeight)
+		if state.Hidden {
+			l.Fill(lane, geom.Radii{}, color.NRGBA{R: 18, G: 20, B: 24, A: 154})
+		}
+		if state.Locked {
+			l.Clip(lane, geom.Radii{})
+			for x := base - laneHeight; x < r.Right(); x += 11 {
+				l.Line(geom.Pt(x, lane.Bottom()), geom.Pt(x+laneHeight, y), 1, color.NRGBA{R: 114, G: 122, B: 136, A: 37})
+			}
+			l.Pop()
+		}
+	}
+	mark := t.drop
+	if t.drag.moved && t.drag.err != nil {
+		mark = dropMarker{active: true, lane: t.drag.lane, err: t.drag.err}
+	}
+	if mark.active {
+		row, h := mark.lane, float32(laneHeight)
+		if row == edit.NewTrack {
+			row, h = rows, newLaneHeight
+		} else if row == edit.CaptionTrack {
+			row = p.Lanes
+		}
+		y := r.Y + rulerHeight + laneHeight*float32(row)
+		lane := geom.R(base, y, max(0, r.Right()-base), h)
+		if mark.err == nil {
+			l.Fill(lane, geom.Radii{}, color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 52})
+			x := max(base+1, min(r.Right()-1, t.x(mark.at)))
+			l.Line(geom.Pt(x, y+2), geom.Pt(x, y+h-2), 2, accent)
+		} else {
+			l.Fill(lane, geom.Radii{}, color.NRGBA{R: 185, G: 66, B: 61, A: 70})
+			l.Glyphs(geom.Pt(base+10, y+8), text.Shape(mark.err.Error(), headStyle, text.Options{}).Glyphs, foreground)
 		}
 	}
 	l.Pop()

@@ -93,7 +93,7 @@ func tool(c *ui.Context, name string, glyph *icon.Icon, disabled bool, style too
 	})
 }
 
-func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body func(color.NRGBA), action func(), opts ...layout.Option) {
+func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body func(color.NRGBA), action func(), opts ...layout.Option) *ui.Box {
 	b := ui.Div(c, opts...).Label(name).Semantics(a11y.RoleButton, name).Radius(7)
 	ink := secondary
 	if disabled {
@@ -133,6 +133,7 @@ func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body 
 		ink = muted
 	}
 	b.Body(func() { body(ink) })
+	return b
 }
 
 func primary(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {

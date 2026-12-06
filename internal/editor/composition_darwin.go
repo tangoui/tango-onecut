@@ -58,7 +58,7 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 	scene := project.Scene(frame)
 	var visual []edit.Layer
 	for _, l := range scene {
-		if l.Item.Kind != edit.MusicItem {
+		if l.Visible() {
 			visual = append(visual, l)
 		}
 	}

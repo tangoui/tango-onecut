@@ -78,7 +78,15 @@ func (c *Controller) runAI(kind aiKind, locale string) {
 		c.aiStatus = "请选择一个视频片段"
 		return
 	}
+	if p.Track(item.Track).Locked || kind == aiSubtitle && p.Track(edit.CaptionTrack).Locked {
+		c.aiStatus = edit.ErrTrackLocked.Error()
+		return
+	}
 	asset, _ := p.Asset(item.Asset)
+	if asset.Silent && kind != aiMatte {
+		c.aiStatus = "此视频素材没有原声"
+		return
+	}
 	m := c.aiModel
 	c.pauseReview = nil
 	c.startLocal(kind, item.ID, func(ctx context.Context, progress func(float64), busy func()) localResult {
@@ -251,6 +259,8 @@ func (c *Controller) applyPauses() {
 		c.pauseReview = nil
 		c.edited()
 		c.aiStatus = fmt.Sprintf("已剪除 %d 处停顿，可一次撤销", len(picked))
+	} else if c.Project().HasLockedTracks() {
+		c.aiStatus = "无法剪除停顿，请检查相关轨道是否锁定"
 	}
 }
 

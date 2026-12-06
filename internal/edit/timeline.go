@@ -17,6 +17,7 @@ type Asset struct {
 	Path   string `json:"path"`
 	Frames int    `json:"frames"`
 	Audio  bool   `json:"audio,omitempty"`
+	Silent bool   `json:"silent,omitempty"`
 }
 
 type Item struct {
@@ -133,6 +134,11 @@ func (p Project) validate() error {
 		len(p.Assets) > MaxAssets || len(p.Items) > MaxItems {
 		return errors.New("草稿版本或容量无效")
 	}
+	for track, state := range p.Tracks {
+		if track < CaptionTrack || track >= p.Lanes || track == CaptionTrack && state.Muted {
+			return errors.New("草稿含有无效轨道状态")
+		}
+	}
 	ids := make(map[int]bool)
 	assets := make(map[int]Asset)
 	main := make(map[int]bool)
@@ -168,7 +174,7 @@ func (p Project) validate() error {
 }
 
 // Apply the main clip's displacement to each anchored child once per edit.
-func (h *History) finish(p Project) bool {
+func (h *History) normalize(p *Project) error {
 	p.sort()
 	if p.Magnet {
 		pos := 0
@@ -206,7 +212,14 @@ func (h *History) finish(p Project) bool {
 	p.sort()
 	p.pruneTransitions()
 	p.trimCaptions()
-	if p.validate() != nil || (p.Magnet == h.current.Magnet && p.Lanes == h.current.Lanes &&
+	if !h.current.preservesLocked(*p) {
+		return ErrTrackLocked
+	}
+	return p.validate()
+}
+
+func (h *History) finish(p Project) bool {
+	if h.normalize(&p) != nil || (p.Magnet == h.current.Magnet && p.Lanes == h.current.Lanes &&
 		p.Ratio == h.current.Ratio && slices.Equal(p.Transitions, h.current.Transitions) &&
 		slices.Equal(p.Captions, h.current.Captions) &&
 		slices.Equal(p.Items, h.current.Items) && slices.Equal(p.Assets, h.current.Assets)) {
@@ -234,7 +247,7 @@ func (h *History) AddLane() bool {
 func (h *History) Add(asset, start, track, duration int) (int, bool) {
 	p := h.Project()
 	a, ok := p.Asset(asset)
-	if !ok || a.Audio || start < 0 || track < 0 || track >= MaxLanes {
+	if !ok || a.Audio || start < 0 || track < 0 || track >= MaxLanes || !p.compatibleTrack(track, "") {
 		return 0, false
 	}
 	p.Lanes = max(p.Lanes, track+1)
@@ -255,6 +268,9 @@ func (h *History) Move(id, track, start int) bool {
 	for i, c := range p.Items {
 		if c.ID != id {
 			continue
+		}
+		if p.MoveTarget(c, track) != nil {
+			return false
 		}
 		if c.Track != track {
 			c.Anchor = 0
@@ -400,14 +416,24 @@ func (h *History) Bind(id, parent int) bool {
 }
 
 func (h *History) Relink(id int, path string, frames int) bool {
+	asset, ok := h.current.Asset(id)
+	if !ok {
+		return false
+	}
+	asset.Path, asset.Frames = path, frames
+	return h.RelinkAsset(id, asset)
+}
+
+func (h *History) RelinkAsset(id int, replacement Asset) bool {
 	p := h.Project()
-	abs, err := filepath.Abs(path)
-	if err != nil || path == "" {
+	abs, err := filepath.Abs(replacement.Path)
+	if err != nil || replacement.Path == "" {
 		return false
 	}
 	for i, a := range p.Assets {
-		if a.ID == id {
-			p.Assets[i].Path, p.Assets[i].Frames = abs, frames
+		if a.ID == id && a.Audio == replacement.Audio {
+			replacement.ID, replacement.Path = id, abs
+			p.Assets[i] = replacement
 			return h.finish(p)
 		}
 	}

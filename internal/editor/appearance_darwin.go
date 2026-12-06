@@ -189,6 +189,7 @@ func (v *View) canvas(c *ui.Context) {
 		})
 	}
 	box.Paint(func(list *paint.List, r geom.Rect) {
+		v.canvasRect = r
 		r = geom.R(r.X+14, r.Y+14, max(0, r.W-28), max(0, r.H-28))
 		if e.Picture == nil {
 			v.Stage, v.canvasBox = geom.Rect{}, geom.Rect{}
@@ -209,7 +210,7 @@ func (v *View) canvas(c *ui.Context) {
 		v.LastDrawnSeq = e.PictureSeq
 		v.canvasBox = geom.Rect{}
 		item, ok := e.Project().Item(e.SelectedID)
-		if !ok || item.Kind == edit.MusicItem || e.Head < item.Start || e.Head >= item.End() {
+		if !ok || e.Project().Track(item.Track).Hidden || item.Kind == edit.MusicItem || e.Head < item.Start || e.Head >= item.End() {
 			return
 		}
 		s := item.Appearance()

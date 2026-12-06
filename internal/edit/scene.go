@@ -93,6 +93,26 @@ type Layer struct {
 	Item   Item
 	Source int
 	Mix    float64
+	track  TrackState
+	audio  bool
+}
+
+func (l Layer) Visible() bool { return l.Item.Kind != MusicItem && !l.track.Hidden }
+
+func (l Layer) Audible() bool { return l.audio }
+
+func (p Project) ItemAudible(c Item) bool {
+	s := c.Appearance()
+	return p.itemHasAudio(c) && !p.Track(c.Track).Muted && !s.Mute && s.Gain != 0
+}
+
+func (p Project) itemHasAudio(c Item) bool {
+	a, ok := p.Asset(c.Asset)
+	return ok && !c.Frozen && !a.Silent
+}
+
+func (p Project) ItemVisible(c Item) bool {
+	return c.Kind != MusicItem && !p.Track(c.Track).Hidden
 }
 
 func (p Project) Scene(frame int) []Layer {
@@ -102,6 +122,7 @@ func (p Project) Scene(frame int) []Layer {
 		if !ok {
 			continue
 		}
+		state := p.Track(track)
 		src := c.In + frame - c.Start
 		if c.Frozen {
 			src = c.In
@@ -110,11 +131,11 @@ func (p Project) Scene(frame int) []Layer {
 			if edge, ok := p.Transition(c.ID); ok && frame-c.Start < edge.Frames {
 				left, _ := p.Item(edge.Left)
 				alpha := float64(frame-c.Start) / float64(edge.Frames-1)
-				layers = append(layers, Layer{left, left.In + left.Duration + frame - c.Start, 1 - alpha}, Layer{c, src, alpha})
+				layers = append(layers, Layer{left, left.In + left.Duration + frame - c.Start, 1 - alpha, state, p.ItemAudible(left)}, Layer{c, src, alpha, state, p.ItemAudible(c)})
 				continue
 			}
 		}
-		layers = append(layers, Layer{c, src, 1})
+		layers = append(layers, Layer{c, src, 1, state, p.ItemAudible(c)})
 	}
 	return layers
 }
@@ -208,16 +229,9 @@ func (h *History) Dissolve(right, frames int) bool {
 	return h.finish(p)
 }
 
-func (p Project) availableLane(at, duration int) int {
+func (p Project) availableLane(kind ItemKind, at, duration int) int {
 	for lane := 1; lane < MaxLanes; lane++ {
-		blocked := false
-		for _, c := range p.Items {
-			if c.Track == lane && c.Start < at+duration && c.End() > at {
-				blocked = true
-				break
-			}
-		}
-		if !blocked {
+		if !p.Track(lane).Locked && p.compatibleTrack(lane, kind) && !p.overlaps(lane, at, at+duration) {
 			return lane
 		}
 	}
@@ -227,7 +241,7 @@ func (p Project) availableLane(at, duration int) int {
 func (h *History) AddOverlay(kind ItemKind, label string, at int) (int, bool) {
 	p := h.Project()
 	duration := 3 * FPS
-	lane := p.availableLane(at, duration)
+	lane := p.availableLane(kind, at, duration)
 	if lane == 0 {
 		return 0, false
 	}
@@ -245,7 +259,7 @@ func (h *History) AddOverlay(kind ItemKind, label string, at int) (int, bool) {
 
 func (h *History) AddMusic(a Asset, at int) (int, bool) {
 	p := h.Project()
-	lane := p.availableLane(at, a.Frames)
+	lane := p.availableLane(MusicItem, at, a.Frames)
 	if lane == 0 {
 		return 0, false
 	}

@@ -173,10 +173,11 @@ func (v *View) pauseControls(c *ui.Context) {
 
 func (v *View) captionControls(c *ui.Context, p edit.Project) {
 	e := v.Editor
+	locked := p.Track(edit.CaptionTrack).Locked
 	ui.Row(c, func() {
 		ui.Text(c, fmt.Sprintf("字幕 %d", len(p.Captions))).Strong().Size(12)
 		ui.Spacer(c)
-		tool(c, "新建字幕", lucide.Plus, e.Length == 0, toolSolid, func() {
+		tool(c, "新建字幕", lucide.Plus, e.Length == 0 || locked, toolSolid, func() {
 			v.captionEdit = &captionEdit{index: -1, caption: edit.Caption{Start: e.Head, End: min(e.Head+90, e.Length)}}
 		})
 		tool(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, toolSolid, func() { v.Choose(ExportSubtitles) })
@@ -184,8 +185,8 @@ func (v *View) captionControls(c *ui.Context, p edit.Project) {
 	for i, line := range p.Captions {
 		ui.Row(c, func() {
 			ui.Text(c, line.Text).Size(11.5).Ellipsis().Layout(layout.Grow(1), layout.MinW(0))
-			tool(c, fmt.Sprintf("编辑字幕 %d", i+1), lucide.Pencil, false, toolGhost, func() { v.selectCaption(i, line) })
-			tool(c, fmt.Sprintf("删除字幕 %d", i+1), lucide.Trash2, false, toolGhost, func() {
+			tool(c, fmt.Sprintf("编辑字幕 %d", i+1), lucide.Pencil, locked, toolGhost, func() { v.selectCaption(i, line) })
+			tool(c, fmt.Sprintf("删除字幕 %d", i+1), lucide.Trash2, locked, toolGhost, func() {
 				e.replaceCaptions(slices.Delete(slices.Clone(p.Captions), i, i+1))
 			})
 		}, layout.Middle(), layout.Gap(3))
@@ -193,6 +194,10 @@ func (v *View) captionControls(c *ui.Context, p edit.Project) {
 }
 
 func (v *View) selectCaption(index int, line edit.Caption) {
+	if v.Editor.Project().Track(edit.CaptionTrack).Locked {
+		v.Editor.SetError(edit.ErrTrackLocked)
+		return
+	}
 	v.Editor.Pause()
 	v.captionEdit = &captionEdit{index: index, original: line, caption: line}
 }

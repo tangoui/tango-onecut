@@ -228,6 +228,9 @@ func prepareVisuals(ctx context.Context, assets []sourceStamp, paths map[int]str
 			visual.Thumbs = makeThumbs(ctx, a.Asset)
 		}
 		send(update{asset: a.ID, visual: visual})
+		if a.Silent {
+			continue
+		}
 		need := int64(a.Frames) * frameSamples * 4
 		if need > budget {
 			continue

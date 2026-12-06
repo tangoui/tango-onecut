@@ -249,22 +249,54 @@ func (c *Controller) Seek(frame int) {
 func (c *Controller) Split() {
 	if c.history != nil && c.history.SplitItem(c.SelectedID, c.Head) {
 		c.edited()
+	} else {
+		c.reportLockedEdit()
 	}
 }
 
 func (c *Controller) Delete() {
 	if c.history != nil && c.history.Remove(c.SelectedID) {
 		c.edited()
+	} else {
+		c.reportLockedEdit()
 	}
 }
 
-func (c *Controller) Select(id int) { c.SelectedID = id }
+func (c *Controller) Select(id int) {
+	p := c.Project()
+	if item, ok := p.Item(id); ok && p.Track(item.Track).Locked {
+		id = 0
+	}
+	c.SelectedID = id
+}
+
+func (c *Controller) SetTrack(track int, state edit.TrackState) {
+	if c.history != nil && c.history.SetTrack(track, state) {
+		c.edited()
+	}
+}
+
+func (c *Controller) reportLockedEdit() {
+	p := c.Project()
+	for track := range p.Lanes {
+		if _, hit := p.Hit(track, c.Head); hit && p.Track(track).Locked {
+			c.SetError(edit.ErrTrackLocked)
+			return
+		}
+	}
+	if p.HasLockedTracks() && c.SelectedID != 0 {
+		c.Status = "无法编辑片段，请检查轨道锁定和播放头位置"
+	}
+}
 
 func (c *Controller) apply(changed bool) {
 	if changed {
 		c.edited()
 	} else {
 		c.Status = "片段位置无效或与同轨片段重叠"
+		if c.Project().HasLockedTracks() {
+			c.Status += "，请检查相关轨道是否锁定"
+		}
 	}
 }
 
@@ -306,6 +338,8 @@ func (c *Controller) TrimClip(id int, left bool, edge int) {
 func (c *Controller) CutEdge(left bool) {
 	if c.history != nil && c.history.CutEdge(c.SelectedID, left, c.Head) {
 		c.edited()
+	} else {
+		c.reportLockedEdit()
 	}
 }
 
@@ -334,11 +368,21 @@ func (c *Controller) Bind() {
 }
 
 func (c *Controller) Relink(asset int, path string) error {
-	_, frames, err := Probe(path)
+	p := c.Project()
+	old, ok := p.Asset(asset)
+	if !ok {
+		return errors.New("草稿中没有此素材")
+	}
+	for _, item := range p.Items {
+		if item.Asset == asset && p.Track(item.Track).Locked {
+			return edit.ErrTrackLocked
+		}
+	}
+	assets, err := probeDropped([]string{path})
 	if err != nil {
 		return err
 	}
-	if c.history == nil || !c.history.Relink(asset, path, frames) {
+	if !c.history.RelinkAsset(old.ID, assets[0]) {
 		return errors.New("替换素材无法覆盖原有片段")
 	}
 	c.edited()
@@ -389,7 +433,7 @@ func (c *Controller) refresh() {
 	c.Length = p.Length()
 	c.Head = max(0, min(c.Head, c.Length-1))
 	c.Source = p.Source
-	if _, ok := p.Item(c.SelectedID); !ok {
+	if item, ok := p.Item(c.SelectedID); !ok || p.Track(item.Track).Locked {
 		c.selectAt()
 	}
 	c.refreshSources(p)
@@ -403,7 +447,7 @@ func (c *Controller) selectAt() {
 	p := c.Project()
 	c.Selected = p.ClipAt(c.Head)
 	item, _ := p.Hit(0, c.Head)
-	c.SelectedID = item.ID
+	c.Select(item.ID)
 }
 
 func (c *Controller) refreshSources(p edit.Project) {
@@ -457,7 +501,8 @@ func (c *Controller) drawProject(p edit.Project) {
 	c.serial++
 	item, _, ok := p.Sample(c.Head)
 	c.ProxyReady = c.proxies[item.Asset]
-	if c.Length > 0 && !ok && len(p.Scene(c.Head)) == 0 && p.Ratio != edit.Tall && p.Ratio != edit.Square && p.Ratio != edit.Classic && c.PreviewShort == 360 {
+	_, caption := p.CaptionAt(c.Head)
+	if c.Length > 0 && !ok && !caption && len(p.Scene(c.Head)) == 0 && p.Ratio != edit.Tall && p.Ratio != edit.Square && p.Ratio != edit.Classic && c.PreviewShort == 360 {
 		c.Picture, c.PicturePTS, c.PictureSeq = blackPicture, -1, c.serial
 		c.PictureSurface = nil
 		return
@@ -510,7 +555,7 @@ func (c *Controller) PlayPause() {
 	spans := playbackSpans(project, c.Head, c.audio)
 	var p playbackClock
 	var err error
-	if len(project.Assets) == 1 && !project.HasSecondary() && len(project.Transitions) == 0 &&
+	if len(project.Assets) == 1 && !project.Assets[0].Silent && !project.Track(0).Muted && !project.HasSecondary() && len(project.Transitions) == 0 &&
 		slices.IndexFunc(project.Items, func(i edit.Item) bool {
 			s := i.Appearance()
 			return s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0

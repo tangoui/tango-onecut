@@ -51,6 +51,7 @@ func (v *View) openRecent(path string) {
 func (v *View) openedDraft() {
 	v.homeOpen, v.nameEditing = false, false
 	v.timelineUI, v.canvasDrag = trackView{}, canvasGesture{}
+	v.assetDrag = assetDrag{}
 	v.libraryTab, v.inspectorTab = libraryMedia, ""
 	v.inspectorUI, v.transitionUI = appearanceDialog{}, appearanceDialog{}
 	v.captionEdit, v.matteEdit = nil, nil

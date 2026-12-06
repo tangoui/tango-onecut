@@ -53,6 +53,9 @@ func (p *Project) trimCaptions() {
 }
 
 func (p Project) CaptionAt(frame int) (Caption, bool) {
+	if p.Track(CaptionTrack).Hidden {
+		return Caption{}, false
+	}
 	i := sort.Search(len(p.Captions), func(i int) bool { return p.Captions[i].End > frame })
 	if i < len(p.Captions) && frame >= p.Captions[i].Start {
 		return p.Captions[i], true
@@ -61,6 +64,9 @@ func (p Project) CaptionAt(frame int) (Caption, bool) {
 }
 
 func (h *History) ReplaceCaptions(captions []Caption) bool {
+	if h.current.Track(CaptionTrack).Locked {
+		return false
+	}
 	p := h.Project()
 	p.Captions = slices.Clone(captions)
 	slices.SortStableFunc(p.Captions, func(a, b Caption) int { return a.Start - b.Start })
@@ -77,7 +83,7 @@ func (h *History) SetMatte(id int, m Matte) bool {
 	}
 	p := h.Project()
 	for i, c := range p.Items {
-		if c.ID == id && c.Kind == "" && c.Matte != m {
+		if c.ID == id && c.Kind == "" && c.Matte != m && !p.Track(c.Track).Locked {
 			p.Items[i].Matte = m
 			h.commit(p)
 			return true
@@ -181,7 +187,7 @@ func (h *History) RemoveRanges(ranges []Interval) bool {
 	p.sort()
 	p.pruneTransitions()
 	p.trimCaptions()
-	if p.validate() != nil {
+	if !h.current.preservesLocked(p) || p.validate() != nil {
 		return false
 	}
 	h.commit(p)

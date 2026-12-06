@@ -88,7 +88,7 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 				}
 			}, layout.Pad(12), layout.Gap(12))
 		}, layout.Grow(1), layout.MinW(0))
-	}, layout.W(width), layout.MinH(0)).Clip()
+	}, layout.W(width), layout.MinH(0)).Clip().Paint(func(_ *paint.List, r geom.Rect) { v.libraryRect = r })
 }
 
 func libraryHeading(c *ui.Context, title string, actions func()) {
@@ -152,6 +152,9 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 				}
 			}, layout.Abs(layout.Unset, 3, 3, layout.Unset))
 		}, layout.H(width*9/16)).Radius(7).Bg(panelAlt).Clip().Paint(func(l *paint.List, r geom.Rect) {
+			if !missing {
+				v.assetTargets[a.ID] = geom.R(r.X, r.Y, max(1, r.W-30), r.H)
+			}
 			if visual := e.Visuals[a.ID]; visual != nil && len(visual.Thumbs) > 0 {
 				l.DrawImage(visual.Thumbs[0], r, geom.Rad(7))
 			} else {
@@ -179,7 +182,11 @@ func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 			if a.Check() != nil {
 				tool(c, "重定位", lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
 			}
-		}, layout.Middle(), layout.Pad(8), layout.Gap(8)).Bg(panelAlt).Radius(8)
+		}, layout.Middle(), layout.Pad(8), layout.Gap(8)).Bg(panelAlt).Radius(8).Paint(func(_ *paint.List, r geom.Rect) {
+			if a.Check() == nil {
+				v.assetTargets[a.ID] = r
+			}
+		})
 	}
 }
 

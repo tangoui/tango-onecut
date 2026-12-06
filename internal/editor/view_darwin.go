@@ -49,6 +49,10 @@ type View struct {
 	nameFieldID   ui.ID
 	relinkAsset   int
 	timelineUI    trackView
+	libraryRect   geom.Rect
+	canvasRect    geom.Rect
+	assetTargets  map[int]geom.Rect
+	assetDrag     assetDrag
 	snapOff       bool
 	inspectorUI   appearanceDialog
 	transitionUI  appearanceDialog
@@ -151,13 +155,35 @@ func (v *View) Page(c *ui.Context) {
 	if e.Playing() || e.Exporting() || e.aiJob != nil || e.audition != nil {
 		c.WakeAt(c.Now().Add(12 * time.Millisecond))
 	}
-	ui.Column(c, func() {
-		if v.homeOpen || e.DraftPath() == "" {
-			v.home(c)
-		} else {
-			v.workspace(c, e.Project())
+	home := v.homeOpen || e.DraftPath() == ""
+	if !home && !v.exportOpen && !v.keysOpen {
+		v.assetPointer(c, e.Project())
+		if v.assetDrag.id == 0 {
+			v.timelineUI.drop = dropMarker{}
+			if pos, ok := c.FileDrag(); ok {
+				v.timelineUI.drop = v.markDrop(e.Project(), pos, edit.Asset{})
+			}
 		}
-	}, layout.Fill(), layout.PadVH(12, 16)).Bg(backdrop)
+	} else {
+		v.assetDrag, v.timelineUI.drop = assetDrag{}, dropMarker{}
+	}
+	if v.assetTargets == nil {
+		v.assetTargets = make(map[int]geom.Rect)
+	}
+	clear(v.assetTargets)
+	zone := ui.DropZone(c, func(bool) {
+		ui.Column(c, func() {
+			if home {
+				v.home(c)
+			} else {
+				v.workspace(c, e.Project())
+			}
+		}, layout.Fill(), layout.PadVH(12, 16)).Bg(backdrop)
+	}).Layout(layout.Fill()).A11yLabel("文件拖放区").Highlight(home)
+	if drop, ok := zone.TakeDrop(); ok && !v.exportOpen && !v.keysOpen && !e.Exporting() {
+		v.filesDropped(drop, home)
+		c.Invalidate()
+	}
 	v.dialogs(c)
 }
 

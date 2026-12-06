@@ -127,13 +127,14 @@ func main() {
 		}
 		runner, surface, err := uihost.Open(app, uihost.Options{Surface: tango.SurfaceOptions{
 			Title: appName, Width: 1160, Height: 760, MinWidth: 850, MinHeight: 560,
-			Resizable: true, Centered: true,
+			Resizable: true, Centered: true, AcceptFiles: true,
 		}}, view.Page, ui.RunnerOptions{Theme: editor.Theme()})
 		if err != nil {
 			log.Print(err)
 			app.Quit()
 			return
 		}
+		uihost.AcceptDrops(runner, surface)
 		view.Pick = func(action editor.FileAction) (string, error) { return pickFile(app, surface, view, action) }
 		view.PickVideos = func() ([]string, error) {
 			paths, err := dialog.Open(app, dialog.FileOptions{
