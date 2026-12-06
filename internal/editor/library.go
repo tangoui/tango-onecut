@@ -27,6 +27,7 @@ const (
 	librarySticker
 	libraryTransition
 	libraryFilter
+	libraryEffect
 	libraryAI
 )
 
@@ -49,6 +50,7 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 		{"贴纸", "贴纸分类", lucide.Sticker},
 		{"转场", "转场", lucide.Blend},
 		{"滤镜", "滤镜分类", lucide.SlidersHorizontal},
+		{"特效", "特效分类", lucide.WandSparkles},
 		{"AI 工具", "本地 AI", lucide.Sparkles},
 	}
 	ui.Row(c, func() {
@@ -83,6 +85,8 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 					v.transitionLibrary(c, p)
 				case libraryFilter:
 					v.filterLibrary(c, p)
+				case libraryEffect:
+					v.effectLibrary(c, p)
 				case libraryAI:
 					v.localAI(c, p)
 				}
@@ -209,22 +213,30 @@ func (v *View) stickerLibrary(c *ui.Context) {
 func (v *View) transitionLibrary(c *ui.Context, p edit.Project) {
 	libraryHeading(c, "转场", nil)
 	id := v.Editor.SelectedID
-	libraryTile(c, "设置叠化", "叠化", lucide.Blend, p.TransitionLimit(id) < 2, func() { v.openDissolve(p, id) })
+	item, _ := p.Item(id)
+	presetLibrary(c, libraryTransition, edit.TransitionKinds, p.TransitionLimit(id) < 2 || p.Track(item.Track).Locked, func(kind string) {
+		v.openTransition(p, id, kind)
+	})
 }
 
 func (v *View) filterLibrary(c *ui.Context, p edit.Project) {
-	libraryHeading(c, "滤镜 / 调色", nil)
+	libraryHeading(c, "滤镜", nil)
 	item, ok := p.Item(v.Editor.SelectedID)
-	disabled := !ok || item.Kind != ""
-	ui.Row(c, func() {
-		for _, filter := range filters {
-			libraryTile(c, filter.name+"滤镜", filter.name, filter.glyph, disabled, func() {
-				style := item.Appearance()
-				style.Filter = filter.id
-				v.Editor.Style(item.ID, style, item.Text)
-			})
+	disabled := !ok || item.Kind != "" || p.Track(item.Track).Locked
+	presetLibrary(c, libraryFilter, edit.Filters, disabled, func(kind string) {
+		style, look := item.Appearance(), item.Look
+		style.Filter = ""
+		look.Filter, look.Strength = kind, 100
+		if kind == "" {
+			look.Strength = 0
 		}
-	}, layout.Gap(5))
+		v.Editor.SetAppearance(item, style, item.Text, look, item.Speed())
+	})
+}
+
+func (v *View) effectLibrary(c *ui.Context, p edit.Project) {
+	libraryHeading(c, "特效", nil)
+	presetLibrary(c, libraryEffect, edit.Effects, p.Length() == 0, v.Editor.AddEffect)
 }
 
 func libraryTile(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
@@ -236,13 +248,4 @@ func libraryTile(c *ui.Context, name, label string, glyph *icon.Icon, disabled b
 
 func drawGlyph(l *paint.List, glyph *icon.Icon, x, y, size float32, col color.NRGBA) {
 	icon.DrawWith(l, glyph, geom.R(x, y, size, size), col, icon.DrawOpts{})
-}
-
-var filters = []struct {
-	id, name string
-	glyph    *icon.Icon
-}{
-	{"", "原色", lucide.Image},
-	{"mono", "黑白", lucide.Contrast},
-	{"warm", "暖色", lucide.Sun},
 }

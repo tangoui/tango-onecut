@@ -33,15 +33,16 @@ func (t *trackView) dropTarget(p edit.Project, pos geom.Point) (lane, at int, ok
 	if !t.rect.Intersect(t.viewport).Contains(pos) || float64(pos.X) < t.origin() {
 		return 0, 0, false
 	}
-	lane = t.trackAt(pos.Y)
-	rows := trackRows(p)
-	if lane == rows && p.Lanes < edit.MaxLanes && pos.Y < t.rect.Y+rulerHeight+laneHeight*float32(rows)+newLaneHeight {
+	row := t.trackAt(pos.Y)
+	order := tracksInDisplayOrder(p)
+	rows := len(order)
+	if row == rows && p.Lanes < edit.MaxLanes && pos.Y < t.rect.Y+rulerHeight+laneHeight*float32(rows)+newLaneHeight {
 		return edit.NewTrack, t.frame(pos.X), true
 	}
-	if lane == p.Lanes && rows > p.Lanes {
-		return edit.CaptionTrack, t.frame(pos.X), true
+	if row < 0 || row >= rows {
+		return 0, 0, false
 	}
-	return lane, t.frame(pos.X), lane >= 0 && lane < p.Lanes
+	return order[row], t.frame(pos.X), true
 }
 
 func (v *View) markDrop(p edit.Project, pos geom.Point, a edit.Asset) dropMarker {

@@ -301,7 +301,7 @@ func exportScene(ctx context.Context, p edit.Project, path string, short int, pr
 		return err
 	}
 	defer removeAudio(paths)
-	audio, err := newSampleMixer(p, paths, 0)
+	audio, err := newSampleMixer(ctx, p, paths, 0)
 	if err != nil {
 		return err
 	}

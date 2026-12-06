@@ -5,13 +5,14 @@
 #import <IOSurface/IOSurface.h>
 #include "native.h"
 
-enum { LAYERS = 7, PARAMS = 12 };
+enum { LAYERS = 8, PARAMS = 32 };
 struct Composition {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLComputePipelineState> pipeline;
     id<MTLTexture> input[LAYERS];
     id<MTLTexture> blank, output;
+    id<MTLTexture> scratch, latest;
     float params[LAYERS][PARAMS];
     int width, height;
 };
@@ -66,13 +67,14 @@ void composition_close(Composition *p) {
     for (int i=0;i<LAYERS;i++) [p->input[i] release];
     [p->blank release];
     [p->output release];
+    [p->scratch release];
     [p->pipeline release];
     [p->queue release];
     [p->device release];
     free(p);
 }
 
-Composition *composition_open(int width, int height) {
+Composition *composition_open(int width, int height, const char *shader) {
     @autoreleasepool {
         Composition *p = calloc(1,sizeof(*p));
         if (!p) return NULL;
@@ -81,12 +83,12 @@ Composition *composition_open(int width, int height) {
         p->device=MTLCreateSystemDefaultDevice();
         p->queue=[p->device newCommandQueue];
         NSError *error=nil;
-        id<MTLLibrary> lib=[p->device newLibraryWithSource:source options:nil error:&error];
+        id<MTLLibrary> lib=[p->device newLibraryWithSource:[NSString stringWithUTF8String:shader] options:nil error:&error];
         id<MTLFunction> fn=[lib newFunctionWithName:@"compose"];
         if (fn) p->pipeline=[p->device newComputePipelineStateWithFunction:fn error:&error];
         [fn release];
         [lib release];
-        p->output=texture(p,width,height,MTLTextureUsageShaderWrite);
+        p->output=texture(p,width,height,MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite);
         p->blank=texture(p,1,1,MTLTextureUsageShaderRead);
         if (!p->pipeline || !p->queue || !p->output || !p->blank) {
             NSLog(@"Yijian composition: %@",error);
@@ -111,26 +113,43 @@ int composition_layer(Composition *p, int index, const uint8_t *pixels, int widt
     }
 }
 
-int composition_render(Composition *p, int layers, uint8_t *rgba) {
+int composition_render_pass(Composition *p, const float *viewport, int previous,
+                            const float *params, uint8_t *rgba) {
     @autoreleasepool {
+        int layers=(int)viewport[2];
         if (layers<0 || layers>LAYERS) return -1;
+        if (!previous) p->latest=nil;
+        id<MTLTexture> out=p->output;
+        if (p->latest==p->output) {
+            if (!p->scratch) p->scratch=texture(p,p->width,p->height,MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite);
+            out=p->scratch;
+        }
+        if (!out || (previous && !p->latest)) return -1;
         id<MTLCommandBuffer> cmd=[p->queue commandBuffer];
         id<MTLComputeCommandEncoder> enc=[cmd computeCommandEncoder];
         if (!enc) return -1;
         [enc setComputePipelineState:p->pipeline];
-        for (int i=0;i<LAYERS;i++) [enc setTexture:i<layers ? p->input[i] : p->blank atIndex:i];
-        [enc setTexture:p->output atIndex:LAYERS];
-        [enc setBytes:p->params length:sizeof(p->params) atIndex:0];
-        uint32_t count=layers;
-        [enc setBytes:&count length:sizeof(count) atIndex:1];
+        for (int i=0;i<LAYERS;i++) {
+            id<MTLTexture> src=(i==0 && previous) ? p->latest : (i<layers ? p->input[i] : p->blank);
+            [enc setTexture:src atIndex:i];
+        }
+        [enc setTexture:out atIndex:LAYERS];
+        [enc setBytes:params length:sizeof(p->params) atIndex:0];
+        [enc setBytes:viewport length:sizeof(float)*4 atIndex:1];
         [enc dispatchThreads:MTLSizeMake(p->width,p->height,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)];
         [enc endEncoding];
         [cmd commit];
         [cmd waitUntilCompleted];
         if (cmd.status!=MTLCommandBufferStatusCompleted) return -1;
-        [p->output getBytes:rgba bytesPerRow:p->width*4 fromRegion:MTLRegionMake2D(0,0,p->width,p->height) mipmapLevel:0];
+        p->latest=out;
+        if (rgba) [out getBytes:rgba bytesPerRow:p->width*4 fromRegion:MTLRegionMake2D(0,0,p->width,p->height) mipmapLevel:0];
         return 0;
     }
+}
+
+int composition_render(Composition *p, int layers, uint8_t *rgba) {
+    float viewport[]={p->width,p->height,layers,0};
+    return composition_render_pass(p,viewport,0,&p->params[0][0],rgba);
 }
 
 uintptr_t surface_from_rgba(const uint8_t *pixels, int width, int height) {

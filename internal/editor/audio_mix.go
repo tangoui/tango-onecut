@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -46,14 +47,15 @@ func audioOrigin(a edit.Asset) (int64, error) {
 }
 
 type sampleMixer struct {
-	project edit.Project
-	files   map[int]*os.File
-	sample  int
-	scratch []byte
-	mixed   []float64
+	project   edit.Project
+	files     map[int]*os.File
+	stretched map[int]*os.File
+	sample    int
+	scratch   []byte
+	mixed     []float64
 }
 
-func newSampleMixer(project edit.Project, paths map[int]string, from int) (*sampleMixer, error) {
+func newSampleMixer(ctx context.Context, project edit.Project, paths map[int]string, from int) (*sampleMixer, error) {
 	m := &sampleMixer{project: project, files: make(map[int]*os.File), sample: from * frameSamples,
 		scratch: make([]byte, frameSamples*4), mixed: make([]float64, frameSamples*2)}
 	for id, path := range paths {
@@ -64,12 +66,20 @@ func newSampleMixer(project edit.Project, paths map[int]string, from int) (*samp
 		}
 		m.files[id] = f
 	}
+	if err := m.stretch(ctx, from); err != nil {
+		m.close()
+		return nil, err
+	}
 	return m, nil
 }
 
 func (m *sampleMixer) close() {
 	for _, f := range m.files {
 		_ = f.Close()
+	}
+	for _, f := range m.stretched {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
 	}
 }
 
@@ -92,10 +102,15 @@ func (m *sampleMixer) take(dst []int16) error {
 				continue
 			}
 			file := m.files[c.Asset]
+			position := int64(c.SourceStart())*frameSamples/100 + int64(frame-c.Start)*frameSamples
+			if stretched := m.stretched[c.ID]; stretched != nil {
+				file = stretched
+				position = int64(frame-c.Start) * frameSamples
+			}
 			if file == nil {
 				return errors.New("混音缺少轨道原声")
 			}
-			if _, err := file.ReadAt(raw, (int64(l.Source)*frameSamples+int64(offset))*4); err != nil {
+			if err := readPCM(file, raw, (position+int64(offset))*4); err != nil {
 				return err
 			}
 			for i := range count {
@@ -129,6 +144,15 @@ func (m *sampleMixer) take(dst []int16) error {
 	return nil
 }
 
+func readPCM(src io.ReaderAt, dst []byte, offset int64) error {
+	n, err := src.ReadAt(dst, offset)
+	if errors.Is(err, io.EOF) {
+		clear(dst[n:])
+		return nil
+	}
+	return err
+}
+
 func clampUnit(n float64) float64 { return max(0, min(1, n)) }
 
 func prepareMix(ctx context.Context, p edit.Project, paths map[int]string, from int) (string, error) {
@@ -136,7 +160,7 @@ func prepareMix(ctx context.Context, p edit.Project, paths map[int]string, from 
 	if int64(samples)*4 > maxPCM {
 		return "", errors.New("播放混音暂存超过 640 MiB")
 	}
-	m, err := newSampleMixer(p, paths, from)
+	m, err := newSampleMixer(ctx, p, paths, from)
 	if err != nil {
 		return "", err
 	}

@@ -65,6 +65,30 @@ func trackRows(p edit.Project) int {
 	return rows
 }
 
+func tracksInDisplayOrder(p edit.Project) []int {
+	tracks := make([]int, 0, trackRows(p))
+	var effect [edit.MaxLanes]bool
+	for _, c := range p.Items {
+		if c.Kind == edit.EffectItem {
+			effect[c.Track] = true
+		}
+	}
+	for track := p.Lanes - 1; track > 0; track-- {
+		if effect[track] {
+			tracks = append(tracks, track)
+		}
+	}
+	for track := range p.Lanes {
+		if !effect[track] {
+			tracks = append(tracks, track)
+		}
+	}
+	if trackRows(p) > p.Lanes {
+		tracks = append(tracks, edit.CaptionTrack)
+	}
+	return tracks
+}
+
 func (t *trackView) origin() float64          { return float64(t.rect.X) + laneLabel }
 func (t *trackView) timeAt(x float32) float64 { return (float64(x)-t.origin())/t.scale + t.offset }
 func (t *trackView) x(frame int) float32 {
@@ -217,24 +241,22 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 	style.FontFamily = "JetBrains Mono, Menlo"
 	b.Paint(func(l *paint.List, r geom.Rect) { t.rect = r; v.paintTracks(l, r, e.Project(), style) })
 	b.Body(func() {
-		for row := range rows {
-			key := row
-			if row == p.Lanes {
-				key = edit.CaptionTrack
-			}
+		for row, key := range tracksInDisplayOrder(p) {
 			ui.Key(c, key, func() { v.trackHead(c, p, key, row) })
 		}
 	})
 }
 
 func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
-	name, _, _ := laneInfo(p, row)
+	name, _, _ := laneInfo(p, key)
 	switch name {
 	case "主轨":
 	case "字幕":
 		name = "字幕轨"
 	case "画中画", "文本", "贴纸", "音频":
 		name = fmt.Sprintf("%s轨 %d", name, key)
+	case "特效轨":
+		name = fmt.Sprintf("%s %d", name, key)
 	}
 	state := p.Track(key)
 	hide, mute := p.TrackEffects(key)
@@ -275,9 +297,14 @@ func (v *View) trackPointer(p edit.Project, ev input.Pointer) bool {
 	t, e := &v.timelineUI, v.Editor
 	d := &t.drag
 	if ev.Kind == input.Press && ev.Button == input.ButtonLeft && t.rect.Intersect(t.viewport).Contains(ev.Pos) && float64(ev.Pos.X) >= t.origin() {
-		frame, lane := t.frame(ev.Pos.X), t.trackAt(ev.Pos.Y)
+		frame, row := t.frame(ev.Pos.X), t.trackAt(ev.Pos.Y)
+		tracks := tracksInDisplayOrder(p)
+		lane := edit.NewTrack
+		if row >= 0 && row < len(tracks) {
+			lane = tracks[row]
+		}
 		v.captionEdit = nil
-		if lane == p.Lanes && len(p.Captions) > 0 {
+		if lane == edit.CaptionTrack && len(p.Captions) > 0 {
 			for i, caption := range p.Captions {
 				if frame >= caption.Start && frame < caption.End {
 					if p.Track(edit.CaptionTrack).Locked {
@@ -382,7 +409,8 @@ func (v *View) previewGesture(p edit.Project, pos geom.Point) {
 	d.at = max(0, min(edit.MaxFrames, start+delta))
 	d.guide = -1
 	if d.mode == move {
-		d.lane = max(0, min(t.trackAt(pos.Y), p.Lanes-1))
+		tracks := tracksInDisplayOrder(p)
+		d.lane = tracks[max(0, min(t.trackAt(pos.Y), p.Lanes-1))]
 		d.err = p.MoveTarget(d.item, d.lane)
 		if d.err != nil {
 			return
@@ -440,14 +468,19 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		}
 		l.Line(geom.Pt(x, r.Y+rulerHeight-height), geom.Pt(x, r.Y+rulerHeight), 1, muted)
 	}
-	rows := trackRows(p)
+	order := tracksInDisplayOrder(p)
+	rows := len(order)
+	var trackRow [edit.MaxLanes]int
 	headStyle := style
 	headStyle.FontFamily = "Manrope, PingFang SC"
-	for i := range rows {
+	for i, key := range order {
 		y := r.Y + rulerHeight + laneHeight*float32(i)
-		label, glyph, ink := laneInfo(p, i)
+		label, glyph, ink := laneInfo(p, key)
+		if key >= 0 {
+			trackRow[key] = i
+		}
 		bg := laneBackground
-		if i == 0 {
+		if key == 0 {
 			bg = mainBackground
 		}
 		l.Fill(geom.R(base, y, max(0, r.Right()-base), laneHeight), geom.Radii{}, bg)
@@ -465,7 +498,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 	l.Line(geom.Pt(base, r.Y), geom.Pt(base, r.Bottom()), 1, line)
 	l.Clip(geom.R(base, r.Y+rulerHeight, max(0, r.Right()-base), r.H-rulerHeight), geom.Radii{})
 	if p.MainLength() == 0 {
-		box := geom.R(base+8, r.Y+rulerHeight+6, max(0, r.Right()-base-16), laneHeight-12)
+		box := geom.R(base+8, r.Y+rulerHeight+float32(trackRow[0])*laneHeight+6, max(0, r.Right()-base-16), laneHeight-12)
 		l.StrokeDashed(box, geom.Rad(6), 1, lineStrong, []float32{4, 4})
 		drawGlyph(l, lucide.Plus, box.X+12, box.Y+12, 15, muted)
 		l.Glyphs(geom.Pt(box.X+34, box.Y+11), text.Shape("把视频拖到这里，开始剪辑", headStyle, text.Options{}).Glyphs, muted)
@@ -486,7 +519,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		if clip.End() < first || clip.Start > last {
 			continue
 		}
-		v.paintClip(l, r, p, clip, headStyle)
+		v.paintClip(l, r, p, clip, trackRow[clip.Track], headStyle)
 	}
 	for _, caption := range p.Captions {
 		if caption.End < first || caption.Start > last {
@@ -502,11 +535,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 			l.Stroke(b, geom.Rad(5), 2, foreground)
 		}
 	}
-	for row := range rows {
-		key := row
-		if row == p.Lanes {
-			key = edit.CaptionTrack
-		}
+	for row, key := range order {
 		state := p.Track(key)
 		y := r.Y + rulerHeight + laneHeight*float32(row)
 		lane := geom.R(base, y, max(0, r.Right()-base), laneHeight)
@@ -531,6 +560,8 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 			row, h = rows, newLaneHeight
 		} else if row == edit.CaptionTrack {
 			row = p.Lanes
+		} else if row >= 0 && row < p.Lanes {
+			row = trackRow[row]
 		}
 		y := r.Y + rulerHeight + laneHeight*float32(row)
 		lane := geom.R(base, y, max(0, r.Right()-base), h)
@@ -558,7 +589,7 @@ func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {
 	if index == 0 {
 		return "主轨", lucide.Film, accent
 	}
-	if index == p.Lanes {
+	if index == edit.CaptionTrack {
 		return "字幕", lucide.Subtitles, secondary
 	}
 	var kind edit.ItemKind
@@ -579,6 +610,8 @@ func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {
 			return "贴纸", lucide.Sticker, secondary
 		case edit.MusicItem:
 			return "音频", lucide.Music, secondary
+		case edit.EffectItem:
+			return "特效轨", lucide.WandSparkles, secondary
 		default:
 			return "画中画", lucide.Film, secondary
 		}
@@ -586,9 +619,9 @@ func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {
 	return fmt.Sprintf("副轨 %d", index), lucide.Layers, muted
 }
 
-func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item, style text.Style) {
+func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item, row int, style text.Style) {
 	t := &v.timelineUI
-	x, y := t.x(c.Start), r.Y+rulerHeight+float32(c.Track)*laneHeight+3
+	x, y := t.x(c.Start), r.Y+rulerHeight+float32(row)*laneHeight+3
 	w := max(2, t.x(c.End())-x-1)
 	box := geom.R(x, y, w, laneHeight-6)
 	bg := videoClip
@@ -599,6 +632,8 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		bg = stickerClip
 	case edit.MusicItem:
 		bg = audioClip
+	case edit.EffectItem:
+		bg = uiColor(0x6b499d)
 	default:
 		if c.Track > 0 {
 			bg = pipClip
@@ -610,10 +645,7 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		a, _ := p.Asset(c.Asset)
 		n := min(8, max(1, int(w/58)))
 		for i := range n {
-			src := c.In
-			if !c.Frozen {
-				src += c.Duration * (2*i + 1) / (2 * n)
-			}
+			src := c.SourceAt(c.Duration * (2*i + 1) / (2 * n))
 			if len(data.Thumbs) > 0 {
 				idx := min(len(data.Thumbs)-1, src*len(data.Thumbs)/a.Frames)
 				l.DrawImage(data.Thumbs[idx], geom.R(x+float32(i)*w/float32(n), y, w/float32(n), box.H-14), geom.Radii{})
@@ -623,7 +655,7 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 			l.Fill(geom.R(x, box.Bottom()-14, w, 14), geom.Radii{}, shade)
 			left, right := max(x, float32(t.origin())), min(x+w, r.Right())
 			for px := left; px < right; px += 3 {
-				at := c.In + int(float64((px-x)/w)*float64(c.Duration))
+				at := c.SourceAt(int(float64((px-x)/w) * float64(c.Duration)))
 				h := max(1, min(11, data.Wave[min(len(data.Wave)-1, at*len(data.Wave)/a.Frames)]*36))
 				center := box.Bottom() - 7
 				l.Line(geom.Pt(px, center-h/2), geom.Pt(px, center+h/2), 1, uiColor(0x89c9bc))
@@ -635,6 +667,9 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		label := itemName(p, c)
 		if c.Frozen {
 			label = "定格 · " + label
+		}
+		if c.Speed() != 100 {
+			label = fmt.Sprintf("%g× · %s", float64(c.Speed())/100, label)
 		}
 		labelWidth := w - 12
 		if w >= 128 {

@@ -114,6 +114,7 @@ type Controller struct {
 	pauseReview      *pauseReview
 	audition         playbackClock
 	auditionEnd      int64
+	auditionTemp     string
 	wake             func()
 }
 
@@ -502,11 +503,12 @@ func (c *Controller) needPicture() {
 	c.drawProject(p)
 }
 
-func (c *Controller) previewStyle(id int, s edit.Style) {
+func (c *Controller) previewAppearance(id int, s edit.Style, look edit.Look) {
 	p := c.Project()
 	for i, item := range p.Items {
 		if item.ID == id {
 			p.Items[i].Style = s
+			p.Items[i].Look = look
 			break
 		}
 	}
@@ -577,7 +579,7 @@ func (c *Controller) PlayPause() {
 	if len(project.Assets) == 1 && !project.Assets[0].Silent && !project.Track(0).Muted && !project.HasSecondary() && len(project.Transitions) == 0 &&
 		slices.IndexFunc(project.Items, func(i edit.Item) bool {
 			s := i.Appearance()
-			return s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0
+			return i.Speed() != 100 || i.Phase != 0 || i.Span != 0 || s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0
 		}) < 0 &&
 		slices.IndexFunc(spans, func(s engine.PlaybackSpan) bool { return s.Path == "" }) < 0 {
 		p, err = c.startAudio(c.audio[project.Assets[0].ID], audioRanges(project, c.Head))
@@ -727,6 +729,17 @@ func (c *Controller) Style(id int, s edit.Style, label string) {
 	}
 }
 
+func (c *Controller) SetAppearance(item edit.Item, style edit.Style, label string, look edit.Look, speed int) {
+	if c.history != nil && c.history.SetAppearance(item.ID, style, label, look, speed) {
+		c.edited()
+	} else {
+		c.needPicture()
+		if speed != item.Speed() || look != item.Look {
+			c.SetError(errors.New("不能应用此设置，请检查裁剪范围、片段重叠或轨道锁定"))
+		}
+	}
+}
+
 func (c *Controller) Ratio(r edit.Ratio) {
 	if c.history != nil && c.history.SetRatio(r) {
 		c.edited()
@@ -734,8 +747,25 @@ func (c *Controller) Ratio(r edit.Ratio) {
 }
 
 func (c *Controller) Dissolve(id, n int) {
-	if c.history != nil && c.history.Dissolve(id, n) {
+	c.SetTransition(id, n, "")
+}
+
+func (c *Controller) SetTransition(id, n int, kind string) {
+	if c.history != nil && c.history.SetTransition(id, n, kind) {
 		c.edited()
+	}
+}
+
+func (c *Controller) AddEffect(kind string) {
+	if c.history == nil {
+		return
+	}
+	id, ok := c.history.AddEffect(kind, c.Head)
+	if ok {
+		c.Select(id)
+		c.edited()
+	} else {
+		c.SetError(errors.New("当前播放头位置没有可用的特效轨"))
 	}
 }
 

@@ -129,19 +129,27 @@ func switchRow(c *ui.Context, name, detail string, on bool, set func(bool)) {
 func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 	d, e := &v.inspectorUI, v.Editor
 	if d.original != item {
-		*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), label: item.Text}
+		*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), look: item.Look,
+			speed: item.Speed(), frames: item.Duration, label: item.Text}
 		if d.id != v.inspectorItem {
 			v.inspectorTab, v.inspectorItem = "", d.id
 		}
 	}
-	tabs := []string{"画面", "音频", "调节"}
+	if item.Kind == edit.EffectItem {
+		v.effectSettings(c, p, item, d)
+		return
+	}
+	tabs := []string{"画面", "音频", "调节", "动画", "变速"}
+	if item.Frozen {
+		tabs = tabs[:4]
+	}
 	switch item.Kind {
 	case edit.TextItem:
-		tabs = []string{"文本"}
+		tabs = []string{"文本", "动画"}
 	case edit.StickerItem:
-		tabs = []string{"贴纸"}
+		tabs = []string{"贴纸", "动画"}
 	case edit.MusicItem:
-		tabs = []string{"音频"}
+		tabs = []string{"音频", "变速"}
 	}
 	if v.inspectorTab == "" {
 		v.inspectorTab = tabs[0]
@@ -162,28 +170,33 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 					}
 				})
 			case "调节":
-				section(c, "调色", func() {
-					adjustment(c, "亮度", &d.style.Light, -100, 100)
-					adjustment(c, "饱和度 %", &d.style.Saturation, 0, 200)
-					label := map[string]string{"": "原色", "mono": "黑白", "warm": "暖色"}[d.style.Filter]
-					if ui.Select(c, &label, ui.Opts("原色", "黑白", "暖色")).Size(ui.Small).A11yLabel("滤镜").Changed() {
-						d.style.Filter = map[string]string{"原色": "", "黑白": "mono", "暖色": "warm"}[label]
-					}
-				})
+				gradeSettings(c, d)
+			case "动画":
+				animationSettings(c, d)
+				if edge, ok := p.Transition(item.ID); ok {
+					section(c, "片段开头转场", func() {
+						button(c, presetName(edit.TransitionKinds, edge.Kind), lucide.Blend, false, func() {
+							v.openTransition(p, item.ID, edge.Kind)
+						})
+					})
+				}
+			case "变速":
+				speedSettings(c, item, d)
 			}
 			if v.inspectorTab == tabs[0] {
 				section(c, "片段信息", func() {
 					ui.Text(c, itemName(p, item)).Strong().Ellipsis()
 					keyValue(c, "入点", timecode(item.In))
 					if !item.Frozen {
-						keyValue(c, "出点", timecode(item.In+item.Duration))
+						keyValue(c, "出点", timecode((item.SourceStart()+item.SourceSpan()+99)/100))
 					}
 					keyValue(c, "时长", timecode(item.Duration))
 				})
 			}
 		}, layout.Gap(13))
 	}, layout.Grow(1), layout.PadVH(10, 14))
-	if item.Track > 0 || d.style != item.Appearance() || d.label != item.Text {
+	changed := d.style != item.Appearance() || d.label != item.Text || d.look != item.Look || d.speed != item.Speed()
+	if item.Track > 0 || changed {
 		rule(c)
 		ui.Row(c, func() {
 			if item.Track > 0 {
@@ -194,9 +207,11 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 				button(c, label, lucide.Link, false, e.Bind)
 			}
 			ui.Spacer(c)
-			if d.style != item.Appearance() || d.label != item.Text {
-				button(c, "取消", lucide.X, false, func() { d.style, d.label = item.Appearance(), item.Text })
-				primary(c, "应用", lucide.Check, false, func() { e.Style(item.ID, d.style, d.label) })
+			if changed {
+				button(c, "取消", lucide.X, false, func() {
+					d.style, d.label, d.look, d.speed = item.Appearance(), item.Text, item.Look, item.Speed()
+				})
+				primary(c, "应用", lucide.Check, false, func() { e.SetAppearance(item, d.style, d.label, d.look, d.speed) })
 			}
 		}, layout.PadVH(5, 10), layout.Gap(4), layout.Middle())
 	}
@@ -218,12 +233,51 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		adjustment(c, "缩放 %", &d.style.Scale, 10, 400)
 		adjustment(c, "水平位置", &d.style.X, -200, 200)
 		adjustment(c, "垂直位置", &d.style.Y, -200, 200)
+		decimalField(c, "旋转角度", &d.look.Rotation, -36000, 36000, .1, 1)
 	})
-	section(c, "混合", func() { adjustment(c, "透明度 %", &d.style.Opacity, 0, 100) })
+	if item.Kind == "" {
+		section(c, "镜像与裁剪", func() {
+			ui.Row(c, func() {
+				ui.Checkbox(c, "水平镜像", &d.look.FlipX)
+				ui.Checkbox(c, "垂直镜像", &d.look.FlipY)
+			}, layout.Gap(8))
+			adjustment(c, "左侧裁剪 %", &d.look.CropLeft, 0, 99-d.look.CropRight)
+			adjustment(c, "右侧裁剪 %", &d.look.CropRight, 0, 99-d.look.CropLeft)
+			adjustment(c, "上方裁剪 %", &d.look.CropTop, 0, 99-d.look.CropBottom)
+			adjustment(c, "下方裁剪 %", &d.look.CropBottom, 0, 99-d.look.CropTop)
+		})
+	}
+	section(c, "混合", func() {
+		adjustment(c, "透明度 %", &d.style.Opacity, 0, 100)
+		selectPreset(c, "混合模式", &d.look.Blend, edit.BlendModes)
+	})
 	if item.Matte.Key != "" {
 		section(c, "人像遮罩", func() {
 			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
 			button(c, "移除遮罩", lucide.Eraser, false, func() { v.Editor.setMatte(item.ID, edit.Matte{}) })
 		})
+	}
+}
+
+func (v *View) effectSettings(c *ui.Context, p edit.Project, item edit.Item, d *appearanceDialog) {
+	inspectorTabs(c, []string{"特效"}, "特效", nil)
+	ui.Scroll(c, func() {
+		section(c, itemName(p, item), func() {
+			number(c, "特效时长（帧）", &d.frames, 1, edit.MaxFrames-item.Start)
+			adjustment(c, "特效强度 %", &d.look.Strength, 0, 100)
+		})
+	}, layout.Grow(1), layout.PadVH(10, 14))
+	if d.frames != item.Duration || d.look.Strength != item.Look.Strength {
+		ui.Row(c, func() {
+			ui.Spacer(c)
+			button(c, "取消", lucide.X, false, func() { d.frames, d.look = item.Duration, item.Look })
+			primary(c, "应用", lucide.Check, false, func() {
+				if v.Editor.history.SetEffect(item.ID, d.frames, d.look.Strength) {
+					v.Editor.edited()
+				} else {
+					v.Editor.SetError(edit.ErrDropOverlap)
+				}
+			})
+		}, layout.Pad(8))
 	}
 }

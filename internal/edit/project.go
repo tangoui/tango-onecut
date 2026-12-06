@@ -12,7 +12,7 @@ import (
 )
 
 const FPS = 30
-const Version = 5
+const Version = 6
 
 type Clip struct {
 	In  int `json:"in"`
@@ -274,8 +274,17 @@ func parse(path string) (Project, []byte, error) {
 		p = migrate(p.Name, old.Source, old.SourceFrames, old.Clips)
 	}
 	if p.Version >= 2 && p.Version <= 4 {
-		p.Version = Version
 		p.Tracks = nil
+	}
+	if p.Version >= 2 && p.Version <= 5 {
+		for i := range p.Items {
+			c := &p.Items[i]
+			if c.Style.Filter != "" {
+				c.Look.Filter, c.Look.Strength = c.Style.Filter, 100
+				c.Style.Filter = ""
+			}
+		}
+		p.Version = Version
 	}
 	if err := p.validate(); err != nil {
 		return p, nil, err

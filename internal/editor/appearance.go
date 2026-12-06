@@ -23,17 +23,23 @@ type appearanceDialog struct {
 	id                int
 	original          edit.Item
 	style             edit.Style
+	look              edit.Look
+	speed             int
 	label             string
 	maxFrames, frames int
 }
 
 func (v *View) openDissolve(p edit.Project, id int) {
+	v.openTransition(p, id, "")
+}
+
+func (v *View) openTransition(p edit.Project, id int, kind string) {
 	limit := p.TransitionLimit(id)
 	edge, ok := p.Transition(id)
 	if !ok {
 		edge.Frames = min(15, limit)
 	}
-	v.transitionUI = appearanceDialog{id: id, frames: edge.Frames, maxFrames: limit}
+	v.transitionUI = appearanceDialog{id: id, frames: edge.Frames, maxFrames: limit, label: kind}
 }
 
 func number(c *ui.Context, label string, value *int, low, high int) {
@@ -63,11 +69,16 @@ func adjustment(c *ui.Context, label string, value *int, low, high int) {
 func (v *View) dialogs(c *ui.Context) {
 	d, e := &v.transitionUI, v.Editor
 	if open := d.id != 0; open {
-		m := ui.Modal(c, &open, "叠化").Width(460).Centered().OkText("应用").CancelText("取消").Body(func() {
-			adjustment(c, "叠化帧数", &d.frames, 0, d.maxFrames)
+		name := presetName(edit.TransitionKinds, d.label)
+		label := "转场帧数"
+		if d.label == "" {
+			label = "叠化帧数"
+		}
+		m := ui.Modal(c, &open, name).Width(460).Centered().OkText("应用").CancelText("取消").Body(func() {
+			adjustment(c, label, &d.frames, 0, d.maxFrames)
 		})
 		if m.Ok() {
-			e.Dissolve(d.id, d.frames)
+			e.SetTransition(d.id, d.frames, d.label)
 			d.id = 0
 		}
 		if !open {
@@ -171,12 +182,19 @@ func fitRect(r geom.Rect, ratio float32) geom.Rect {
 }
 
 type canvasGesture struct {
-	id             int
-	start          geom.Point
-	style, updated edit.Style
-	label          string
-	resize         bool
-	distance       float64
+	id              int
+	start           geom.Point
+	style, updated  edit.Style
+	item            edit.Item
+	look            edit.Look
+	resize, rotate  bool
+	distance, angle float64
+	center          geom.Point
+}
+
+func rotatedPoint(center geom.Point, x, y float32, angle float64) geom.Point {
+	sn, cs := math.Sincos(angle * math.Pi / 180)
+	return geom.Pt(center.X+x*float32(cs)-y*float32(sn), center.Y+x*float32(sn)+y*float32(cs))
 }
 
 func (v *View) canvas(c *ui.Context) {
@@ -196,6 +214,7 @@ func (v *View) canvas(c *ui.Context) {
 	}
 	box.Paint(func(list *paint.List, r geom.Rect) {
 		v.canvasRect = r
+		v.canvasRotate = geom.Rect{}
 		r = geom.R(r.X+14, r.Y+14, max(0, r.W-28), max(0, r.H-28))
 		if e.Picture == nil && e.PictureSurface == nil {
 			v.Stage, v.canvasBox = geom.Rect{}, geom.Rect{}
@@ -222,12 +241,13 @@ func (v *View) canvas(c *ui.Context) {
 		v.LastDrawnSeq = e.PictureSeq
 		v.canvasBox = geom.Rect{}
 		item, ok := e.Project().Item(e.SelectedID)
-		if !ok || e.Project().Track(item.Track).Hidden || item.Kind == edit.MusicItem || e.Head < item.Start || e.Head >= item.End() {
+		if !ok || e.Project().Track(item.Track).Hidden || item.Kind == edit.MusicItem || item.Kind == edit.EffectItem || e.Head < item.Start || e.Head >= item.End() {
 			return
 		}
 		s := item.Appearance()
 		if v.canvasDrag.id == item.ID {
 			s = v.canvasDrag.updated
+			item.Look = v.canvasDrag.look
 		}
 		rw, rh := w, h
 		switch item.Kind {
@@ -240,29 +260,49 @@ func (v *View) canvas(c *ui.Context) {
 		x, y := v.Stage.X+w*(.5+float32(s.X)/100), v.Stage.Y+h*(.5+float32(s.Y)/100)
 		v.canvasBox = geom.R(x-rw/2, y-rh/2, rw, rh)
 		b := v.canvasBox
-		clipped := geom.R(b.X+1, b.Y+1, max(0, b.W-2), max(0, b.H-2))
-		if !clipped.Empty() {
-			list.Stroke(clipped, geom.Radii{}, 1.5, foreground)
-			for _, pt := range []geom.Point{geom.Pt(b.X+3, b.Y+3), geom.Pt(b.Right()-3, b.Bottom()-3)} {
-				list.Fill(geom.R(pt.X-3, pt.Y-3, 6, 6), geom.Rad(1), foreground)
-			}
+		if b.W < 2 || b.H < 2 {
+			return
 		}
+		center := b.Center()
+		angle := item.Motion(e.Head).Rotation
+		dx, dy := b.W/2-1, b.H/2-1
+		corners := [4]geom.Point{
+			rotatedPoint(center, -dx, -dy, angle), rotatedPoint(center, dx, -dy, angle),
+			rotatedPoint(center, dx, dy, angle), rotatedPoint(center, -dx, dy, angle),
+		}
+		for i, pt := range corners {
+			list.Line(pt, corners[(i+1)%len(corners)], 1.5, foreground)
+		}
+		for _, pt := range []geom.Point{corners[0], corners[2]} {
+			list.Fill(geom.R(pt.X-3, pt.Y-3, 6, 6), geom.Rad(1), foreground)
+		}
+		edge := rotatedPoint(center, 0, -dy, angle)
+		handle := rotatedPoint(center, 0, -dy-12, angle)
+		handle.X = max(v.canvasRect.X+7, min(v.canvasRect.Right()-7, handle.X))
+		handle.Y = max(v.canvasRect.Y+7, min(v.canvasRect.Bottom()-7, handle.Y))
+		v.canvasRotate = geom.R(handle.X-8, handle.Y-8, 16, 16)
+		list.Line(edge, handle, 1, foreground)
+		list.Fill(geom.R(handle.X-5, handle.Y-5, 10, 10), geom.Rad(5), accent)
 	})
 }
 
 func (v *View) canvasPointer(p input.Pointer) bool {
 	e, d := v.Editor, &v.canvasDrag
-	if p.Kind == input.Press && p.Button == input.ButtonLeft && v.canvasBox.Contains(p.Pos) {
+	onRotate := !v.canvasRotate.Empty() && v.canvasRotate.Contains(p.Pos)
+	if p.Kind == input.Press && p.Button == input.ButtonLeft && (onRotate || v.canvasBox.Contains(p.Pos)) {
 		item, ok := e.Project().Item(e.SelectedID)
 		if !ok {
 			return false
 		}
 		s := item.Appearance()
 		b := v.canvasBox
-		top := p.Pos.X-b.X < 12 && p.Pos.Y-b.Y < 12
-		bottom := b.Right()-p.Pos.X < 12 && b.Bottom()-p.Pos.Y < 12
-		*d = canvasGesture{id: item.ID, start: p.Pos, style: s, updated: s, label: item.Text,
-			resize: top || bottom, distance: max(1, math.Hypot(float64(p.Pos.X-b.Center().X), float64(p.Pos.Y-b.Center().Y)))}
+		center := b.Center()
+		local := rotatedPoint(center, p.Pos.X-center.X, p.Pos.Y-center.Y, -item.Motion(e.Head).Rotation)
+		top := math.Hypot(float64(local.X-b.X), float64(local.Y-b.Y)) < 14
+		bottom := math.Hypot(float64(b.Right()-local.X), float64(b.Bottom()-local.Y)) < 14
+		x, y := float64(p.Pos.X-center.X), float64(p.Pos.Y-center.Y)
+		*d = canvasGesture{id: item.ID, start: p.Pos, style: s, updated: s, item: item, look: item.Look,
+			rotate: onRotate, resize: top || bottom, center: center, angle: math.Atan2(y, x), distance: max(1, math.Hypot(x, y))}
 		e.Pause()
 		return true
 	}
@@ -278,7 +318,11 @@ func (v *View) canvasPointer(p input.Pointer) bool {
 		return false
 	}
 	d.updated = d.style
-	if d.resize {
+	if d.rotate {
+		angle := math.Atan2(float64(p.Pos.Y-d.center.Y), float64(p.Pos.X-d.center.X))
+		delta := math.Remainder((angle-d.angle)*180/math.Pi, 360)
+		d.look.Rotation = math.Remainder(d.item.Look.Rotation+delta, 360)
+	} else if d.resize {
 		xx := v.Stage.X + v.Stage.W*(.5+float32(d.style.X)/100)
 		yy := v.Stage.Y + v.Stage.H*(.5+float32(d.style.Y)/100)
 		f := math.Hypot(float64(p.Pos.X-xx), float64(p.Pos.Y-yy)) / d.distance
@@ -288,11 +332,11 @@ func (v *View) canvasPointer(p input.Pointer) bool {
 		d.updated.Y = max(-200, min(200, d.style.Y+int(math.Round(100*float64(p.Pos.Y-d.start.Y)/float64(v.Stage.H)))))
 	}
 	if p.Kind == input.Release {
-		id, s, label := d.id, d.updated, d.label
+		item, s, look := d.item, d.updated, d.look
 		*d = canvasGesture{}
-		e.Style(id, s, label)
+		e.SetAppearance(item, s, item.Text, look, item.Speed())
 	} else {
-		e.previewStyle(d.id, d.updated)
+		e.previewAppearance(d.id, d.updated, d.look)
 	}
 	return true
 }

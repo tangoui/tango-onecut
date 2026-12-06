@@ -4,6 +4,7 @@ package engine
 
 /*
 #include "native.h"
+#include <stdlib.h>
 */
 import "C"
 
@@ -59,8 +60,12 @@ func (s *PreviewSurface) Texture(r geom.Rect, seq uint64) paint.ExternalTexture 
 	}
 }
 
+var metalSource = metalComputeShader()
+
 func OpenComposition(width, height int) (*Composition, error) {
-	p := C.composition_open(C.int(width), C.int(height))
+	source := C.CString(metalSource)
+	defer C.free(unsafe.Pointer(source))
+	p := C.composition_open(C.int(width), C.int(height), source)
 	if p == nil {
 		return nil, errors.New("无法初始化 Metal 合成")
 	}
@@ -69,8 +74,36 @@ func OpenComposition(width, height int) (*Composition, error) {
 
 func (p *Composition) Close() { C.composition_close(p.ptr) }
 
-// Params contain the normalized position, size, color and opacity of a premultiplied RGBA layer.
-type LayerParams [12]float32
+func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
+	if len(dst) != p.width*p.height*4 {
+		return errors.New("无效的合成输出")
+	}
+	passes, err := videoPasses(layers)
+	if err != nil {
+		return err
+	}
+	for i, pass := range passes {
+		var previous C.int
+		if pass.previous {
+			previous = 1
+		}
+		for j, l := range pass.layers {
+			if err := p.Layer(j+int(previous), l.Image, l.Params); err != nil {
+				return err
+			}
+		}
+		var out *C.uint8_t
+		if i == len(passes)-1 {
+			out = bytePointer(dst)
+		}
+		u := passParameters(p.width, p.height, pass)
+		if C.composition_render_pass(p.ptr, (*C.float)(unsafe.Pointer(&u.viewport[0])), previous,
+			(*C.float)(unsafe.Pointer(&u.layers[0][0])), out) != 0 {
+			return errors.New("Metal 无法完成合成")
+		}
+	}
+	return nil
+}
 
 func (p *Composition) Layer(index int, img *image.RGBA, params LayerParams) error {
 	if img.Stride != img.Rect.Dx()*4 || C.composition_layer(p.ptr, C.int(index), bytePointer(img.Pix),

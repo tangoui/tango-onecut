@@ -65,11 +65,12 @@ func pcmLevels(ctx context.Context, path string, item edit.Item, progress func(f
 	defer f.Close()
 	buf := make([]byte, frameSamples*4)
 	levels := make([]float64, item.Duration)
+	start := int64(item.SourceStart()) * frameSamples / 100
 	for n := range levels {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if _, err := f.ReadAt(buf, int64(item.In+n)*int64(len(buf))); err != nil {
+		if err := readPCM(f, buf, (start+int64(n)*frameSamples)*4); err != nil {
 			return nil, err
 		}
 		var sum float64
@@ -128,12 +129,13 @@ func pcmWAV(ctx context.Context, src, dst string, item edit.Item, progress func(
 		return err
 	}
 	raw, mono := make([]byte, 4096*12), make([]byte, 4096*2)
+	start := int64(item.SourceStart()) * frameSamples / 100 * 4
 	for at := 0; at < n; {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		count := min(n-at, len(mono)/2)
-		if _, err := in.ReadAt(raw[:count*12], int64(item.In)*frameSamples*4+int64(at)*12); err != nil {
+		if err := readPCM(in, raw[:count*12], start+int64(at)*12); err != nil {
 			return err
 		}
 		for i := range count {

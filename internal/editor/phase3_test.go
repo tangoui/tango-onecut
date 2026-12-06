@@ -135,7 +135,7 @@ func TestPhase3NativeComposition(t *testing.T) {
 			start := v.canvasBox.Center()
 			d.Drag(start, geom.Pt(start.X+v.Stage.W*.22, start.Y-v.Stage.H*.18))
 			moved, _ = e.Project().Item(pip.ID)
-			if s := moved.Appearance(); s.Scale != 38 || s.Opacity != 72 || s.Filter != "warm" || !s.Mute || s.X < 20 {
+			if s := moved.Appearance(); s.Scale != 38 || s.Opacity != 72 || moved.Look.Filter != "warm" || !s.Mute || s.X < 20 {
 				t.Fatalf("PIP effects %+v", s)
 			}
 			corner := geom.Pt(v.canvasBox.Right()-4, v.canvasBox.Bottom()-4)

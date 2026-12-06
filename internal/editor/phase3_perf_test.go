@@ -43,6 +43,24 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if !h.Style(video.ID, style, "") {
 		t.Fatal("PIP styles")
 	}
+	effects := os.Getenv("YIJIAN_EFFECTS_PERF") == "1"
+	if effects {
+		p := h.Project()
+		first := p.Items[0]
+		if !h.Trim(first.ID, false, 120) {
+			t.Fatal("trim for transition")
+		}
+		next, ok := h.Add(first.Asset, 120, 0, 150)
+		if !ok || !h.SetTransition(next, 45, "push") {
+			t.Fatal("set performance transition")
+		}
+		for _, kind := range []string{"fringe", "grain"} {
+			id, ok := h.AddEffect(kind, 0)
+			if !ok || !h.SetEffect(id, 180, 65) {
+				t.Fatalf("set performance effect %s", kind)
+			}
+		}
+	}
 	e := NewController()
 	e.SurfacePreview = runtime.GOOS == "darwin"
 	defer e.Close()
@@ -53,6 +71,9 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if os.Getenv("YIJIAN_PHASE3_PERF") == "proxy" {
 		short = 360
 		perfFile = "editor-proxy-perf.csv"
+	}
+	if effects {
+		perfFile = "effects-" + perfFile
 	}
 	e.PreviewShort = short
 	v := &View{Editor: e}

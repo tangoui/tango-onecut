@@ -33,6 +33,10 @@ type Item struct {
 	Text     string   `json:"text,omitempty"`
 	Style    Style    `json:"style,omitzero"`
 	Matte    Matte    `json:"matte,omitzero"`
+	Look     Look     `json:"look,omitzero"`
+	Rate     int      `json:"rate,omitempty"`
+	Phase    int      `json:"phase,omitempty"`
+	Span     int      `json:"span,omitempty"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -86,10 +90,7 @@ func (p Project) Sample(frame int) (Item, int, bool) {
 	if !ok {
 		return c, 0, false
 	}
-	if c.Frozen {
-		return c, c.In, true
-	}
-	return c, c.In + frame - c.Start, true
+	return c, c.SourceAt(frame - c.Start), true
 }
 
 func migrate(name, path string, frames int, clips []Clip) Project {
@@ -115,7 +116,7 @@ func (p *Project) refreshLegacy() {
 	}
 	for _, c := range p.Items {
 		if c.Track == 0 {
-			p.Clips = append(p.Clips, Clip{c.In, c.In + c.Duration})
+			p.Clips = append(p.Clips, Clip{c.In, (c.SourceStart() + c.SourceSpan() + 99) / 100})
 		}
 	}
 }
@@ -142,6 +143,8 @@ func (p Project) validate() error {
 	ids := make(map[int]bool)
 	assets := make(map[int]Asset)
 	main := make(map[int]bool)
+	var laneKinds [MaxLanes]ItemKind
+	var laneUsed [MaxLanes]bool
 	for _, a := range p.Assets {
 		if a.ID <= 0 || a.ID >= p.NextID || ids[a.ID] || a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames {
 			return errors.New("草稿含有无效素材")
@@ -157,6 +160,10 @@ func (p Project) validate() error {
 		if c.Track != prevTrack {
 			prevEnd = 0
 		}
+		if laneUsed[c.Track] && (laneKinds[c.Track] == EffectItem) != (c.Kind == EffectItem) {
+			return errors.New("特效轨包含其他片段")
+		}
+		laneKinds[c.Track], laneUsed[c.Track] = c.Kind, true
 		if c.Start < prevEnd || (c.Track == 0 && (c.Anchor != 0 || (p.Magnet && c.Start != prevEnd))) ||
 			(c.Anchor != 0 && !main[c.Anchor]) {
 			return errors.New("片段重叠或绑定已失效")
@@ -307,13 +314,14 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 		if left {
 			low := 0
 			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
-				low = max(0, c.Start-c.In)
+				low = max(0, c.Start-c.SourceStart()/c.Speed())
 			}
 			edge = max(low, min(edge, c.End()-1))
 			delta := edge - c.Start
+			span := c.SourceSpan()
 			c.Start, c.Duration = edge, c.Duration-delta
 			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
-				c.In += delta
+				c.setSource(c.SourceStart()+delta*c.Speed(), span-delta*c.Speed())
 			}
 			if c.Track == 0 && p.Magnet {
 				c.Start = p.Items[i].Start
@@ -321,9 +329,15 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 		} else {
 			limit := MaxFrames - c.Start
 			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
-				limit = a.Frames - c.In
+				limit = (a.Frames*100 - c.SourceStart() + c.Speed() - 1) / c.Speed()
 			}
+			previous := c.Duration
 			c.Duration = max(1, min(edge-c.Start, limit))
+			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
+				if c.Duration != previous {
+					c.setSource(c.SourceStart(), min(c.Duration*c.Speed(), a.Frames*100-c.SourceStart()))
+				}
+			}
 		}
 		p.Items[i] = c
 		return h.finish(p)
@@ -343,7 +357,9 @@ func split(p *Project, i, at int) Item {
 	right.Duration = c.End() - at
 	p.Items[i].Duration = at - c.Start
 	if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
-		right.In += at - c.Start
+		used := (at - c.Start) * c.Speed()
+		p.Items[i].setSource(c.SourceStart(), used)
+		right.setSource(c.SourceStart()+used, c.SourceSpan()-used)
 	}
 	for j, child := range p.Items {
 		if child.Anchor == c.ID && child.Start >= at {
@@ -388,7 +404,7 @@ func (h *History) Freeze(id, at, duration int) bool {
 				p.Items[j].Start += duration
 			}
 		}
-		p.Items = append(p.Items, Item{ID: p.id(), Asset: c.Asset, Track: c.Track, Start: at, In: c.In + at - c.Start,
+		p.Items = append(p.Items, Item{ID: p.id(), Asset: c.Asset, Track: c.Track, Start: at, In: c.SourceAt(at - c.Start),
 			Duration: duration, Frozen: true, Anchor: c.Anchor})
 		return h.finish(p)
 	}

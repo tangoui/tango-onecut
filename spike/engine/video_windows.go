@@ -35,15 +35,16 @@ func d3dPixel() string {
 #define TEX Texture2D
 #define SAMPLE(src, uv) src.SampleLevel(filterLinear, uv, 0)
 #define MIX lerp
-cbuffer Video : register(b0) { float4 viewport; float4 params[21]; };
+cbuffer Video : register(b0) { float4 viewport; float4 params[64]; };
 SamplerState filterLinear : register(s0);
 `)
 	for i := range MaxVideoLayers {
 		fmt.Fprintf(&src, "Texture2D tex%d : register(t%d);\n", i, i)
 	}
 	src.WriteString(videoShader)
+	src.WriteString(effectShader)
 	src.WriteString("float4 main(float4 pixel : SV_Position) : SV_Target { float2 pos = pixel.xy / viewport.xy; float3 rgb = 0;\n")
-	src.WriteString(videoCalls())
+	src.WriteString(videoBody())
 	src.WriteString("return float4(rgb, 1.0); }")
 	return src.String()
 }
@@ -72,7 +73,41 @@ func openWindowComposition(ctx paint.WindowVideoContext) (windowComposition, err
 func (v *d3dVideo) Close() { C.window_video_close(v.ptr) }
 
 func (v *d3dVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) error {
-	for i, layer := range layers {
+	passes, err := videoPasses(layers)
+	if err != nil {
+		return err
+	}
+	w, h := C.uint(target.Size.X), C.uint(target.Size.Y)
+	if len(passes) > 1 {
+		if hr := C.window_video_scratch(v.ptr, w, h); hr < 0 {
+			return fmt.Errorf("D3D11 video scratch: HRESULT 0x%08x", uint32(hr))
+		}
+	}
+	for i, pass := range passes {
+		input, output := -1, -1
+		if pass.previous {
+			input = (i - 1) % 2
+		}
+		if i < len(passes)-1 {
+			output = i % 2
+		}
+		if err := v.upload(pass); err != nil {
+			return err
+		}
+		u := passParameters(target.Size.X, target.Size.Y, pass)
+		C.window_video_draw(v.ptr, C.uintptr_t(target.D3D11RTV), w, h,
+			(*C.float)(unsafe.Pointer(&u)), C.int(input), C.int(output))
+	}
+	return nil
+}
+
+func (v *d3dVideo) upload(pass videoPass) error {
+	offset := 0
+	if pass.previous {
+		offset = 1
+	}
+	for j, layer := range pass.layers {
+		i := j + offset
 		img := layer.Image
 		if v.last[i] == img {
 			continue
@@ -84,9 +119,6 @@ func (v *d3dVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) err
 		}
 		v.last[i] = img
 	}
-	clear(v.last[len(layers):])
-	u := videoParameters(target.Size.X, target.Size.Y, layers)
-	C.window_video_draw(v.ptr, C.uintptr_t(target.D3D11RTV), C.uint(target.Size.X), C.uint(target.Size.Y),
-		(*C.float)(unsafe.Pointer(&u)))
+	clear(v.last[len(pass.layers)+offset:])
 	return nil
 }

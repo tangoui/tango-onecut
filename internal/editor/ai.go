@@ -114,15 +114,23 @@ func (c *Controller) runAI(kind aiKind, locale string) {
 		if err != nil {
 			return localResult{err: err}
 		}
+		audioItem := item
+		if item.Speed() != 100 {
+			raw, err = stretchClipFile(ctx, raw, dir, item, 0, item.Duration)
+			if err != nil {
+				return localResult{err: err}
+			}
+			audioItem.In, audioItem.Phase, audioItem.Rate, audioItem.Span = 0, 0, 0, 0
+		}
 		if kind == aiSilence {
-			pauses, err := scanSilences(ctx, raw, item, progress)
+			pauses, err := scanSilences(ctx, raw, audioItem, progress)
 			return localResult{pauses: pauses, err: err}
 		}
 		wav := filepath.Join(dir, "input.wav")
-		if err := pcmWAV(ctx, raw, wav, item, func(f float64) { progress(f * .2) }); err != nil {
+		if err := pcmWAV(ctx, raw, wav, audioItem, func(f float64) { progress(f * .2) }); err != nil {
 			return localResult{err: err}
 		}
-		levels, err := pcmLevels(ctx, raw, item, func(float64) {})
+		levels, err := pcmLevels(ctx, raw, audioItem, func(float64) {})
 		if err != nil {
 			return localResult{err: err}
 		}
@@ -278,8 +286,20 @@ func (c *Controller) playCandidate(i int) {
 	start := max(r.item.Start, r.candidates[i].Start-5)
 	end := min(r.item.End(), r.candidates[i].End+5)
 	length := int64(end-start) * frameSamples
-	p, err := c.startAudio(path, []int64{int64(r.item.In+start-r.item.Start) * frameSamples, length})
+	offset := start - r.item.Start
+	source := int64(r.item.SourceStart())*frameSamples/100 + int64(offset)*frameSamples
+	if r.item.Speed() != 100 {
+		var err error
+		path, err = stretchClipFile(context.Background(), path, "", r.item, offset, end-start)
+		if err != nil {
+			c.aiStatus = err.Error()
+			return
+		}
+		c.auditionTemp, source = path, 0
+	}
+	p, err := c.startAudio(path, []int64{source, length})
 	if err != nil {
+		c.stopAudition()
 		c.aiStatus = err.Error()
 		return
 	}
@@ -290,6 +310,10 @@ func (c *Controller) stopAudition() {
 	if c.audition != nil {
 		c.audition.Close()
 		c.audition = nil
+	}
+	if c.auditionTemp != "" {
+		_ = os.Remove(c.auditionTemp)
+		c.auditionTemp = ""
 	}
 }
 

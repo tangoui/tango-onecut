@@ -53,7 +53,7 @@ func (c Item) Appearance() Style {
 }
 
 func (c Item) valid(a Asset) bool {
-	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") {
+	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") || !c.Look.valid() || !c.rateValid() {
 		return false
 	}
 	s := c.Appearance()
@@ -67,6 +67,9 @@ func (c Item) valid(a Asset) bool {
 		return false
 	}
 	switch c.Kind {
+	case EffectItem:
+		return c.Asset == 0 && c.Track > 0 && !c.Frozen && c.In == 0 && PresetIndex(Effects, c.Text) >= 0 &&
+			c.Look == (Look{Strength: c.Look.Strength})
 	case TextItem, StickerItem:
 		return c.Asset == 0 && c.Track > 0 && !c.Frozen && c.In == 0 && len(c.Text) <= 512 &&
 			(c.Kind == TextItem || c.Text == "star" || c.Text == "heart")
@@ -81,12 +84,13 @@ func (c Item) valid(a Asset) bool {
 	default:
 		return false
 	}
-	return a.ID != 0 && c.In >= 0 && c.In < a.Frames && (c.Frozen || c.Duration <= a.Frames-c.In)
+	return a.ID != 0 && c.In >= 0 && c.In < a.Frames && (c.Frozen || c.SourceSpan() <= a.Frames*100-c.SourceStart())
 }
 
 type Transition struct {
 	Left, Right int
 	Frames      int
+	Kind        string `json:"kind,omitempty"`
 }
 
 type Layer struct {
@@ -123,15 +127,12 @@ func (p Project) Scene(frame int) []Layer {
 			continue
 		}
 		state := p.Track(track)
-		src := c.In + frame - c.Start
-		if c.Frozen {
-			src = c.In
-		}
+		src := c.SourceAt(frame - c.Start)
 		if track == 0 {
 			if edge, ok := p.Transition(c.ID); ok && frame-c.Start < edge.Frames {
 				left, _ := p.Item(edge.Left)
 				alpha := float64(frame-c.Start) / float64(edge.Frames-1)
-				layers = append(layers, Layer{left, left.In + left.Duration + frame - c.Start, 1 - alpha, state, p.ItemAudible(left)}, Layer{c, src, alpha, state, p.ItemAudible(c)})
+				layers = append(layers, Layer{left, left.SourceAt(left.Duration + frame - c.Start), 1 - alpha, state, p.ItemAudible(left)}, Layer{c, src, alpha, state, p.ItemAudible(c)})
 				continue
 			}
 		}
@@ -155,7 +156,7 @@ func (p Project) transitionLimit(left, right Item) int {
 		return 0
 	}
 	asset, _ := p.Asset(left.Asset)
-	limit := min(90, right.Duration, asset.Frames-left.In-left.Duration)
+	limit := min(90, right.Duration, (asset.Frames*100-left.SourceStart())/left.Speed()-left.Duration)
 	if limit < 2 {
 		return 0
 	}
@@ -178,7 +179,7 @@ func (p Project) validateScene() error {
 	for _, t := range p.Transitions {
 		l, _ := p.Item(t.Left)
 		r, _ := p.Item(t.Right)
-		if seen[t.Right] || t.Frames < 2 || t.Frames > p.transitionLimit(l, r) {
+		if seen[t.Right] || PresetIndex(TransitionKinds, t.Kind) < 0 || t.Frames < 2 || t.Frames > p.transitionLimit(l, r) {
 			return errors.New("转场超出相邻素材余量")
 		}
 		seen[t.Right] = true
@@ -213,6 +214,10 @@ func (h *History) Style(id int, s Style, label string) bool {
 }
 
 func (h *History) Dissolve(right, frames int) bool {
+	return h.SetTransition(right, frames, "")
+}
+
+func (h *History) SetTransition(right, frames int, kind string) bool {
 	p := h.Project()
 	r, ok := p.Item(right)
 	if !ok {
@@ -224,7 +229,7 @@ func (h *History) Dissolve(right, frames int) bool {
 	}
 	p.Transitions = slices.DeleteFunc(p.Transitions, func(t Transition) bool { return t.Right == right })
 	if frames != 0 {
-		p.Transitions = append(p.Transitions, Transition{left.ID, right, frames})
+		p.Transitions = append(p.Transitions, Transition{Left: left.ID, Right: right, Frames: frames, Kind: kind})
 	}
 	return h.finish(p)
 }

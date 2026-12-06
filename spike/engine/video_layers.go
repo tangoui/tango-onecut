@@ -2,20 +2,120 @@
 
 package engine
 
-import "image"
+import (
+	"errors"
+	"image"
+)
 
-const MaxVideoLayers = 7
+const MaxVideoLayers = 8
+
+type LayerParams [32]float32
 
 type VideoLayer struct {
 	Image  *image.RGBA
 	Params LayerParams
+	Effect VideoEffect
 }
 
-func (c *Composition) Compose(layers []VideoLayer, dst []byte) error {
+type EffectKind uint8
+
+const (
+	EffectBlur EffectKind = iota + 1
+	EffectMosaic
+	EffectVignette
+	EffectLetterbox
+	EffectFlash
+	EffectShake
+	EffectFringe
+	EffectGrain
+	EffectWhite
+	EffectBlack
+)
+
+type VideoEffect struct {
+	Kind     EffectKind
+	Strength float32
+	Frame    int
+}
+
+type videoPass struct {
+	layers   []VideoLayer
+	previous bool
+	effect   VideoEffect
+}
+
+var fullFrame = LayerParams{.5, .5, 1, 1, 1, 1}
+
+func videoPasses(layers []VideoLayer) ([]videoPass, error) {
+	if len(layers) > MaxVideoLayers {
+		return nil, errors.New("合成图层超出上限")
+	}
+	passes := make([]videoPass, 0, 1)
+	start := 0
+	for i, layer := range layers {
+		if layer.Effect.Kind == 0 {
+			continue
+		}
+		if i > start || len(passes) == 0 {
+			passes = append(passes, videoPass{layers: layers[start:i], previous: len(passes) > 0})
+		}
+		passes = append(passes, videoPass{previous: true, effect: layer.Effect})
+		start = i + 1
+	}
+	if start < len(layers) || len(passes) == 0 {
+		passes = append(passes, videoPass{layers: layers[start:], previous: len(passes) > 0})
+	}
+	return passes, nil
+}
+
+type layerCompositor interface {
+	Layer(int, *image.RGBA, LayerParams) error
+	Render(int, []byte) error
+}
+
+func compose(c layerCompositor, layers []VideoLayer, dst []byte) error {
 	for i, layer := range layers {
 		if err := c.Layer(i, layer.Image, layer.Params); err != nil {
 			return err
 		}
 	}
 	return c.Render(len(layers), dst)
+}
+
+func (c *CPUComposition) Compose(layers []VideoLayer, dst []byte) error {
+	passes, err := videoPasses(layers)
+	if err != nil {
+		return err
+	}
+	if len(passes) == 1 {
+		return compose(c, layers, dst)
+	}
+	size := image.Pt(c.width, c.height)
+	if len(dst) != c.width*c.height*4 {
+		return errors.New("无效的合成输出")
+	}
+	var previous *image.RGBA
+	for i, pass := range passes {
+		out := &image.RGBA{Rect: image.Rectangle{Max: size}, Stride: size.X * 4, Pix: dst}
+		if i < len(passes)-1 {
+			slot := i % len(c.scratch)
+			if c.scratch[slot] == nil {
+				c.scratch[slot] = image.NewRGBA(out.Rect)
+			}
+			out = c.scratch[slot]
+		}
+		if pass.effect.Kind != 0 {
+			renderEffect(previous, out, pass.effect)
+		} else {
+			batch := pass.layers
+			if pass.previous {
+				batch = append([]VideoLayer{{Image: previous, Params: fullFrame}}, batch...)
+			}
+			if err := compose(c, batch, out.Pix); err != nil {
+				return err
+			}
+		}
+		previous = out
+	}
+	return nil
 }

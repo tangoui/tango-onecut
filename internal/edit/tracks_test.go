@@ -85,7 +85,7 @@ func TestTrackStateEvaluationUndoAndSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, _, err = Load(path)
-	if err != nil || loaded.Version != 5 || loaded.Track(0) != (TrackState{}) ||
+	if err != nil || loaded.Version != Version || loaded.Track(0) != (TrackState{}) ||
 		!loaded.Scene(0)[0].Visible() || !loaded.Scene(0)[0].Audible() {
 		t.Fatalf("v4 migration: %+v %v", loaded, err)
 	}

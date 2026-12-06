@@ -25,9 +25,12 @@ type rasterKey struct {
 
 type sceneRenderer struct {
 	w, h       int
-	compositor *engine.Composition
-	rasters    map[rasterKey]*image.RGBA
-	mattes     map[string]*matteCache
+	compositor interface {
+		Compose([]engine.VideoLayer, []byte) error
+		Close()
+	}
+	rasters map[rasterKey]*image.RGBA
+	mattes  map[string]*matteCache
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -88,15 +91,31 @@ func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
 		}
 	}
 	if r.compositor == nil {
-		var err error
-		r.compositor, err = engine.OpenComposition(w, h)
-		if err != nil {
-			return nil, err
+		gpu, err := engine.OpenComposition(w, h)
+		if err == nil {
+			r.compositor = gpu
+		} else {
+			cpu, fallback := engine.OpenCPUComposition(w, h)
+			if fallback != nil {
+				return nil, errors.Join(err, fallback)
+			}
+			r.compositor = cpu
 		}
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	if err := r.compositor.Compose(s.layers, dst.Pix); err != nil {
-		return nil, err
+		if _, cpu := r.compositor.(*engine.CPUComposition); cpu {
+			return nil, err
+		}
+		fallback, openErr := engine.OpenCPUComposition(w, h)
+		if openErr != nil {
+			return nil, errors.Join(err, openErr)
+		}
+		r.compositor.Close()
+		r.compositor = fallback
+		if fallbackErr := fallback.Compose(s.layers, dst.Pix); fallbackErr != nil {
+			return nil, errors.Join(err, fallbackErr)
+		}
 	}
 	return dst, nil
 }
@@ -106,20 +125,33 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 	r.reset(w, h)
 	scene := project.Scene(frame)
 	var visual []edit.Layer
+	var effects []edit.Layer
 	for _, l := range scene {
 		if l.Visible() {
-			visual = append(visual, l)
+			if l.Item.Kind == edit.EffectItem {
+				effects = append(effects, l)
+			} else {
+				visual = append(visual, l)
+			}
 		}
 	}
 	if c, ok := project.CaptionAt(frame); ok {
 		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text,
 			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, Y: 37}}, Mix: 1})
 	}
-	result := preparedScene{size: image.Pt(w, h), pts: -1, layers: make([]engine.VideoLayer, 0, len(visual))}
-	dissolve := len(visual) > 1 && visual[0].Item.Track == 0 && visual[1].Item.Track == 0
-	for _, layer := range visual {
+	result := preparedScene{size: image.Pt(w, h), pts: -1, layers: make([]engine.VideoLayer, 0, len(visual)+len(effects))}
+	var transition edit.Transition
+	progress := float32(0)
+	if len(visual) > 1 && visual[0].Item.Track == 0 && visual[1].Item.Track == 0 {
+		transition, _ = project.Transition(visual[1].Item.ID)
+		progress = float32(visual[1].Mix)
+	}
+	for i, layer := range visual {
 		c, s := layer.Item, layer.Item.Appearance()
-		if layer.Mix == 0 || s.Opacity == 0 {
+		if i == 2 && (transition.Kind == "white" || transition.Kind == "black") {
+			result.layers = append(result.layers, flashTransition(transition.Kind, progress))
+		}
+		if s.Opacity == 0 {
 			continue
 		}
 		var img *image.RGBA
@@ -168,7 +200,8 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 		if img == nil {
 			continue
 		}
-		scale := float64(s.Scale) / 100
+		motion := c.Motion(frame)
+		scale := float64(s.Scale) / 100 * motion.Scale
 		width, height := 1.0, 1.0
 		if c.Kind != "" {
 			width = float64(img.Rect.Dx()) / float64(w)
@@ -177,26 +210,27 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 			ratio := float64(img.Rect.Dx()*h) / float64(img.Rect.Dy()*w)
 			width, height = min(1, ratio), min(1, 1/ratio)
 		}
-		saturation := float32(s.Saturation) / 100
-		if s.Filter == "mono" {
-			saturation = 0
-		}
-		warm, grade, add := float32(0), float32(0), float32(0)
-		if s.Filter == "warm" {
-			warm = 1
-		}
-		if warm != 0 || saturation != 1 || s.Light != 0 {
-			grade = 1
-		}
-		if dissolve && c.Track == 0 {
-			add = 1
-		}
 		params := engine.LayerParams{
-			.5 + float32(s.X)/100, .5 + float32(s.Y)/100, float32(scale * width), float32(scale * height),
-			float32(float64(s.Opacity) / 100 * layer.Mix), saturation, float32(s.Light) / 200, warm,
-			add, grade, 0, 0,
+			.5 + float32(float64(s.X)/100+motion.X), .5 + float32(float64(s.Y)/100+motion.Y), float32(scale * width), float32(scale * height),
+			float32(float64(s.Opacity) / 100 * motion.Opacity), float32(s.Saturation) / 100, float32(s.Light) / 200,
+		}
+		applyLook(&params, c.Look, s.Filter, motion.Rotation)
+		if i < 2 && transition.Frames > 0 {
+			applyTransition(&params, transition.Kind, progress, i == 1)
+		}
+		if params[4] == 0 {
+			continue
 		}
 		result.layers = append(result.layers, engine.VideoLayer{Image: img, Params: params})
+	}
+	if len(visual) == 2 && (transition.Kind == "white" || transition.Kind == "black") {
+		result.layers = append(result.layers, flashTransition(transition.Kind, progress))
+	}
+	for _, layer := range effects {
+		c := layer.Item
+		if c.Look.Strength > 0 {
+			result.layers = append(result.layers, effectLayer(c.Text, c.Look.Strength, frame-c.Start))
+		}
 	}
 	return result, nil
 }

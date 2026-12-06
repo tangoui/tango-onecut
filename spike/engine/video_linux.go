@@ -44,6 +44,10 @@ type glVideo struct {
 	texSubImage2D      func(uint32, int32, int32, int32, int32, int32, uint32, uint32, unsafe.Pointer)
 	pixelStorei        func(uint32, int32)
 	bindFramebuffer    func(uint32, uint32)
+	genFramebuffers    func(int32, *uint32)
+	deleteFramebuffers func(int32, *uint32)
+	framebufferTexture func(uint32, uint32, uint32, uint32, int32)
+	framebufferStatus  func(uint32) uint32
 	viewport           func(int32, int32, int32, int32)
 	drawArrays         func(uint32, int32, int32)
 	getError           func() uint32
@@ -53,6 +57,9 @@ type glVideo struct {
 	textures                  [MaxVideoLayers]uint32
 	sizes                     [MaxVideoLayers]image.Point
 	last                      [MaxVideoLayers]*image.RGBA
+	scratch                   [2]uint32
+	fbos                      [2]uint32
+	scratchSize               image.Point
 }
 
 const glVertex = `#version 330 core
@@ -72,15 +79,16 @@ func glFragment() string {
 #define SAMPLE(src, uv) texture(src, uv)
 #define MIX mix
 uniform vec4 viewport;
-uniform vec4 params[21];
+uniform vec4 params[64];
 out vec4 outputColor;
 `)
 	for i := range MaxVideoLayers {
 		fmt.Fprintf(&src, "uniform sampler2D tex%d;\n", i)
 	}
 	src.WriteString(videoShader)
+	src.WriteString(effectShader)
 	src.WriteString("void main() { vec2 pos = gl_FragCoord.xy / viewport.xy; vec3 rgb = vec3(0);\n")
-	src.WriteString(videoCalls())
+	src.WriteString(videoBody())
 	src.WriteString("outputColor = vec4(rgb, 1.0); }")
 	return src.String()
 }
@@ -108,6 +116,8 @@ func openWindowComposition(ctx paint.WindowVideoContext) (windowComposition, err
 		{"glBindTexture", &g.bindTexture}, {"glTexParameteri", &g.texParameteri},
 		{"glTexImage2D", &g.texImage2D}, {"glTexSubImage2D", &g.texSubImage2D},
 		{"glPixelStorei", &g.pixelStorei}, {"glBindFramebuffer", &g.bindFramebuffer},
+		{"glGenFramebuffers", &g.genFramebuffers}, {"glDeleteFramebuffers", &g.deleteFramebuffers},
+		{"glFramebufferTexture2D", &g.framebufferTexture}, {"glCheckFramebufferStatus", &g.framebufferStatus},
 		{"glViewport", &g.viewport}, {"glDrawArrays", &g.drawArrays}, {"glGetError", &g.getError},
 	} {
 		proc := ctx.GLProc(entry.name)
@@ -170,6 +180,10 @@ func (g *glVideo) shader(kind uint32, source string) (uint32, error) {
 }
 
 func (g *glVideo) Close() {
+	if g.fbos[0] != 0 {
+		g.deleteFramebuffers(2, &g.fbos[0])
+		g.deleteTextures(2, &g.scratch[0])
+	}
 	g.deleteTextures(MaxVideoLayers, &g.textures[0])
 	g.deleteVertexArrays(1, &g.vao)
 	g.deleteProgram(g.program)
@@ -183,7 +197,71 @@ const (
 )
 
 func (g *glVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) error {
-	for i, layer := range layers {
+	passes, err := videoPasses(layers)
+	if err != nil {
+		return err
+	}
+	if len(passes) > 1 {
+		if err := g.prepareScratch(target.Size); err != nil {
+			return err
+		}
+	}
+	for i, pass := range passes {
+		framebuffer := target.GLFramebuffer
+		if i < len(passes)-1 {
+			framebuffer = g.fbos[i%2]
+		}
+		var previous uint32
+		if pass.previous {
+			previous = g.scratch[(i-1)%2]
+		}
+		g.drawPass(framebuffer, target.Size, pass, previous)
+	}
+	if code := g.getError(); code != 0 {
+		return fmt.Errorf("OpenGL video draw: %#x", code)
+	}
+	return nil
+}
+
+func (g *glVideo) initTexture(size image.Point, pixels unsafe.Pointer) {
+	g.texParameteri(glTexture2D, 0x2800, 0x2601) // GL_TEXTURE_MAG_FILTER = GL_LINEAR
+	g.texParameteri(glTexture2D, 0x2801, 0x2601) // GL_TEXTURE_MIN_FILTER = GL_LINEAR
+	g.texParameteri(glTexture2D, 0x2802, 0x812f) // GL_TEXTURE_WRAP_S = GL_CLAMP_TO_EDGE
+	g.texParameteri(glTexture2D, 0x2803, 0x812f) // GL_TEXTURE_WRAP_T = GL_CLAMP_TO_EDGE
+	g.texImage2D(glTexture2D, 0, 0x8058, int32(size.X), int32(size.Y), 0, glRGBA, glUnsignedByte, pixels)
+}
+
+func (g *glVideo) prepareScratch(size image.Point) error {
+	if g.scratchSize == size {
+		return nil
+	}
+	if g.fbos[0] == 0 {
+		g.genFramebuffers(2, &g.fbos[0])
+		g.genTextures(2, &g.scratch[0])
+	}
+	g.activeTexture(0x84c0)
+	for i, texture := range g.scratch {
+		g.bindTexture(glTexture2D, texture)
+		g.initTexture(size, nil)
+		g.bindFramebuffer(0x8d40, g.fbos[i])
+		g.framebufferTexture(0x8d40, 0x8ce0, glTexture2D, texture, 0)
+		if status := g.framebufferStatus(0x8d40); status != 0x8cd5 {
+			return fmt.Errorf("OpenGL video framebuffer: %#x", status)
+		}
+	}
+	g.scratchSize = size
+	return nil
+}
+
+func (g *glVideo) drawPass(framebuffer uint32, size image.Point, pass videoPass, previous uint32) {
+	offset := 0
+	if pass.previous {
+		offset = 1
+		g.activeTexture(0x84c0)
+		g.bindTexture(glTexture2D, previous)
+	}
+	for j, layer := range pass.layers {
+		i := j + offset
 		img := layer.Image
 		size := img.Rect.Size()
 		w, h := int32(size.X), int32(size.Y)
@@ -194,29 +272,21 @@ func (g *glVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) erro
 		}
 		g.pixelStorei(glUnpackRowLength, int32(img.Stride/4))
 		if g.sizes[i] != size {
-			g.texParameteri(glTexture2D, 0x2800, 0x2601) // GL_TEXTURE_MAG_FILTER = GL_LINEAR
-			g.texParameteri(glTexture2D, 0x2801, 0x2601) // GL_TEXTURE_MIN_FILTER = GL_LINEAR
-			g.texParameteri(glTexture2D, 0x2802, 0x812f) // GL_TEXTURE_WRAP_S = GL_CLAMP_TO_EDGE
-			g.texParameteri(glTexture2D, 0x2803, 0x812f) // GL_TEXTURE_WRAP_T = GL_CLAMP_TO_EDGE
-			g.texImage2D(glTexture2D, 0, 0x8058, w, h, 0, glRGBA, glUnsignedByte, unsafe.Pointer(&img.Pix[0]))
+			g.initTexture(size, unsafe.Pointer(&img.Pix[0]))
 			g.sizes[i] = size
 		} else {
 			g.texSubImage2D(glTexture2D, 0, 0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&img.Pix[0]))
 		}
 		g.last[i] = img
 	}
-	clear(g.last[len(layers):])
+	clear(g.last[len(pass.layers)+offset:])
 	g.pixelStorei(glUnpackRowLength, 0)
-	g.bindFramebuffer(0x8d40, target.GLFramebuffer) // GL_FRAMEBUFFER
-	g.viewport(0, 0, int32(target.Size.X), int32(target.Size.Y))
+	g.bindFramebuffer(0x8d40, framebuffer) // GL_FRAMEBUFFER
+	g.viewport(0, 0, int32(size.X), int32(size.Y))
 	g.useProgram(g.program)
 	g.bindVertexArray(g.vao)
-	u := videoParameters(target.Size.X, target.Size.Y, layers)
+	u := passParameters(size.X, size.Y, pass)
 	g.uniform4fv(g.viewUniform, 1, &u.viewport[0])
-	g.uniform4fv(g.layerUniform, MaxVideoLayers*3, &u.layers[0][0])
+	g.uniform4fv(g.layerUniform, MaxVideoLayers*8, &u.layers[0][0])
 	g.drawArrays(4, 0, 3) // GL_TRIANGLES
-	if code := g.getError(); code != 0 {
-		return fmt.Errorf("OpenGL video draw: %#x", code)
-	}
-	return nil
 }

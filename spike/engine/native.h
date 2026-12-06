@@ -42,10 +42,12 @@ int export_audio_stereo(Exporter *e, const int16_t *pcm, int count);
 int export_finish(Exporter *e);
 
 typedef struct Composition Composition;
-Composition *composition_open(int width, int height);
+Composition *composition_open(int width, int height, const char *shader);
 void composition_close(Composition *p);
 int composition_layer(Composition *p, int index, const uint8_t *pixels, int width, int height, const float *params);
 int composition_render(Composition *p, int layers, uint8_t *rgba);
+int composition_render_pass(Composition *p, const float *viewport, int previous,
+                            const float *params, uint8_t *rgba);
 
 typedef struct AudioReader AudioReader;
 AudioReader *audio_open(const char *path, int *err);

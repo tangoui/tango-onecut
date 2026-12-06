@@ -9,14 +9,20 @@
 #include <string.h>
 #include "video_windows.h"
 
-#define LAYERS 7
-#define VIDEO_CONSTANT_BYTES (16 + LAYERS * 48)
+#define LAYERS 8
+#define VIDEO_CONSTANT_BYTES (16 + LAYERS * 128)
 
 typedef struct {
     ID3D11Texture2D *texture;
     ID3D11ShaderResourceView *view;
     unsigned w, h;
 } VideoLayer;
+
+typedef struct {
+    ID3D11Texture2D *texture;
+    ID3D11ShaderResourceView *view;
+    ID3D11RenderTargetView *target;
+} VideoScratch;
 
 struct WindowVideo {
     ID3D11Device *device;
@@ -26,6 +32,8 @@ struct WindowVideo {
     ID3D11Buffer *params;
     ID3D11SamplerState *sampler;
     VideoLayer layers[LAYERS];
+    VideoScratch scratch[2];
+    unsigned scratch_w, scratch_h;
 };
 
 static void layer_close(VideoLayer *layer) {
@@ -34,8 +42,20 @@ static void layer_close(VideoLayer *layer) {
     memset(layer, 0, sizeof(*layer));
 }
 
+static void scratch_close(WindowVideo *v) {
+    for (int i=0;i<2;i++) {
+        VideoScratch *s=&v->scratch[i];
+        if (s->target) ID3D11RenderTargetView_Release(s->target);
+        if (s->view) ID3D11ShaderResourceView_Release(s->view);
+        if (s->texture) ID3D11Texture2D_Release(s->texture);
+    }
+    memset(v->scratch,0,sizeof(v->scratch));
+    v->scratch_w=v->scratch_h=0;
+}
+
 void window_video_close(WindowVideo *v) {
     if (!v) return;
+    scratch_close(v);
     for (unsigned i = 0; i < LAYERS; ++i) layer_close(&v->layers[i]);
     if (v->sampler) ID3D11SamplerState_Release(v->sampler);
     if (v->params) ID3D11Buffer_Release(v->params);
@@ -137,12 +157,39 @@ long window_video_upload(WindowVideo *v, unsigned index, unsigned w, unsigned h,
     return S_OK;
 }
 
-void window_video_draw(WindowVideo *v, uintptr_t rtv, unsigned w, unsigned h, const float *uniforms) {
+long window_video_scratch(WindowVideo *v, unsigned w, unsigned h) {
+    if (v->scratch_w==w && v->scratch_h==h) return S_OK;
+    scratch_close(v);
+    D3D11_TEXTURE2D_DESC desc = {0};
+    desc.Width=w;
+    desc.Height=h;
+    desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+    desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.Usage=D3D11_USAGE_DEFAULT;
+    desc.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
+    for (int i=0;i<2;i++) {
+        VideoScratch *s=&v->scratch[i];
+        HRESULT hr=ID3D11Device_CreateTexture2D(v->device,&desc,NULL,&s->texture);
+        if (SUCCEEDED(hr)) hr=ID3D11Device_CreateShaderResourceView(v->device,(ID3D11Resource *)s->texture,NULL,&s->view);
+        if (SUCCEEDED(hr)) hr=ID3D11Device_CreateRenderTargetView(v->device,(ID3D11Resource *)s->texture,NULL,&s->target);
+        if (FAILED(hr)) {
+            scratch_close(v);
+            return hr;
+        }
+    }
+    v->scratch_w=w;
+    v->scratch_h=h;
+    return S_OK;
+}
+
+void window_video_draw(WindowVideo *v, uintptr_t rtv, unsigned w, unsigned h, const float *uniforms,
+                       int input, int output) {
     ID3D11DeviceContext *ctx = v->context;
-    ID3D11RenderTargetView *target = (ID3D11RenderTargetView *)rtv;
+    ID3D11RenderTargetView *target = output<0 ? (ID3D11RenderTargetView *)rtv : v->scratch[output].target;
     ID3D11ShaderResourceView *views[LAYERS] = {0};
     unsigned count = (unsigned)uniforms[2];
     for (unsigned i = 0; i < count; ++i) views[i] = v->layers[i].view;
+    if (input>=0) views[0]=v->scratch[input].view;
     D3D11_VIEWPORT viewport = {0, 0, (float)w, (float)h, 0, 1};
     ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)v->params, 0, NULL, uniforms, 0, 0);
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &target, NULL);
@@ -154,4 +201,8 @@ void window_video_draw(WindowVideo *v, uintptr_t rtv, unsigned w, unsigned h, co
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &v->sampler);
     ID3D11DeviceContext_PSSetConstantBuffers(ctx, 0, 1, &v->params);
     ID3D11DeviceContext_Draw(ctx, 3, 0);
+    if (input>=0) {
+        ID3D11ShaderResourceView *none=NULL;
+        ID3D11DeviceContext_PSSetShaderResources(ctx,0,1,&none);
+    }
 }

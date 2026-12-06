@@ -69,6 +69,7 @@ type View struct {
 	statusUntil   time.Time
 	canvasDrag    canvasGesture
 	canvasBox     geom.Rect
+	canvasRotate  geom.Rect
 	aiLocale      string
 	captionEdit   *captionEdit
 	matteEdit     *matteEdit
@@ -226,6 +227,9 @@ func (v *View) Page(c *ui.Context) {
 }
 
 func itemName(p edit.Project, item edit.Item) string {
+	if item.Kind == edit.EffectItem {
+		return presetName(edit.Effects, item.Text)
+	}
 	if a, ok := p.Asset(item.Asset); ok {
 		return filepath.Base(a.Path)
 	}

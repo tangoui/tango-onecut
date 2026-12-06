@@ -1,4 +1,4 @@
-//go:build cgo && (windows || (linux && !android))
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package engine
 
@@ -9,34 +9,37 @@ import (
 	"sync"
 )
 
-type LayerParams [12]float32
-
 type sample struct {
 	lo, hi int
 	weight float32
 }
 
 type cpuLayer struct {
-	img    *image.RGBA
-	p      LayerParams
-	x, y   []sample
-	x0, x1 int
-	direct bool
+	img      *image.RGBA
+	p        LayerParams
+	x, y     []sample
+	x0, x1   int
+	direct   bool
+	extended bool
 }
 
-type Composition struct {
+type CPUComposition struct {
 	width, height int
-	layers        [7]cpuLayer
+	layers        [MaxVideoLayers]cpuLayer
+	scratch       [2]*image.RGBA
 }
 
-func OpenComposition(width, height int) (*Composition, error) {
+func OpenCPUComposition(width, height int) (*CPUComposition, error) {
 	if width <= 0 || height <= 0 {
 		return nil, errors.New("无效的合成画布")
 	}
-	return &Composition{width: width, height: height}, nil
+	return &CPUComposition{width: width, height: height}, nil
 }
 
-func (c *Composition) Close() { clear(c.layers[:]) }
+func (c *CPUComposition) Close() {
+	clear(c.layers[:])
+	clear(c.scratch[:])
+}
 
 func axis(samples []sample, dst, src int, center, size float32) []sample {
 	if cap(samples) < dst {
@@ -62,7 +65,7 @@ func axis(samples []sample, dst, src int, center, size float32) []sample {
 	return samples
 }
 
-func (c *Composition) Layer(index int, img *image.RGBA, params LayerParams) error {
+func (c *CPUComposition) Layer(index int, img *image.RGBA, params LayerParams) error {
 	if index < 0 || index >= len(c.layers) || img.Rect.Empty() {
 		return errors.New("无效的合成图层")
 	}
@@ -70,6 +73,9 @@ func (c *Composition) Layer(index int, img *image.RGBA, params LayerParams) erro
 	layer.x = axis(layer.x, c.width, img.Rect.Dx(), params[0], params[2])
 	layer.y = axis(layer.y, c.height, img.Rect.Dy(), params[1], params[3])
 	layer.img, layer.p = img, params
+	legacy := params
+	clear(legacy[10:])
+	layer.extended = params != legacy
 	layer.x0, layer.x1 = 0, len(layer.x)
 	for layer.x0 < layer.x1 && layer.x[layer.x0].lo < 0 {
 		layer.x0++
@@ -79,7 +85,7 @@ func (c *Composition) Layer(index int, img *image.RGBA, params LayerParams) erro
 	}
 	layer.direct = img.Rect.Size() == image.Pt(c.width, c.height) &&
 		params[0] == .5 && params[1] == .5 && params[2] == 1 && params[3] == 1 &&
-		params[4] == 1 && params[9] <= .5
+		params[4] == 1 && params[9] <= .5 && !layer.extended
 	return nil
 }
 
@@ -115,7 +121,7 @@ func (l *cpuLayer) over(out *[3]float32, x, y int) {
 	}
 }
 
-func (c *Composition) Render(count int, dst []byte) error {
+func (c *CPUComposition) Render(count int, dst []byte) error {
 	if count < 0 || count > len(c.layers) || len(dst) != c.width*c.height*4 {
 		return errors.New("无效的合成输出")
 	}
@@ -141,7 +147,7 @@ func (c *Composition) Render(count int, dst []byte) error {
 	return nil
 }
 
-func (c *Composition) renderRow(row []byte, y, first, count int) {
+func (c *CPUComposition) renderRow(row []byte, y, first, count int) {
 	if first == 1 {
 		base := c.layers[0].img
 		copy(row, base.Pix[y*base.Stride:][:len(row)])
@@ -154,10 +160,16 @@ func (c *Composition) renderRow(row []byte, y, first, count int) {
 
 	// Only visit pixels within the active layers on this scanline. Composite
 	// in float until the final store so multiple translucent layers round once.
-	var active [7]*cpuLayer
+	var active [MaxVideoLayers]*cpuLayer
 	n, lo, hi := 0, c.width, 0
 	for i := first; i < count; i++ {
 		layer := &c.layers[i]
+		if layer.extended {
+			active[n] = layer
+			n++
+			lo, hi = 0, c.width
+			continue
+		}
 		if layer.y[y].lo < 0 || layer.x0 == layer.x1 {
 			continue
 		}
@@ -169,7 +181,11 @@ func (c *Composition) renderRow(row []byte, y, first, count int) {
 		p := (*[4]byte)(row[x*4:])
 		rgb := [3]float32{float32(p[0]), float32(p[1]), float32(p[2])}
 		for _, layer := range active[:n] {
-			layer.over(&rgb, x, y)
+			if layer.extended {
+				layer.overExtended(&rgb, x, y, c.width, c.height)
+			} else {
+				layer.over(&rgb, x, y)
+			}
 		}
 		for i, component := range rgb {
 			p[i] = byte(float64(min(255, max(0, component))) + .5)

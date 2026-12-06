@@ -141,7 +141,8 @@ func (h *History) RemoveRanges(ranges []Interval) bool {
 			}
 			part.Start, part.Duration = mapTime(a), b-a
 			if !part.Frozen && (part.Kind == "" || part.Kind == MusicItem) {
-				part.In += a - c.Start
+				offset := (a - c.Start) * c.Speed()
+				part.setSource(c.SourceStart()+offset, min(part.Duration*c.Speed(), c.SourceSpan()-offset))
 			}
 			byID[c.ID] = append(byID[c.ID], fragment{Interval{a, b}, part})
 		}
