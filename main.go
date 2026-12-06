@@ -35,11 +35,14 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 		if path != "" && !strings.HasSuffix(strings.ToLower(path), ".yijian") {
 			path += ".yijian"
 		}
-	case editor.OpenDraft, editor.ImportVideo:
+	case editor.OpenDraft, editor.ImportVideo, editor.RelinkVideo:
 		opts.Title = "打开草稿"
 		opts.Filters = []dialog.FileFilter{{Name: "一剪草稿", Patterns: []string{"*.yijian"}}}
-		if action == editor.ImportVideo {
+		if action == editor.ImportVideo || action == editor.RelinkVideo {
 			opts.Title = "导入带声音的视频"
+			if action == editor.RelinkVideo {
+				opts.Title = "重定位素材"
+			}
 			opts.Filters = []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}}
 		}
 		var paths []string
@@ -84,6 +87,16 @@ func main() {
 			return
 		}
 		view.Pick = func(action editor.FileAction) (string, error) { return pickFile(app, surface, view, action) }
+		view.PickVideos = func() ([]string, error) {
+			paths, err := dialog.Open(app, dialog.FileOptions{
+				Parent: surface, Title: "导入带声音的视频", Multiple: true,
+				Filters: []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}},
+			})
+			if errors.Is(err, dialog.ErrCanceled) {
+				return nil, nil
+			}
+			return paths, err
+		}
 		controller.SetWake(runner.Invalidate)
 		for key, action := range map[string]func(){
 			"CmdOrCtrl+B":       controller.Split,
@@ -93,6 +106,8 @@ func main() {
 			"Backspace":         controller.Delete,
 			"Delete":            controller.Delete,
 			"Space":             controller.PlayPause,
+			"Q":                 func() { controller.CutEdge(true) },
+			"W":                 func() { controller.CutEdge(false) },
 			"Left":              func() { controller.Seek(controller.Head - 1) },
 			"Right":             func() { controller.Seek(controller.Head + 1) },
 		} {

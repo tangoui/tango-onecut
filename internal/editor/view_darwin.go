@@ -24,13 +24,18 @@ const (
 	OpenDraft
 	ImportVideo
 	ExportVideo
+	RelinkVideo
 )
 
 type View struct {
 	Editor       *Controller
 	Pick         func(FileAction) (string, error)
+	PickVideos   func() ([]string, error)
 	LastDrawnSeq uint64
 	Stage        geom.Rect
+	relinkAsset  int
+	timelineUI   trackView
+	snapOff      bool
 }
 
 var (
@@ -49,6 +54,14 @@ func Theme() *theme.Theme {
 func (v *View) Choose(action FileAction) {
 	e := v.Editor
 	e.Pause()
+	if action == ImportVideo && v.PickVideos != nil {
+		paths, err := v.PickVideos()
+		if err == nil {
+			err = e.ImportVideos(paths)
+		}
+		e.SetError(err)
+		return
+	}
 	path, err := v.Pick(action)
 	if err != nil {
 		e.SetError(err)
@@ -66,6 +79,11 @@ func (v *View) Choose(action FileAction) {
 		err = e.Import(path)
 	case ExportVideo:
 		e.StartExport(path)
+	case RelinkVideo:
+		err = e.Relink(v.relinkAsset, path)
+	}
+	if err == nil && (action == NewDraft || action == OpenDraft) {
+		v.timelineUI = trackView{}
 	}
 	e.SetError(err)
 }
@@ -102,7 +120,13 @@ func (v *View) Page(c *ui.Context) {
 				button(c, "取消导出", lucide.X, false, e.CancelExport)
 			}, layout.Middle(), layout.PadVH(7, 14), layout.Gap(10)).Bg(panel)
 		}
-		ui.Row(c, func() { ui.Text(c, e.Status) }, layout.PadVH(5, 14), layout.H(31)).Bg(panel)
+		ui.Row(c, func() {
+			ui.Text(c, e.Status)
+			if e.Project().HasSecondary() {
+				ui.Spacer(c)
+				ui.Text(c, "副轨含片段，暂不能导出")
+			}
+		}, layout.PadVH(5, 14), layout.H(31)).Bg(panel)
 	}, layout.Fill(), layout.Gap(2)).Bg(backdrop)
 }
 
@@ -117,7 +141,7 @@ func (v *View) toolbar(c *ui.Context) {
 			ui.Text(c, name)
 		}
 		ui.Spacer(c)
-		if ui.Button(c, "导出").Primary().Icon(lucide.Download).Disabled(e.Length == 0 || e.Exporting()).Clicked() {
+		if ui.Button(c, "导出").Primary().Icon(lucide.Download).Disabled(e.Length == 0 || e.Exporting() || e.Project().HasSecondary()).Clicked() {
 			v.Choose(ExportVideo)
 			c.Invalidate()
 		}
@@ -128,11 +152,25 @@ func (v *View) library(c *ui.Context) {
 	e := v.Editor
 	ui.Column(c, func() {
 		ui.Text(c, "素材")
-		button(c, "导入视频", lucide.Film, e.DraftPath() == "" || e.Source != "", func() { v.Choose(ImportVideo) })
-		if e.Source != "" {
-			ui.Paragraph(c, filepath.Base(e.Source))
-			ui.Text(c, timecode(e.Project().SourceFrames))
-		}
+		button(c, "导入视频", lucide.Film, e.DraftPath() == "", func() { v.Choose(ImportVideo) })
+		ui.Scroll(c, func() {
+			for _, a := range e.Project().Assets {
+				ui.Column(c, func() {
+					if visual := e.Visuals[a.ID]; visual != nil && len(visual.Thumbs) > 0 {
+						ui.Div(c, layout.H(48)).Clip().Paint(func(l *paint.List, r geom.Rect) {
+							w := min(r.W, r.H*16/9)
+							l.DrawImage(visual.Thumbs[0], geom.R(r.X, r.Y, w, r.H), geom.Radii{})
+						})
+					}
+					ui.Paragraph(c, filepath.Base(a.Path))
+					if a.Check() != nil {
+						button(c, "重定位", lucide.FolderOpen, false, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
+					} else {
+						button(c, "添加到主轨", lucide.Plus, false, func() { e.AddClip(a.ID) })
+					}
+				}, layout.Gap(4), layout.Pad(4))
+			}
+		}, layout.Grow(1))
 	}, layout.W(174), layout.Pad(12), layout.Gap(12)).Clip().Bg(panel)
 }
 
@@ -140,14 +178,24 @@ func (v *View) inspector(c *ui.Context) {
 	e := v.Editor
 	ui.Column(c, func() {
 		ui.Text(c, "属性")
-		if e.Selected < 0 {
+		clip, ok := e.Project().Item(e.SelectedID)
+		if !ok {
 			return
 		}
-		clip := e.Project().Clips[e.Selected]
-		ui.Text(c, "片段")
+		a, _ := e.Project().Asset(clip.Asset)
+		ui.Paragraph(c, filepath.Base(a.Path))
 		ui.Text(c, fmt.Sprintf("入点  %s", timecode(clip.In)))
-		ui.Text(c, fmt.Sprintf("出点  %s", timecode(clip.Out)))
-		ui.Text(c, fmt.Sprintf("时长  %s", timecode(clip.Out-clip.In)))
+		if !clip.Frozen {
+			ui.Text(c, fmt.Sprintf("出点  %s", timecode(clip.In+clip.Duration)))
+		}
+		ui.Text(c, fmt.Sprintf("时长  %s", timecode(clip.Duration)))
+		if clip.Track > 0 {
+			label := "绑定主轨"
+			if clip.Anchor != 0 {
+				label = "解除绑定"
+			}
+			button(c, label, lucide.Link, false, e.Bind)
+		}
 	}, layout.W(172), layout.Pad(12), layout.Gap(10)).Bg(panel)
 }
 
@@ -157,6 +205,9 @@ func (v *View) player(c *ui.Context) {
 		ui.Row(c, func() {
 			ui.Text(c, "播放器")
 			ui.Spacer(c)
+			if e.Project().HasSecondary() {
+				ui.Text(c, "主轨预览 · 副轨待合成")
+			}
 			if e.ProxyReady {
 				ui.Text(c, "代理就绪")
 			}
@@ -187,36 +238,31 @@ func (v *View) player(c *ui.Context) {
 
 func (v *View) timeline(c *ui.Context) {
 	e := v.Editor
+	p := e.Project()
+	a, selected := p.Item(e.SelectedID)
 	ui.Column(c, func() {
 		ui.Row(c, func() {
 			button(c, "撤销", lucide.Undo2, !e.CanUndo(), e.Undo)
 			button(c, "重做", lucide.Redo2, !e.CanRedo(), e.Redo)
-			button(c, "分割", lucide.Scissors, e.Selected == -1, e.Split)
-			button(c, "删除", lucide.Trash2, e.Selected == -1, e.Delete)
+			button(c, "分割", lucide.Scissors, !selected, e.Split)
+			button(c, "删除", lucide.Trash2, !selected, e.Delete)
+			button(c, "定格", lucide.Snowflake, !selected || a.Frozen, e.Freeze)
 			ui.Spacer(c)
-			ui.Text(c, "主轨")
+			magnet := p.Magnet
+			if ui.Checkbox(c, "主轨磁吸", &magnet).Changed() {
+				e.SetMagnet(magnet)
+			}
+			snap := !v.snapOff
+			if ui.Checkbox(c, "吸附", &snap).Changed() {
+				v.snapOff = !snap
+			}
+			button(c, "增轨", lucide.Plus, p.Lanes == 0 || p.Lanes >= 4, e.AddLane)
 		}, layout.Middle(), layout.Gap(8))
 		at := float64(e.Head)
 		if ui.Slider(c, &at, 0, float64(max(1, e.Length-1))).Step(1).A11yLabel("播放头").Disabled(e.Length == 0).Changed() {
 			e.Seek(int(at))
 			c.Invalidate()
 		}
-		ui.Div(c, layout.H(38)).Bg(stageColor).Paint(func(l *paint.List, r geom.Rect) {
-			if e.Length == 0 {
-				return
-			}
-			x := r.X
-			for i, clip := range e.Project().Clips {
-				w := r.W * float32(clip.Out-clip.In) / float32(e.Length)
-				bg := track
-				if i == e.Selected {
-					bg = selection
-				}
-				l.Fill(geom.R(x, r.Y+2, max(0, w-2), r.H-4), geom.Rad(4), bg)
-				x += w
-			}
-			px := r.X + (r.W-1)*float32(e.Head)/float32(max(1, e.Length-1))
-			l.Line(geom.Pt(px, r.Y), geom.Pt(px, r.Bottom()), 2, accent)
-		})
-	}, layout.H(124), layout.PadVH(6, 14), layout.Gap(4)).Bg(panel)
+		v.trackCanvas(c, p)
+	}, layout.PadVH(6, 14), layout.Gap(4)).Bg(panel)
 }

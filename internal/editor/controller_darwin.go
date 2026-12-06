@@ -7,10 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"yijian/internal/edit"
@@ -29,6 +28,8 @@ type update struct {
 	audio  string
 	proxy  bool
 	err    error
+	asset  int
+	visual *Visual
 }
 
 type session struct {
@@ -36,74 +37,6 @@ type session struct {
 	out    chan update
 	cancel context.CancelFunc
 	done   chan struct{}
-}
-
-func openSession(path string, sourceFrames int, wake func()) *session {
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &session{make(chan request, 1), make(chan update, 16), cancel, make(chan struct{})}
-	send := func(result update) {
-		select {
-		case s.out <- result:
-			wake()
-		case <-ctx.Done():
-		}
-	}
-	go func() {
-		defer close(s.done)
-		v, err := newPreview(path)
-		if err != nil {
-			send(update{err: err})
-			return
-		}
-		defer v.close()
-		proxies := make(chan *proxy)
-		var prep sync.WaitGroup
-		info := v.source.info
-		var pcmPath string
-		defer func() {
-			prep.Wait()
-			if pcmPath != "" {
-				_ = os.Remove(pcmPath)
-			}
-		}()
-		prep.Go(func() {
-			path, err := audioFile(ctx, path, info.StartUS, sourceFrames, "")
-			pcmPath = path
-			send(update{audio: path, err: err})
-		})
-		prep.Go(func() {
-			p, err := makeProxy(ctx, path, "")
-			if err != nil {
-				return
-			}
-			select {
-			case proxies <- p:
-			case <-ctx.Done():
-				p.close()
-			}
-		})
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case p := <-proxies:
-				v.proxy = p
-				send(update{proxy: true})
-			case op := <-s.in:
-				pic, err := v.frame(op.project, op.frame)
-				send(update{frame: pic, serial: op.serial, err: err})
-				if v.proxy != nil {
-					for _, offset := range []int{1, -1, 2} {
-						if len(s.in) > 0 || ctx.Err() != nil {
-							break
-						}
-						_, _ = v.frame(op.project, op.frame+offset)
-					}
-				}
-			}
-		}
-	}()
-	return s
 }
 
 type exportJob struct {
@@ -126,12 +59,17 @@ type Controller struct {
 	Length     int
 	Head       int
 	Selected   int
+	SelectedID int
 	Picture    *image.RGBA
 	PicturePTS int64
 	PictureSeq uint64
 	Status     string
 	ProxyReady bool
-	audio      string
+	Visuals    map[int]*Visual
+	audio      map[int]string
+	proxies    map[int]bool
+	stamps     []sourceStamp
+	retiring   <-chan struct{}
 	play       playbackClock
 	startAudio func(string, []int64) (playbackClock, error)
 	playStart  int
@@ -162,10 +100,20 @@ func (c *Controller) Project() edit.Project {
 
 func (c *Controller) DraftPath() string { return c.path }
 func (c *Controller) Playing() bool     { return c.play != nil }
-func (c *Controller) ReadyToPlay() bool { return c.audio != "" && c.Length > 0 }
-func (c *Controller) CanUndo() bool     { return c.history != nil && c.history.CanUndo() }
-func (c *Controller) CanRedo() bool     { return c.history != nil && c.history.CanRedo() }
-func (c *Controller) Exporting() bool   { return c.job != nil }
+func (c *Controller) ReadyToPlay() bool {
+	if c.Length == 0 {
+		return false
+	}
+	for id := range usedAudio(c.Project()) {
+		if c.audio[id] == "" {
+			return false
+		}
+	}
+	return true
+}
+func (c *Controller) CanUndo() bool   { return c.history != nil && c.history.CanUndo() }
+func (c *Controller) CanRedo() bool   { return c.history != nil && c.history.CanRedo() }
+func (c *Controller) Exporting() bool { return c.job != nil }
 func (c *Controller) Progress() int {
 	if c.job == nil {
 		return 0
@@ -208,20 +156,31 @@ func (c *Controller) OpenDraft(path string) error {
 func (c *Controller) open(path string, p edit.Project) {
 	c.detach()
 	c.history, c.path = edit.NewHistory(p), path
-	c.Head, c.Selected = 0, -1
+	c.Head, c.Selected, c.SelectedID = 0, -1, 0
 	c.Status = "已保存"
 	c.refresh()
 }
 
 func (c *Controller) Import(path string) error {
+	return c.ImportVideos([]string{path})
+}
+
+func (c *Controller) ImportVideos(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
 	if c.history == nil {
 		return errors.New("请先新建草稿")
 	}
-	_, n, err := Probe(path)
-	if err != nil {
-		return err
+	assets := make([]edit.Asset, 0, len(paths))
+	for _, path := range paths {
+		_, n, err := Probe(path)
+		if err != nil {
+			return err
+		}
+		assets = append(assets, edit.Asset{Path: path, Frames: n})
 	}
-	if err := c.history.Import(path, n); err != nil {
+	if err := c.history.ImportAssets(assets); err != nil {
 		return err
 	}
 	c.Head = 0
@@ -242,21 +201,109 @@ func (c *Controller) Save() error {
 
 func (c *Controller) Seek(frame int) {
 	c.Pause()
+	c.refreshSources(c.Project())
 	c.Head = max(0, min(frame, c.Length-1))
-	c.Selected = c.Project().ClipAt(c.Head)
+	c.selectAt()
 	c.needPicture()
 }
 
 func (c *Controller) Split() {
-	if c.history != nil && c.history.Split(c.Head) {
+	if c.history != nil && c.history.SplitItem(c.SelectedID, c.Head) {
 		c.edited()
 	}
 }
 
 func (c *Controller) Delete() {
-	if c.history != nil && c.history.Delete(c.Selected) {
+	if c.history != nil && c.history.Remove(c.SelectedID) {
 		c.edited()
 	}
+}
+
+func (c *Controller) Select(id int) { c.SelectedID = id }
+
+func (c *Controller) apply(changed bool) {
+	if changed {
+		c.edited()
+	} else {
+		c.Status = "片段位置无效或与同轨片段重叠"
+	}
+}
+
+func (c *Controller) SetMagnet(on bool) {
+	if c.history != nil {
+		c.apply(c.history.SetMagnet(on))
+	}
+}
+
+func (c *Controller) AddLane() {
+	if c.history != nil {
+		c.apply(c.history.AddLane())
+	}
+}
+
+func (c *Controller) AddClip(asset int) {
+	if c.history == nil {
+		return
+	}
+	id, ok := c.history.Add(asset, c.Project().MainLength(), 0, 0)
+	if ok {
+		c.Select(id)
+	}
+	c.apply(ok)
+}
+
+func (c *Controller) MoveClip(id, track, at int) {
+	if c.history != nil {
+		c.apply(c.history.Move(id, track, at))
+	}
+}
+
+func (c *Controller) TrimClip(id int, left bool, edge int) {
+	if c.history != nil {
+		c.apply(c.history.Trim(id, left, edge))
+	}
+}
+
+func (c *Controller) CutEdge(left bool) {
+	if c.history != nil && c.history.CutEdge(c.SelectedID, left, c.Head) {
+		c.edited()
+	}
+}
+
+func (c *Controller) Freeze() {
+	if c.history != nil && c.history.Freeze(c.SelectedID, c.Head, 3*edit.FPS) {
+		c.edited()
+	}
+}
+
+func (c *Controller) Bind() {
+	p := c.Project()
+	item, ok := p.Item(c.SelectedID)
+	if !ok || item.Track == 0 {
+		return
+	}
+	if item.Anchor != 0 {
+		c.apply(c.history.Bind(item.ID, 0))
+		return
+	}
+	parent, ok := p.Hit(0, item.Start)
+	if !ok {
+		c.Status = "副轨起点需要与主轨片段重叠"
+		return
+	}
+	c.apply(c.history.Bind(item.ID, parent.ID))
+}
+
+func (c *Controller) Relink(asset int, path string) error {
+	_, frames, err := Probe(path)
+	if err != nil {
+		return err
+	}
+	if c.history == nil || !c.history.Relink(asset, path, frames) {
+		return errors.New("替换素材无法覆盖原有片段")
+	}
+	c.edited()
+	return nil
 }
 
 func (c *Controller) Undo() {
@@ -281,35 +328,67 @@ func (c *Controller) refresh() {
 	p := c.Project()
 	c.Length = p.Length()
 	c.Head = max(0, min(c.Head, c.Length-1))
-	c.Selected = p.ClipAt(c.Head)
-	if c.Source != p.Source {
-		c.detach()
-		c.Source = p.Source
-		if p.Source != "" && p.CheckSource() == nil {
-			c.session = openSession(p.Source, p.SourceFrames, c.wake)
-		}
+	c.Source = p.Source
+	if _, ok := p.Item(c.SelectedID); !ok {
+		c.selectAt()
 	}
+	c.refreshSources(p)
 	if c.Length == 0 {
 		c.Picture = nil
 	}
 	c.needPicture()
 }
 
+func (c *Controller) selectAt() {
+	p := c.Project()
+	c.Selected = p.ClipAt(c.Head)
+	item, _ := p.Hit(0, c.Head)
+	c.SelectedID = item.ID
+}
+
+func (c *Controller) refreshSources(p edit.Project) {
+	stamps := sourceStamps(p.Assets)
+	if slices.Equal(stamps, c.stamps) {
+		return
+	}
+	c.stopSession()
+	c.stamps = stamps
+	if len(stamps) > 0 {
+		c.audio = make(map[int]string)
+		c.proxies = make(map[int]bool)
+		c.Visuals = make(map[int]*Visual)
+		c.session = openSession(stamps, c.retiring, c.wake)
+	}
+}
+
 func (c *Controller) detach() {
+	c.stopSession()
+	c.stamps, c.Source = nil, ""
+}
+
+func (c *Controller) stopSession() {
 	c.Pause()
 	if c.session != nil {
 		c.session.cancel()
+		c.retiring = c.session.done
 		c.session = nil
 	}
-	c.Source, c.audio, c.Picture, c.ProxyReady = "", "", nil, false
+	c.audio, c.proxies, c.Visuals, c.Picture, c.ProxyReady = nil, nil, nil, nil, false
 }
 
 func (c *Controller) needPicture() {
 	c.serial++
+	p := c.Project()
+	item, _, ok := p.Sample(c.Head)
+	c.ProxyReady = c.proxies[item.Asset]
+	if c.Length > 0 && !ok {
+		c.Picture, c.PicturePTS, c.PictureSeq = blackPicture, -1, c.serial
+		return
+	}
 	if c.session == nil || c.Length == 0 {
 		return
 	}
-	op := request{c.Project(), c.Head, c.serial}
+	op := request{p, c.Head, c.serial}
 	select {
 	case <-c.session.in:
 	default:
@@ -335,7 +414,20 @@ func (c *Controller) PlayPause() {
 	if c.Head == c.Length-1 {
 		c.Seek(0)
 	}
-	p, err := c.startAudio(c.audio, audioRanges(c.Project(), c.Head))
+	project := c.Project()
+	c.refreshSources(project)
+	if !c.ReadyToPlay() {
+		c.needPicture()
+		return
+	}
+	spans := playbackSpans(project, c.Head, c.audio)
+	var p playbackClock
+	var err error
+	if len(project.Assets) == 1 && !project.HasSecondary() && slices.IndexFunc(spans, func(s engine.PlaybackSpan) bool { return s.Path == "" }) < 0 {
+		p, err = c.startAudio(c.audio[project.Assets[0].ID], audioRanges(project, c.Head))
+	} else {
+		p, err = engine.StartPlaybackSpans(spans)
+	}
 	if err != nil {
 		c.SetError(err)
 		return
@@ -345,6 +437,10 @@ func (c *Controller) PlayPause() {
 
 func (c *Controller) StartExport(path string) {
 	if c.job != nil || c.Length == 0 {
+		return
+	}
+	if c.Project().HasSecondary() {
+		c.SetError(ErrSecondary)
 		return
 	}
 	c.Pause()
@@ -375,9 +471,16 @@ func (c *Controller) Poll() {
 				c.SetError(u.err)
 			}
 			if u.audio != "" {
-				c.audio = u.audio
+				c.audio[u.asset] = u.audio
 			}
-			c.ProxyReady = c.ProxyReady || u.proxy
+			if u.proxy {
+				c.proxies[u.asset] = true
+				item, _, _ := c.Project().Sample(c.Head)
+				c.ProxyReady = c.proxies[item.Asset]
+			}
+			if u.visual != nil {
+				c.Visuals[u.asset] = u.visual
+			}
 			if u.serial == c.serial && u.frame.img != nil {
 				c.Picture, c.PicturePTS, c.PictureSeq = u.frame.img, u.frame.pts, u.serial
 			}
@@ -389,7 +492,6 @@ func (c *Controller) Poll() {
 			frame := min(c.Length-1, c.playStart+int(position)/frameSamples)
 			if frame != c.Head {
 				c.Head = frame
-				c.Selected = c.Project().ClipAt(frame)
 				c.needPicture()
 			}
 			if c.playStart+int(position)/frameSamples >= c.Length {
@@ -415,10 +517,9 @@ func (c *Controller) Poll() {
 }
 
 func (c *Controller) Close() {
-	s := c.session
 	c.detach()
-	if s != nil {
-		<-s.done
+	if c.retiring != nil {
+		<-c.retiring
 	}
 	if job := c.job; job != nil {
 		job.cancel()

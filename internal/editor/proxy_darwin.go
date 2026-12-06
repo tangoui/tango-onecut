@@ -38,6 +38,10 @@ func (p *proxy) close() {
 }
 
 func makeProxy(ctx context.Context, source, dir string) (*proxy, error) {
+	return makeProxyBudget(ctx, source, dir, maxProxy)
+}
+
+func makeProxyBudget(ctx context.Context, source, dir string, budget int64) (*proxy, error) {
 	r, err := engine.OpenReaderSize(source, previewWidth, previewHeight)
 	if err != nil {
 		return nil, err
@@ -84,7 +88,7 @@ func makeProxy(ctx context.Context, source, dir string) (*proxy, error) {
 			return nil, err
 		}
 		n := int64(packed.Len())
-		if offset+n > maxProxy || len(p.frames) >= maxProxyFrames {
+		if offset+n > budget || len(p.frames) >= maxProxyFrames {
 			return nil, errors.New("素材超过代理缓存上限，继续使用原片预览")
 		}
 		if _, err := f.Write(packed.Bytes()); err != nil {
@@ -98,6 +102,11 @@ func makeProxy(ctx context.Context, source, dir string) (*proxy, error) {
 	}
 	success = true
 	return p, nil
+}
+
+func (p *proxy) size() int64 {
+	last := p.frames[len(p.frames)-1]
+	return last.offset + last.size
 }
 
 func (p *proxy) read(target int64, buf []byte) (int64, error) {

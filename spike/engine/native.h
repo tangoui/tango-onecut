@@ -42,7 +42,7 @@ int audio_next(AudioReader *r, int64_t origin_us, int64_t *offset, int16_t *pcm,
 void audio_close(AudioReader *r);
 
 typedef struct Playback Playback;
-Playback *playback_open(const char *path, const int64_t *ranges, int count, int *err);
+Playback *playback_open(const char **paths, int files, const int64_t *ranges, int count, int *err);
 int64_t playback_position(Playback *p);
 void playback_close(Playback *p);
 

@@ -54,7 +54,11 @@ func sourceTime(p edit.Project, frame int, info engine.Info) (int64, error) {
 	}
 	// Sample the middle of each output interval. The last partial interval
 	// is clipped to the source duration.
-	return min(engine.TargetUS(n), info.DurationUS-1), nil
+	return sourcePTS(n, info), nil
+}
+
+func sourcePTS(frame int, info engine.Info) int64 {
+	return min(engine.TargetUS(frame), info.DurationUS-1)
 }
 
 type renderSource struct {
@@ -86,7 +90,11 @@ func (v *renderSource) read(target int64, dst []byte) (int64, error) {
 }
 
 func frameImage(bgra []byte) *image.RGBA {
-	img := &image.RGBA{Pix: bgra, Stride: previewWidth * 4, Rect: image.Rect(0, 0, previewWidth, previewHeight)}
+	return frameImageSized(bgra, previewWidth, previewHeight)
+}
+
+func frameImageSized(bgra []byte, width, height int) *image.RGBA {
+	img := &image.RGBA{Pix: bgra, Stride: width * 4, Rect: image.Rect(0, 0, width, height)}
 	for i := 0; i < len(bgra); i += 4 {
 		bgra[i], bgra[i+2] = bgra[i+2], bgra[i]
 	}
@@ -167,22 +175,26 @@ func audioRanges(p edit.Project, from int) []int64 {
 }
 
 type audioCursor struct {
-	f      *os.File
-	ranges []int64
-	used   int64
+	files map[string]*os.File
+	spans []engine.PlaybackSpan
+	used  int64
 }
 
 func (r *audioCursor) take(raw []byte) error {
-	for len(raw) > 0 && len(r.ranges) > 0 {
-		n := min(len(raw)/4, int(r.ranges[1]-r.used))
-		_, err := r.f.ReadAt(raw[:n*4], (r.ranges[0]+r.used)*4)
-		if err != nil {
-			return err
+	for len(raw) > 0 && len(r.spans) > 0 {
+		span := r.spans[0]
+		n := min(len(raw)/4, int(span.Count-r.used))
+		if span.Path == "" {
+			clear(raw[:n*4])
+		} else {
+			if _, err := r.files[span.Path].ReadAt(raw[:n*4], (span.Start+r.used)*4); err != nil {
+				return err
+			}
 		}
 		raw = raw[n*4:]
 		r.used += int64(n)
-		if r.used == r.ranges[1] {
-			r.ranges = r.ranges[2:]
+		if r.used == span.Count {
+			r.spans = r.spans[1:]
 			r.used = 0
 		}
 	}
@@ -190,6 +202,79 @@ func (r *audioCursor) take(raw []byte) error {
 		return io.ErrUnexpectedEOF
 	}
 	return nil
+}
+
+var ErrSecondary = errors.New("副轨含有片段。将它们移到主轨或移除后再导出")
+
+func playbackSpans(p edit.Project, from int, sources map[int]string) []engine.PlaybackSpan {
+	var spans []engine.PlaybackSpan
+	at := from
+	for _, c := range p.Items {
+		if c.Track != 0 {
+			break
+		}
+		if c.End() <= at {
+			continue
+		}
+		if c.Start > at {
+			spans = append(spans, engine.PlaybackSpan{Count: int64(c.Start-at) * frameSamples})
+			at = c.Start
+		}
+		span := engine.PlaybackSpan{Count: int64(c.End()-at) * frameSamples}
+		if !c.Frozen {
+			span.Path = sources[c.Asset]
+			span.Start = int64(c.In+at-c.Start) * frameSamples
+		}
+		spans = append(spans, span)
+		at = c.End()
+	}
+	if at < p.Length() {
+		spans = append(spans, engine.PlaybackSpan{Count: int64(p.Length()-at) * frameSamples})
+	}
+	return spans
+}
+
+func usedAudio(p edit.Project) map[int]bool {
+	used := make(map[int]bool)
+	for _, c := range p.Items {
+		if c.Track == 0 && !c.Frozen {
+			used[c.Asset] = true
+		}
+	}
+	return used
+}
+
+func prepareAudio(ctx context.Context, p edit.Project, dir string) (map[int]string, error) {
+	paths := make(map[int]string)
+	used, remaining := usedAudio(p), int64(maxPCM)
+	for _, asset := range p.Assets {
+		if !used[asset.ID] {
+			continue
+		}
+		need := int64(asset.Frames) * frameSamples * 4
+		if need > remaining {
+			removeAudio(paths)
+			return nil, errors.New("草稿原声缓存超过 640 MiB")
+		}
+		info, _, err := Probe(asset.Path)
+		if err == nil {
+			paths[asset.ID], err = audioFile(ctx, asset.Path, info.StartUS, asset.Frames, dir)
+		}
+		if err != nil {
+			removeAudio(paths)
+			return nil, err
+		}
+		remaining -= need
+	}
+	return paths, nil
+}
+
+func removeAudio(paths map[int]string) {
+	for _, path := range paths {
+		if path != "" {
+			_ = os.Remove(path)
+		}
+	}
 }
 
 func Export(ctx context.Context, p edit.Project, path string, progress func(float64)) error {
@@ -204,8 +289,14 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := p.CheckSource(); err != nil {
-		return err
+	if p.HasSecondary() {
+		return ErrSecondary
+	}
+	for _, c := range p.Items {
+		a, _ := p.Asset(c.Asset)
+		if err := a.Check(); err != nil {
+			return err
+		}
 	}
 	total := p.Length()
 	if total == 0 {
@@ -221,22 +312,25 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 		return err
 	}
 
-	v, err := newRenderSource(p.Source, engine.Width, engine.Height)
+	paths, err := prepareAudio(ctx, p, "")
 	if err != nil {
 		return err
 	}
-	defer v.reader.Close()
-	pcmPath, err := audioFile(ctx, p.Source, v.info.StartUS, p.SourceFrames, "")
-	if err != nil {
-		return err
+	defer removeAudio(paths)
+	files := make(map[string]*os.File)
+	defer func() {
+		for _, f := range files {
+			_ = f.Close()
+		}
+	}()
+	for _, name := range paths {
+		file, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		files[name] = file
 	}
-	defer os.Remove(pcmPath)
-	pcm, err := os.Open(pcmPath)
-	if err != nil {
-		return err
-	}
-	defer pcm.Close()
-	if err := encode(ctx, p, v, &audioCursor{f: pcm, ranges: audioRanges(p, 0)}, temp, progress); err != nil {
+	if err := encode(ctx, p, &audioCursor{files: files, spans: playbackSpans(p, 0, paths)}, temp, progress); err != nil {
 		return err
 	}
 	ready, err := os.OpenFile(temp, os.O_RDWR, 0)
@@ -254,7 +348,7 @@ func Export(ctx context.Context, p edit.Project, path string, progress func(floa
 	return os.Link(temp, path)
 }
 
-func encode(ctx context.Context, p edit.Project, v *renderSource, audio *audioCursor, path string, progress func(float64)) error {
+func encode(ctx context.Context, p edit.Project, audio *audioCursor, path string, progress func(float64)) error {
 	exporter, err := engine.OpenExporter(path)
 	if err != nil {
 		return err
@@ -265,16 +359,39 @@ func encode(ctx context.Context, p edit.Project, v *renderSource, audio *audioCu
 	pixels := make([]byte, engine.FrameBytes)
 	total := p.Length()
 	totalSamples, wrote := total*frameSamples, 0
+	var source *renderSource
+	sourceID, lastFrame := 0, -1
+	defer func() {
+		if source != nil {
+			source.reader.Close()
+		}
+	}()
 	for frame := range total {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		target, err := sourceTime(p, frame, v.info)
-		if err != nil {
-			return err
-		}
-		if _, err := v.read(target, pixels); err != nil {
-			return err
+		c, n, ok := p.Sample(frame)
+		if !ok {
+			clear(pixels)
+			lastFrame = -1
+		} else {
+			if c.Asset != sourceID {
+				if source != nil {
+					source.reader.Close()
+				}
+				a, _ := p.Asset(c.Asset)
+				source, err = newRenderSource(a.Path, engine.Width, engine.Height)
+				if err != nil {
+					return err
+				}
+				sourceID, lastFrame = c.Asset, -1
+			}
+			if lastFrame != n {
+				if _, err := source.read(sourcePTS(n, source.info), pixels); err != nil {
+					return err
+				}
+				lastFrame = n
+			}
 		}
 		if err := exporter.Video(pixels); err != nil {
 			return err

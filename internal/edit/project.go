@@ -10,7 +10,7 @@ import (
 )
 
 const FPS = 30
-const Version = 1
+const Version = 2
 
 type Clip struct {
 	In  int `json:"in"`
@@ -18,19 +18,31 @@ type Clip struct {
 }
 
 type Project struct {
-	Version      int    `json:"version"`
-	Name         string `json:"name"`
-	Source       string `json:"source,omitempty"`
-	SourceFrames int    `json:"sourceFrames,omitempty"`
-	Clips        []Clip `json:"clips"`
+	Version      int     `json:"version"`
+	Name         string  `json:"name"`
+	Source       string  `json:"-"`
+	SourceFrames int     `json:"-"`
+	Clips        []Clip  `json:"-"`
+	Assets       []Asset `json:"assets"`
+	Items        []Item  `json:"items"`
+	Magnet       bool    `json:"magnet"`
+	Lanes        int     `json:"lanes"`
+	NextID       int     `json:"nextID"`
 }
 
-func New(name string) Project { return Project{Version: Version, Name: name, Clips: []Clip{}} }
+func New(name string) Project {
+	return Project{Version: Version, Name: name, Magnet: true, Lanes: 1, NextID: 1}
+}
 
 func (p Project) Length() int {
 	length := 0
-	for _, c := range p.Clips {
-		length += c.Out - c.In
+	for _, c := range p.Items {
+		length = max(length, c.End())
+	}
+	if len(p.Items) == 0 {
+		for _, c := range p.Clips {
+			length += c.Out - c.In
+		}
 	}
 	return length
 }
@@ -50,6 +62,10 @@ func (p Project) locate(frame int) (index, offset int, ok bool) {
 }
 
 func (p Project) SourceFrame(frame int) (int, bool) {
+	if len(p.Items) > 0 {
+		_, n, ok := p.Sample(frame)
+		return n, ok
+	}
 	i, offset, ok := p.locate(frame)
 	if !ok {
 		return 0, false
@@ -58,6 +74,19 @@ func (p Project) SourceFrame(frame int) (int, bool) {
 }
 
 func (p Project) ClipAt(frame int) int {
+	if len(p.Items) > 0 {
+		index := 0
+		for _, c := range p.Items {
+			if c.Track != 0 {
+				continue
+			}
+			if c.Start <= frame && frame < c.End() {
+				return index
+			}
+			index++
+		}
+		return -1
+	}
 	i, _, ok := p.locate(frame)
 	if !ok {
 		return -1
@@ -66,30 +95,24 @@ func (p Project) ClipAt(frame int) int {
 }
 
 func (p Project) CheckSource() error {
-	if p.Source == "" {
+	if len(p.Assets) == 0 {
 		return errors.New("草稿没有素材")
 	}
-	info, err := os.Stat(p.Source)
-	if err != nil {
-		return fmt.Errorf("读取素材 %s: %w", p.Source, err)
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("素材必须是普通文件")
+	for _, asset := range p.Assets {
+		if err := asset.Check(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (p Project) validate() error {
-	if p.Version != Version || p.Name == "" || p.SourceFrames < 0 ||
-		(p.Source == "") != (p.SourceFrames == 0) {
-		return errors.New("不支持或无法读取此草稿")
+func (a Asset) Check() error {
+	info, err := os.Stat(a.Path)
+	if err != nil {
+		return fmt.Errorf("读取素材 %s: %w", a.Path, err)
 	}
-	end := 0
-	for _, c := range p.Clips {
-		if c.In < end || c.In >= c.Out || c.Out > p.SourceFrames {
-			return errors.New("草稿含有无效片段")
-		}
-		end = c.Out
+	if !info.Mode().IsRegular() {
+		return errors.New("素材必须是普通文件")
 	}
 	return nil
 }
@@ -99,10 +122,17 @@ type History struct {
 	undo, redo []Project
 }
 
-func NewHistory(p Project) *History { return &History{current: clone(p)} }
+func NewHistory(p Project) *History {
+	if len(p.Assets) == 0 && p.Source != "" {
+		p = migrate(p.Name, p.Source, p.SourceFrames, p.Clips)
+	}
+	return &History{current: clone(p)}
+}
 
 func clone(p Project) Project {
 	p.Clips = slices.Clone(p.Clips)
+	p.Assets = slices.Clone(p.Assets)
+	p.Items = slices.Clone(p.Items)
 	return p
 }
 
@@ -111,6 +141,7 @@ func (h *History) CanUndo() bool    { return len(h.undo) != 0 }
 func (h *History) CanRedo() bool    { return len(h.redo) != 0 }
 
 func (h *History) commit(p Project) {
+	p.refreshLegacy()
 	h.undo = append(h.undo, h.current)
 	if len(h.undo) > 100 {
 		h.undo = h.undo[1:]
@@ -120,41 +151,62 @@ func (h *History) commit(p Project) {
 }
 
 func (h *History) Import(path string, frames int) error {
-	if h.current.Source != "" || path == "" || frames <= 0 {
-		return errors.New("每个草稿支持导入一个视频")
-	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return err
+	return h.ImportAssets([]Asset{{Path: path, Frames: frames}})
+}
+
+func (h *History) ImportAssets(assets []Asset) error {
+	if len(assets) == 0 {
+		return nil
 	}
 	p := h.Project()
-	p.Source, p.SourceFrames, p.Clips = absolute, frames, []Clip{{0, frames}}
+	if len(p.Assets)+len(assets) > MaxAssets {
+		return errors.New("素材数量已达上限")
+	}
+	known := make(map[string]bool, len(p.Assets))
+	for _, a := range p.Assets {
+		known[a.Path] = true
+	}
+	at := p.MainLength()
+	for _, a := range assets {
+		if a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames {
+			return errors.New("素材时长无效或超出上限")
+		}
+		path, err := filepath.Abs(a.Path)
+		if err != nil {
+			return err
+		}
+		if known[path] {
+			return errors.New("素材已在草稿中")
+		}
+		known[path] = true
+		a.ID, a.Path = p.id(), path
+		p.Assets = append(p.Assets, a)
+		p.Items = append(p.Items, Item{ID: p.id(), Asset: a.ID, Start: at, Duration: a.Frames})
+		at += a.Frames
+	}
+	p.sort()
+	if err := p.validate(); err != nil {
+		return err
+	}
 	h.commit(p)
 	return nil
 }
 
 func (h *History) Split(frame int) bool {
-	index, offset, ok := h.current.locate(frame)
-	if !ok || offset == 0 {
-		return false
-	}
-	p := h.Project()
-	c := p.Clips[index]
-	at := c.In + offset
-	p.Clips[index].Out = at
-	p.Clips = slices.Insert(p.Clips, index+1, Clip{at, c.Out})
-	h.commit(p)
-	return true
+	c, _, ok := h.current.Sample(frame)
+	return ok && h.SplitItem(c.ID, frame)
 }
 
 func (h *History) Delete(index int) bool {
-	if index < 0 || index >= len(h.current.Clips) {
-		return false
+	for _, c := range h.current.Items {
+		if c.Track == 0 {
+			if index == 0 {
+				return h.Remove(c.ID)
+			}
+			index--
+		}
 	}
-	p := h.Project()
-	p.Clips = slices.Delete(p.Clips, index, index+1)
-	h.commit(p)
-	return true
+	return false
 }
 
 func (h *History) Undo() bool {
@@ -188,12 +240,26 @@ func parse(path string) (Project, []byte, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return p, nil, err
 	}
+	if p.Version == 1 {
+		var old struct {
+			Source       string
+			SourceFrames int
+			Clips        []Clip
+		}
+		if err := json.Unmarshal(data, &old); err != nil {
+			return p, nil, err
+		}
+		p = migrate(p.Name, old.Source, old.SourceFrames, old.Clips)
+	}
 	if err := p.validate(); err != nil {
 		return p, nil, err
 	}
-	if p.Source != "" && !filepath.IsAbs(p.Source) {
-		p.Source = filepath.Join(filepath.Dir(path), p.Source)
+	for i, a := range p.Assets {
+		if !filepath.IsAbs(a.Path) {
+			p.Assets[i].Path = filepath.Join(filepath.Dir(path), a.Path)
+		}
 	}
+	p.refreshLegacy()
 	return p, data, nil
 }
 
@@ -214,10 +280,11 @@ func Save(path string, p Project) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if p.Source != "" {
-		rel, err := filepath.Rel(dir, p.Source)
+	p = clone(p)
+	for i, a := range p.Assets {
+		rel, err := filepath.Rel(dir, a.Path)
 		if err == nil && filepath.IsLocal(rel) {
-			p.Source = rel
+			p.Assets[i].Path = rel
 		}
 	}
 	data, err := json.MarshalIndent(p, "", "  ")

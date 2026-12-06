@@ -11,7 +11,7 @@
 enum { BLOCK = 1024, BYTES = 4, BUFFERS = 3 };
 struct Playback {
     AudioQueueRef queue;
-    int fd, count, index;
+    int *fds, files, count, index;
     int64_t *ranges, offset, total;
     atomic_int queued, finished;
 };
@@ -20,13 +20,13 @@ static int fill(Playback *p, AudioQueueBufferRef b) {
     uint8_t *data = b->mAudioData;
     int count = 0;
     while (count < BLOCK && p->index < p->count) {
-        int64_t *span = p->ranges + 2 * p->index;
+        int64_t *span = p->ranges + 3 * p->index;
         int n = BLOCK - count;
         if (n > span[1] - p->offset) n = (int)(span[1] - p->offset);
         if (n > 0) {
             uint8_t *dst = data + count * BYTES;
             memset(dst, 0, n * BYTES);
-            if (p->fd >= 0) (void)pread(p->fd, dst, n * BYTES, (span[0] + p->offset) * BYTES);
+            if (span[2] >= 0) (void)pread(p->fds[span[2]], dst, n * BYTES, (span[0] + p->offset) * BYTES);
             count += n;
             p->offset += n;
         }
@@ -59,24 +59,30 @@ void playback_close(Playback *p) {
         AudioQueueStop(p->queue, true);
         AudioQueueDispose(p->queue, true);
     }
-    if (p->fd >= 0) close(p->fd);
+    for (int i = 0; i < p->files; i++) if (p->fds[i] >= 0) close(p->fds[i]);
+    free(p->fds);
     free(p->ranges);
     free(p);
 }
 
-Playback *playback_open(const char *path, const int64_t *ranges, int count, int *err) {
+Playback *playback_open(const char **paths, int files, const int64_t *ranges, int count, int *err) {
     *err = -1;
     Playback *p = calloc(1, sizeof(*p));
     if (!p) return NULL;
-    p->fd = -1;
-    p->ranges = malloc(count * 2 * sizeof(int64_t));
+    if (files > 0) {
+        p->fds = malloc(files * sizeof(int));
+        if (!p->fds) goto fail;
+        p->files = files;
+        for (int i = 0; i < files; i++) p->fds[i] = -1;
+        for (int i = 0; i < files; i++) if ((p->fds[i] = open(paths[i], O_RDONLY)) < 0) goto fail;
+    }
+    p->ranges = malloc(count * 3 * sizeof(int64_t));
     if (!p->ranges) goto fail;
-    memcpy(p->ranges, ranges, count * 2 * sizeof(int64_t));
+    memcpy(p->ranges, ranges, count * 3 * sizeof(int64_t));
     p->count = count;
-    for (int i = 0; i < count; i++) p->total += ranges[2*i+1];
+    for (int i = 0; i < count; i++) p->total += ranges[3*i+1];
     atomic_init(&p->queued, 0);
     atomic_init(&p->finished, 0);
-    if (path && (p->fd = open(path, O_RDONLY)) < 0) goto fail;
     AudioStreamBasicDescription format = {
         .mSampleRate = RATE, .mFormatID = kAudioFormatLinearPCM,
         .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
