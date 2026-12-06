@@ -47,7 +47,13 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	defer e.Close()
 	clock := &testPlayback{}
 	e.startAudio = func(string, []int64) (playbackClock, error) { return clock, nil }
-	e.PreviewShort = 1080
+	short := 1080
+	perfFile := "editor-perf.csv"
+	if os.Getenv("YIJIAN_PHASE3_PERF") == "proxy" {
+		short = 360
+		perfFile = "editor-proxy-perf.csv"
+	}
+	e.PreviewShort = short
 	v := &View{Editor: e}
 	d, fence, closeDriver, backend, err := newDrawDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 760, Theme: Theme()})
 	if err != nil {
@@ -62,7 +68,10 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	e.open("", h.Project())
 	d.Frame()
 	waitFrame(t, d, func() bool { return e.ReadyToPlay() && e.Picture != nil && e.PictureSeq == e.serial })
-	f, err := os.Create(filepath.Join(dir, "editor-perf.csv"))
+	if short == 360 {
+		waitFrame(t, d, func() bool { return len(e.proxies) == 2 })
+	}
+	f, err := os.Create(filepath.Join(dir, perfFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,5 +145,6 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if err := w.Error(); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("product editor full-quality 1920x1080 two video layers: %d/%d missed", missed, runs*frames)
+	width, height := h.Project().Ratio.Dimensions(short)
+	t.Logf("product editor %dx%d two video layers: %d/%d missed", width, height, missed, runs*frames)
 }

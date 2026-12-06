@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 repo=$(CDPATH='' cd "$(dirname "$0")/../.." && pwd)
-target=${1:?windows-amd64 or linux-arm64}
+target=${1:?windows-amd64, linux-arm64 or linux-amd64}
 ff=${2:?FFmpeg build prefix containing usr/local}
 helper=${3:?verified Whisper CLI path}
 weights=${4:?verified Whisper weights}
@@ -18,12 +18,15 @@ case "$target" in
         engine=whisper-cli.exe executable=yijian.exe runtime=onnxruntime.dll
         ort_sha=4cb41e89b8bf30578e1dd95e9c40292d61974a4bfcd666409302c4f0c5aa8ce0
         ;;
-    linux-arm64)
-        GOOS=linux GOARCH=arm64
+    linux-arm64|linux-amd64)
+        GOOS=linux GOARCH=${target#linux-}
         CC=${CC:-gcc}
         CXX=${CXX:-g++}
         engine=whisper-cli executable=yijian runtime=libonnxruntime.so
-        ort_sha=f8407a59e7e4c4dddf3b6e01198a24444aa66ac4ad93b4b4284b6e98d1f938b1
+        case "$GOARCH" in
+            arm64) ort_sha=f8407a59e7e4c4dddf3b6e01198a24444aa66ac4ad93b4b4284b6e98d1f938b1 ;;
+            amd64) ort_sha=a5faaf78a37590d3fe640f887620e74f6022d34550172b91ad2131bf0ad77d64 ;;
+        esac
         ;;
     *) exit 2 ;;
 esac

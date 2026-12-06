@@ -5,7 +5,6 @@ package engine
 import (
 	"errors"
 	"image"
-	"math"
 	"runtime"
 	"sync"
 )
@@ -18,9 +17,11 @@ type sample struct {
 }
 
 type cpuLayer struct {
-	img  *image.RGBA
-	p    LayerParams
-	x, y []sample
+	img    *image.RGBA
+	p      LayerParams
+	x, y   []sample
+	x0, x1 int
+	direct bool
 }
 
 type Composition struct {
@@ -42,6 +43,12 @@ func axis(samples []sample, dst, src int, center, size float32) []sample {
 		samples = make([]sample, dst)
 	}
 	samples = samples[:dst]
+	if dst == src && center == .5 && size == 1 {
+		for i := range samples {
+			samples[i] = sample{lo: i, hi: i}
+		}
+		return samples
+	}
 	for i := range samples {
 		u := ((float32(i)+.5)/float32(dst)-center)/size + .5
 		if size <= 0 || u < 0 || u >= 1 {
@@ -63,6 +70,16 @@ func (c *Composition) Layer(index int, img *image.RGBA, params LayerParams) erro
 	layer.x = axis(layer.x, c.width, img.Rect.Dx(), params[0], params[2])
 	layer.y = axis(layer.y, c.height, img.Rect.Dy(), params[1], params[3])
 	layer.img, layer.p = img, params
+	layer.x0, layer.x1 = 0, len(layer.x)
+	for layer.x0 < layer.x1 && layer.x[layer.x0].lo < 0 {
+		layer.x0++
+	}
+	for layer.x1 > layer.x0 && layer.x[layer.x1-1].lo < 0 {
+		layer.x1--
+	}
+	layer.direct = img.Rect.Size() == image.Pt(c.width, c.height) &&
+		params[0] == .5 && params[1] == .5 && params[2] == 1 && params[3] == 1 &&
+		params[4] == 1 && params[9] <= .5
 	return nil
 }
 
@@ -75,10 +92,11 @@ func (l *cpuLayer) over(out *[3]float32, x, y int) {
 	tl, tr := b.lo*l.img.Stride+4*a.lo, b.lo*l.img.Stride+4*a.hi
 	bl, br := b.hi*l.img.Stride+4*a.lo, b.hi*l.img.Stride+4*a.hi
 	var rgba [4]float32
-	for c := range rgba {
-		top := float32(src[tl+c])*(1-a.weight) + float32(src[tr+c])*a.weight
-		bottom := float32(src[bl+c])*(1-a.weight) + float32(src[br+c])*a.weight
-		rgba[c] = top*(1-b.weight) + bottom*b.weight
+	ax, ay := 1-a.weight, 1-b.weight
+	for i := range rgba {
+		top := float32(src[tl+i])*ax + float32(src[tr+i])*a.weight
+		bottom := float32(src[bl+i])*ax + float32(src[br+i])*a.weight
+		rgba[i] = top*ay + bottom*b.weight
 	}
 	p := l.p
 	if p[9] > .5 && rgba[3] > 0 {
@@ -106,25 +124,55 @@ func (c *Composition) Render(count int, dst []byte) error {
 			return errors.New("缺少合成图层")
 		}
 	}
+	first := 0
+	if count > 0 && c.layers[0].direct {
+		first = 1
+	}
 	workers := min(runtime.GOMAXPROCS(0), 8, c.height)
 	var group sync.WaitGroup
 	for worker := range workers {
 		group.Go(func() {
 			for y := c.height * worker / workers; y < c.height*(worker+1)/workers; y++ {
-				for x := range c.width {
-					var rgb [3]float32
-					for i := range count {
-						c.layers[i].over(&rgb, x, y)
-					}
-					p := dst[(y*c.width+x)*4:]
-					for i, component := range rgb {
-						p[i] = byte(math.Round(float64(min(255, max(0, component)))))
-					}
-					p[3] = 255
-				}
+				c.renderRow(dst[y*c.width*4:][:c.width*4], y, first, count)
 			}
 		})
 	}
 	group.Wait()
 	return nil
+}
+
+func (c *Composition) renderRow(row []byte, y, first, count int) {
+	if first == 1 {
+		base := c.layers[0].img
+		copy(row, base.Pix[y*base.Stride:][:len(row)])
+	} else {
+		clear(row)
+	}
+	for i := 3; i < len(row); i += 4 {
+		row[i] = 255
+	}
+
+	// Only visit pixels within the active layers on this scanline. Composite
+	// in float until the final store so multiple translucent layers round once.
+	var active [7]*cpuLayer
+	n, lo, hi := 0, c.width, 0
+	for i := first; i < count; i++ {
+		layer := &c.layers[i]
+		if layer.y[y].lo < 0 || layer.x0 == layer.x1 {
+			continue
+		}
+		active[n] = layer
+		n++
+		lo, hi = min(lo, layer.x0), max(hi, layer.x1)
+	}
+	for x := lo; x < hi; x++ {
+		p := (*[4]byte)(row[x*4:])
+		rgb := [3]float32{float32(p[0]), float32(p[1]), float32(p[2])}
+		for _, layer := range active[:n] {
+			layer.over(&rgb, x, y)
+		}
+		for i, component := range rgb {
+			p[i] = byte(float64(min(255, max(0, component))) + .5)
+		}
+	}
 }

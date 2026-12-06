@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 repo=$(CDPATH='' cd "$(dirname "$0")/../.." && pwd)
-target=${1:?windows-amd64 or linux-arm64}
+target=${1:?windows-amd64, linux-arm64 or linux-amd64}
 app=${2:?staging directory from build-desktop.sh}
 ff=${3:?FFmpeg 8.1.4 source archive}
 whisper=${4:?Whisper LICENSE file}
@@ -34,7 +34,8 @@ case "$target" in
         cd "$kit"
         zip -qr "$out/Yijian-Windows-x64.zip" Yijian
         ;;
-    linux-arm64)
+    linux-arm64|linux-amd64)
+        arch=${target#linux-}
         root="$kit/deb"
         mkdir -p "$root/DEBIAN" "$root/usr/lib/yijian" "$root/usr/bin" \
             "$root/usr/share/doc" "$root/usr/share/applications" "$root/usr/share/pixmaps"
@@ -44,8 +45,8 @@ case "$target" in
         install -m 755 "$repo/scripts/rc/yijian-linux" "$root/usr/bin/yijian"
         install -m 644 "$repo/scripts/rc/yijian.desktop" "$root/usr/share/applications/yijian.desktop"
         install -m 644 "$repo/icon.png" "$root/usr/share/pixmaps/yijian.png"
-        install -m 644 "$repo/scripts/rc/yijian-deb-control" "$root/DEBIAN/control"
-        dpkg-deb --root-owner-group -b "$root" "$out/yijian_0.1.0_arm64.deb"
+        sed "s/@ARCH@/$arch/" "$repo/scripts/rc/yijian-deb-control" >"$root/DEBIAN/control"
+        dpkg-deb --root-owner-group -b "$root" "$out/yijian_0.1.0_$arch.deb"
         ;;
     *) exit 2 ;;
 esac

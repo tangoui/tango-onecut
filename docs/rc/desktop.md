@@ -2,7 +2,7 @@
 
 Windows 11 x64 上将 ZIP 解压到独立目录，运行 `yijian.exe`。Windows N 版需要 Media Feature Pack。ONNX Runtime 使用 Microsoft Visual C++ v14 x64 运行库。卸载时删除解压目录即可。
 
-Ubuntu 24.04 ARM64 上运行 `sudo apt install ./yijian_0.1.0_arm64.deb`，从应用菜单打开一剪。APT 需要能找到同版系统依赖。启动器默认使用 CPU 渲染，支持 OpenGL 的桌面可用 `TANGO_RENDERER=gpu yijian` 启动。卸载命令为 `sudo apt remove yijian`。
+Ubuntu 24.04 可按架构安装 `yijian_0.1.0_arm64.deb` 或 `yijian_0.1.0_amd64.deb`，例如运行 `sudo apt install ./yijian_0.1.0_amd64.deb`，再从应用菜单打开一剪。APT 需要能找到同版系统依赖。启动器默认使用 CPU 渲染，支持 OpenGL 的桌面可用 `TANGO_RENDERER=gpu yijian` 启动。卸载命令为 `sudo apt remove yijian`。
 
 草稿及素材存放在用户选择的目录。把同目录或子目录中的原始素材和草稿一起移动到另一台机器，即可通过相对路径找到素材。工作目录之外的素材保持绝对路径，可以在编辑器中重定位。草稿当前版本损坏时，打开原文件会尝试加载同目录的 `.bak` 前一版本。人像遮罩是本地缓存，迁移后可重新生成。Windows 的配置使用用户配置目录中的 `local.yijian.dev`，Linux 默认使用 `~/.config/local.yijian.dev`。
 

@@ -1,6 +1,6 @@
 Package: yijian
 Version: 0.1.0
-Architecture: arm64
+Architecture: @ARCH@
 Maintainer: Yijian local candidate
 Section: video
 Priority: optional

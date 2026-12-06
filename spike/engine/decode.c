@@ -3,6 +3,7 @@
 #include "native.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/cpu.h>
 #include <libavutil/display.h>
 #include <libswscale/swscale.h>
 #include <math.h>
@@ -80,8 +81,15 @@ Reader *reader_open_size(const char *path, int width, int height, int *err) {
             goto fail;
         }
     }
+#ifdef __APPLE__
     r->codec->thread_count = 2;
     r->codec->thread_type = FF_THREAD_SLICE;
+#else
+    // Single-slice H.264 streams still benefit from parallel frame decoding.
+    // Bound the reorder queue and CPU use of each active timeline source.
+    r->codec->thread_count = av_clip(av_cpu_count() / 2, 2, 6);
+    r->codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+#endif
     if ((*err = avcodec_open2(r->codec, type, NULL)) < 0) goto fail;
     return r;
 fail:
@@ -196,7 +204,18 @@ static int decode_through(Reader *r, int64_t target) {
 int reader_at(Reader *r, int64_t us, int seek, uint8_t *bgra, int64_t *pts) {
     int64_t target = origin(r) + av_rescale_q_rnd(us, microseconds, r->stream->time_base, AV_ROUND_DOWN);
     int64_t seek_time = target;
-    if (seek || (r->current->buf[0] && r->current->best_effort_timestamp > target)) {
+    int64_t current = r->current->buf[0] ? r->current->best_effort_timestamp : AV_NOPTS_VALUE;
+#ifndef __APPLE__
+    // Reuse the cursor when a forward jump would seek to a keyframe already
+    // decoded. Bound the work for unusually long GOPs or sparse timestamps.
+    if (seek && current != AV_NOPTS_VALUE && current <= target &&
+        target - current <= av_rescale_q(2, (AVRational){1, 1}, r->stream->time_base)) {
+        int key = av_index_search_timestamp(r->stream, target, AVSEEK_FLAG_BACKWARD);
+        const AVIndexEntry *entry = key < 0 ? NULL : avformat_index_get_entry(r->stream, key);
+        if (entry && entry->timestamp <= current) seek = 0;
+    }
+#endif
+    if (seek || (current != AV_NOPTS_VALUE && current > target)) {
         int rc = reset_at(r, seek_time);
         if (rc < 0) return rc;
     }
