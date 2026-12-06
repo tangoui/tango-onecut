@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 const FPS = 30
@@ -280,12 +281,26 @@ func parse(path string) (Project, []byte, error) {
 		return p, nil, err
 	}
 	for i, a := range p.Assets {
-		if !filepath.IsAbs(a.Path) {
-			p.Assets[i].Path = filepath.Join(filepath.Dir(path), a.Path)
-		}
+		p.Assets[i].Path = resolveAssetPath(filepath.Dir(path), a.Path)
 	}
 	p.refreshLegacy()
 	return p, data, nil
+}
+
+func resolveAssetPath(dir, name string) string {
+	// Preserve absolute paths from other operating systems for manual relinking.
+	if filepath.IsAbs(name) || strings.HasPrefix(name, `\\`) ||
+		(len(name) >= 3 && name[1] == ':' && (name[2] == '/' || name[2] == '\\')) {
+		return name
+	}
+	local := filepath.Join(dir, filepath.FromSlash(name))
+	if filepath.Separator == '/' && strings.ContainsRune(name, '\\') {
+		// Existing Unix drafts can also refer to a literal backslash in a name.
+		if _, err := os.Stat(local); errors.Is(err, os.ErrNotExist) {
+			return filepath.Join(dir, strings.ReplaceAll(name, `\`, "/"))
+		}
+	}
+	return local
 }
 
 func Load(path string) (Project, bool, error) {
@@ -309,7 +324,7 @@ func Save(path string, p Project) error {
 	for i, a := range p.Assets {
 		rel, err := filepath.Rel(dir, a.Path)
 		if err == nil && filepath.IsLocal(rel) {
-			p.Assets[i].Path = rel
+			p.Assets[i].Path = filepath.ToSlash(rel)
 		}
 	}
 	data, err := json.MarshalIndent(p, "", "  ")
@@ -352,14 +367,10 @@ func atomicWrite(path string, data []byte, exclusive bool) error {
 	if exclusive {
 		err = os.Link(f.Name(), path)
 	} else {
-		err = os.Rename(f.Name(), path)
+		err = replaceDraft(f.Name(), path)
 	}
 	if err != nil {
 		return err
 	}
-	directory, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	return errors.Join(directory.Sync(), directory.Close())
+	return syncDraftDirectory(dir)
 }

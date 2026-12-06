@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"runtime"
 
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/geom"
@@ -95,12 +96,16 @@ func (v *View) dialogs(c *ui.Context) {
 		})
 	}
 	if v.keysOpen {
+		mod, redo, deleteKey := "Ctrl+", "Ctrl+Shift+Z", "Delete"
+		if runtime.GOOS == "darwin" {
+			mod, redo, deleteKey = "⌘ ", "⇧ ⌘ Z", "⌫"
+		}
 		ui.Modal(c, &v.keysOpen, "快捷键").Width(620).Centered().NoFooter().Body(func() {
 			ui.Column(c, func() {
 				for _, entry := range [][2]string{
-					{"播放 / 暂停", "空格"}, {"分割", "⌘ B"}, {"删除播放头左侧", "Q"},
-					{"删除播放头右侧", "W"}, {"删除片段", "⌫"}, {"撤销", "⌘ Z"},
-					{"重做", "⇧ ⌘ Z"}, {"上一帧 / 下一帧", "← / →"}, {"保存草稿", "⌘ S"},
+					{"播放 / 暂停", "空格"}, {"分割", mod + "B"}, {"删除播放头左侧", "Q"},
+					{"删除播放头右侧", "W"}, {"删除片段", deleteKey}, {"撤销", mod + "Z"},
+					{"重做", redo}, {"上一帧 / 下一帧", "← / →"}, {"保存草稿", mod + "S"},
 				} {
 					keyValue(c, entry[0], entry[1])
 					rule(c)

@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+repo=$(CDPATH='' cd "$(dirname "$0")/../.." && pwd)
+target=${1:?windows-amd64 or linux-arm64}
+app=${2:?staging directory from build-desktop.sh}
+ff=${3:?FFmpeg 8.1.4 source archive}
+whisper=${4:?Whisper LICENSE file}
+person=${5:?PP-HumanSeg LICENSE file}
+ort=${6:?ONNX Runtime directory containing LICENSE and ThirdPartyNotices.txt}
+out=${7:?absolute package output directory}
+mkdir -p "$out"
+kit=$(mktemp -d)
+trap 'rm -rf "$kit"' EXIT HUP INT TERM
+docs="$kit/docs"
+mkdir -p "$docs"
+install -m 644 "$repo/docs/rc/desktop.md" "$docs/README.md"
+tar -xOf "$ff" ffmpeg-8.1.4/COPYING.LGPLv2.1 >"$docs/FFmpeg-COPYING.LGPLv2.1"
+tar -xOf "$ff" ffmpeg-8.1.4/LICENSE.md >"$docs/FFmpeg-LICENSE.md"
+install -m 644 "$whisper" "$docs/Whisper-LICENSE.txt"
+install -m 644 "$person" "$docs/PPHumanSeg-LICENSE.txt"
+install -m 644 "$ort/LICENSE" "$docs/ONNX-Runtime-LICENSE.txt"
+install -m 644 "$ort/ThirdPartyNotices.txt" "$docs/ONNX-Runtime-ThirdPartyNotices.txt"
+install -m 644 "$(go env GOMODCACHE)/github.com/gen2brain/malgo@v0.11.28/LICENSE" "$docs/malgo-LICENSE"
+install -m 644 "$(go env GOMODCACHE)/github.com/yalue/onnxruntime_go@v1.17.0/LICENSE" "$docs/ONNX-Runtime-Go-LICENSE"
+mkdir "$kit/ffmpeg-source"
+install -m 644 "$ff" "$kit/ffmpeg-source/ffmpeg-8.1.4.tar.xz"
+install -m 644 "$repo/scripts/rc/build-ffmpeg-desktop.sh" "$kit/ffmpeg-source/build-ffmpeg-desktop.sh"
+tar -czf "$out/Yijian-$target-FFmpeg-sources.tar.gz" -C "$kit" ffmpeg-source
+case "$target" in
+    windows-amd64)
+        mkdir "$kit/Yijian"
+        cp -R "$app/." "$kit/Yijian/"
+        mv "$docs" "$kit/Yijian/Documentation"
+        cd "$kit"
+        zip -qr "$out/Yijian-Windows-x64.zip" Yijian
+        ;;
+    linux-arm64)
+        root="$kit/deb"
+        mkdir -p "$root/DEBIAN" "$root/usr/lib/yijian" "$root/usr/bin" \
+            "$root/usr/share/doc" "$root/usr/share/applications" "$root/usr/share/pixmaps"
+        cp -R "$app/." "$root/usr/lib/yijian/"
+        mv "$docs" "$root/usr/share/doc/yijian"
+        cp "$root/usr/share/doc/yijian/FFmpeg-COPYING.LGPLv2.1" "$root/usr/share/doc/yijian/copyright"
+        install -m 755 "$repo/scripts/rc/yijian-linux" "$root/usr/bin/yijian"
+        install -m 644 "$repo/scripts/rc/yijian.desktop" "$root/usr/share/applications/yijian.desktop"
+        install -m 644 "$repo/icon.png" "$root/usr/share/pixmaps/yijian.png"
+        install -m 644 "$repo/scripts/rc/yijian-deb-control" "$root/DEBIAN/control"
+        dpkg-deb --root-owner-group -b "$root" "$out/yijian_0.1.0_arm64.deb"
+        ;;
+    *) exit 2 ;;
+esac

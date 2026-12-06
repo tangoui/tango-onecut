@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 

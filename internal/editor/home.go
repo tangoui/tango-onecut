@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -174,10 +174,7 @@ func (v *View) homeHero(c *ui.Context, drafts []recentDraft) {
 			ui.Row(c, func() {
 				primary(c, "新建草稿", lucide.Plus, false, func() { v.Choose(NewDraft) })
 				button(c, "导入素材", lucide.Import, false, func() {
-					v.Choose(NewDraft)
-					if !v.homeOpen && v.Editor.DraftPath() != "" {
-						v.Choose(ImportVideo)
-					}
+					v.chooseAfter(NewDraft, func() { v.Choose(ImportVideo) })
 				})
 				button(c, "打开草稿", lucide.FolderOpen, false, func() { v.Choose(OpenDraft) })
 			}, layout.Gap(8), layout.Middle(), layout.WrapItems())
@@ -208,14 +205,17 @@ func (v *View) quickCard(c *ui.Context, drafts []recentDraft, name string, glyph
 		ui.Text(c, name).Strong().Color(ink)
 		ui.Text(c, "本地运行").Size(11).Strong().Color(success)
 	}, func() {
-		if len(drafts) != 0 {
-			v.openRecent(drafts[0].path)
-		} else {
-			v.Choose(NewDraft)
-		}
-		if !v.homeOpen && v.Editor.DraftPath() != "" {
+		focus := func() {
 			v.libraryTab = libraryAI
 			v.aiFocus = map[string]aiKind{"识别字幕": aiSubtitle, "智能去停顿": aiSilence, "智能抠像": aiMatte}[name]
+		}
+		if len(drafts) != 0 {
+			v.openRecent(drafts[0].path)
+			if !v.homeOpen && v.Editor.DraftPath() != "" {
+				focus()
+			}
+		} else {
+			v.chooseAfter(NewDraft, focus)
 		}
 	}, layout.Grow(1), layout.Basis(0), layout.Pad(14), layout.Gap(6))
 }

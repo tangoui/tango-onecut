@@ -1,4 +1,4 @@
-# 一剪 · macOS 开发版
+# 一剪 · 桌面开发版
 
 新建或打开 `.yijian` 草稿，可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。
 
@@ -30,6 +30,8 @@ CGO_ENABLED=1 go build -o build/yijian .
 ```
 
 使用 Homebrew FFmpeg 的构建仅供本机开发。应用标识 `local.yijian.dev` 仅用于开发构建。项目倾向 MIT，版权主体及分发许可证等发布决策待确认。
+
+Windows x64 和 Ubuntu 24.04 ARM64 的本地候选包使用 `scripts/rc/build-ffmpeg-desktop.sh`、`build-desktop.sh` 和 `package-desktop.sh`。Windows 交叉构建需 MinGW-w64 和 NASM。Linux 构建需 libva 与 OpenH264 开发包。新增编辑功能须在 macOS、Windows 和 Linux 共用实现并通过离屏回归。平台差异留在媒体、显示、音频和推理后端。 [安装与恢复说明](docs/rc/desktop.md)
 
 ## 离屏验收
 

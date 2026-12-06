@@ -84,9 +84,6 @@ func titleMask() *image.Alpha {
 	return dst
 }
 
-// TargetUS is inside the frame rather than on a rounded microsecond boundary.
-func TargetUS(frame int) int64 { return (int64(frame)*1_000_000 + 500_000) / FPS }
-
 func (c *clip) at(frame int) ([]byte, error) {
 	frame += c.source
 	if frame == c.last {

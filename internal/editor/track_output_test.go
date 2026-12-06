@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -127,7 +127,7 @@ func TestTrackPlaybackAndExport(t *testing.T) {
 	}
 	for n, on := range frames[1] {
 		off := frames[0][n]
-		for _, pt := range []image.Point{{X: 80, Y: 80}, {X: 430, Y: 626}} {
+		for _, pt := range []image.Point{{X: 80, Y: 80}, {X: 80, Y: 626}} {
 			if off.RGBAAt(pt.X, pt.Y) != on.RGBAAt(pt.X, pt.Y) {
 				t.Fatalf("unaffected pixel changed at frame %d, %v", n, pt)
 			}

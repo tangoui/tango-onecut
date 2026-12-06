@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=一剪
+Name[en]=Yijian
+Exec=yijian
+Icon=yijian
+Terminal=false
+Categories=AudioVideo;Video;

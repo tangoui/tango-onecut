@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
+	"runtime"
 	"testing"
 	"time"
 
@@ -21,19 +21,10 @@ type testPlayback struct{ samples int64 }
 func (c *testPlayback) Position() int64 { return c.samples }
 func (c *testPlayback) Close()          {}
 
-func processCPU(t *testing.T) int64 {
-	t.Helper()
-	var stat syscall.Rusage
-	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &stat); err != nil {
-		t.Fatal(err)
-	}
-	return stat.Utime.Nano() + stat.Stime.Nano()
-}
-
 func TestPhase3EditorPerformance(t *testing.T) {
 	dir := phase3Dir(t)
 	if os.Getenv("YIJIAN_PHASE3_PERF") == "" {
-		t.Skip("run explicitly with the Tango Metal overlay")
+		t.Skip("set YIJIAN_PHASE3_PERF to measure 1080p playback")
 	}
 	h := edit.NewHistory(edit.New("1080p30 two-video playback"))
 	if err := h.Import(filepath.Join(dir, "source-a.mov"), 270); err != nil {
@@ -52,7 +43,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		t.Fatal("PIP styles")
 	}
 	e := NewController()
-	e.SurfacePreview = true
+	e.SurfacePreview = runtime.GOOS == "darwin"
 	defer e.Close()
 	clock := &testPlayback{}
 	e.startAudio = func(string, []int64) (playbackClock, error) { return clock, nil }
@@ -63,9 +54,10 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeDriver()
-	if backend != "metal-ui" {
+	if e.SurfacePreview && backend != "metal-ui" {
 		t.Fatal("expected offscreen Tango Metal")
 	}
+	t.Logf("presentation backend: %s", backend)
 	e.SetWake(d.Runner().Invalidate)
 	e.open("", h.Project())
 	d.Frame()
@@ -89,7 +81,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		clock.samples = 0
 		e.Seek(0)
 		waitFrame(t, d, func() bool { return e.PictureSeq == e.serial })
-		click(t, d, "播放")
+		e.PlayPause()
 		waitFrame(t, d, func() bool { return e.play != nil })
 		if err := fence(); err != nil {
 			t.Fatal(err)

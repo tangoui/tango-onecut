@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package main
 
@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/tangoui/tango"
@@ -22,7 +23,7 @@ const (
 	appID   = "local.yijian.dev"
 )
 
-func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action editor.FileAction) (string, error) {
+func pickFile(app *tango.App, surface *tango.Surface, filename string, action editor.FileAction) (string, error) {
 	opts := dialog.FileOptions{Parent: surface}
 	var path string
 	var err error
@@ -53,7 +54,7 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 		}
 	case editor.ExportVideo:
 		opts.Title = "导出 MP4"
-		opts.Filename = view.ExportFilename()
+		opts.Filename = filename
 		opts.CanCreateDirs = true
 		opts.Filters = []dialog.FileFilter{{Name: "MP4", Patterns: []string{"*.mp4"}}}
 		path, err = dialog.Save(app, opts)
@@ -78,7 +79,7 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 		}
 	case editor.ExportSubtitles:
 		opts.Title = "导出 SRT"
-		opts.Filename = view.Editor.Project().Name + ".srt"
+		opts.Filename = filename
 		opts.Filters = []dialog.FileFilter{{Name: "SubRip 字幕", Patterns: []string{"*.srt"}}}
 		path, err = dialog.Save(app, opts)
 		if path != "" && !strings.HasSuffix(strings.ToLower(path), ".srt") {
@@ -92,6 +93,12 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--verify-encoder" {
+		if err := editor.VerifyEncoder(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--verify-local" {
 		if len(os.Args) != 4 && len(os.Args) != 5 {
 			log.Fatal("usage: --verify-local <fixtures> <evidence> [write-failure.mp4]")
@@ -112,13 +119,13 @@ func main() {
 		return
 	}
 	if os.Getenv("TANGO_RENDERER") == "" {
-		// Start video preview in the Metal renderer used for scrub acceptance.
+		// Prefer Tango's desktop GPU renderer.
 		_ = os.Setenv("TANGO_RENDERER", "gpu")
 	}
 	quit := true
 	app := tango.New(tango.Options{Name: appName, ID: appID, QuitOnLastClose: &quit})
 	controller := editor.NewController()
-	controller.SurfacePreview = os.Getenv("TANGO_RENDERER") == "gpu"
+	controller.SurfacePreview = runtime.GOOS == "darwin" && os.Getenv("TANGO_RENDERER") == "gpu"
 	defer controller.Close()
 	app.OnReady(func() {
 		view := &editor.View{Editor: controller}
@@ -135,16 +142,27 @@ func main() {
 			return
 		}
 		uihost.AcceptDrops(runner, surface)
-		view.Pick = func(action editor.FileAction) (string, error) { return pickFile(app, surface, view, action) }
-		view.PickVideos = func() ([]string, error) {
-			paths, err := dialog.Open(app, dialog.FileOptions{
-				Parent: surface, Title: "导入带声音的视频", Multiple: true,
-				Filters: []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}},
-			})
-			if errors.Is(err, dialog.ErrCanceled) {
-				return nil, nil
-			}
-			return paths, err
+		view.PickAsync = func(action editor.FileAction, filename string, done func([]string, error)) {
+			go func() {
+				var paths []string
+				var err error
+				if action == editor.ImportVideo {
+					paths, err = dialog.Open(app, dialog.FileOptions{
+						Parent: surface, Title: "导入带声音的视频", Multiple: true,
+						Filters: []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}},
+					})
+					if errors.Is(err, dialog.ErrCanceled) {
+						err = nil
+					}
+				} else {
+					var path string
+					path, err = pickFile(app, surface, filename, action)
+					if path != "" {
+						paths = []string{path}
+					}
+				}
+				runner.Post(func() { done(paths, err) })
+			}()
 		}
 		controller.SetWake(runner.Invalidate)
 		for key, action := range map[string]func(){

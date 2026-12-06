@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -115,11 +115,11 @@ func buildMatte(ctx context.Context, a edit.Asset, progress func(float64)) (stri
 		return "", err
 	}
 	defer reader.Close()
-	vision, err := engine.OpenPersonMatte()
+	segmenter, err := engine.OpenPersonMatte()
 	if err != nil {
 		return "", err
 	}
-	defer vision.Close()
+	defer segmenter.Close()
 	writer := bufio.NewWriterSize(temp, 256<<10)
 	raw, record := make([]byte, 320*180*4), make([]byte, matteRecord)
 	last := int64(-1 << 62)
@@ -152,7 +152,7 @@ func buildMatte(ctx context.Context, a edit.Asset, progress func(float64)) (stri
 				return "", err
 			}
 		}
-		if err := vision.Mask(im, record[12:], matteW, matteH); err != nil {
+		if err := segmenter.Mask(im, record[12:], matteW, matteH); err != nil {
 			return "", err
 		}
 		binary.LittleEndian.PutUint64(record, uint64(pts))

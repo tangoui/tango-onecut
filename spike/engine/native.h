@@ -34,6 +34,7 @@ typedef struct Exporter Exporter;
 Exporter *export_open(const char *path, int *err);
 Exporter *export_open_size(const char *path, int width, int height, int rgba, int *err);
 void export_close(Exporter *e);
+const char *export_encoder(Exporter *e);
 int export_video(Exporter *e, const uint8_t *bgra);
 int export_audio_size(Exporter *e);
 int export_audio(Exporter *e, const int16_t *pcm, int count);

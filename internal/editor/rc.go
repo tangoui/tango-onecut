@@ -1,11 +1,13 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/tangoui/tango/ui"
 	"yijian/internal/edit"
+	"yijian/spike/engine"
 )
 
 func pollCandidate(c *Controller, pending func() bool) error {
@@ -42,12 +45,16 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 		return err
 	}
 	paths := map[string]string{}
+	assets := filepath.Join(work, "素材")
+	if err := os.Mkdir(assets, 0700); err != nil {
+		return err
+	}
 	for _, n := range []string{"english.mp4", "person.mp4", "music.wav"} {
 		input, err := os.ReadFile(filepath.Join(fixtures, n))
 		if err != nil {
 			return err
 		}
-		paths[n] = filepath.Join(work, n)
+		paths[n] = filepath.Join(assets, n)
 		if err := os.WriteFile(paths[n], input, 0600); err != nil {
 			return err
 		}
@@ -140,7 +147,7 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 	musicStyle := music.Appearance()
 	musicStyle.Gain = 30
 	e.Style(music.ID, musicStyle, "")
-	fmt.Println("editing: vision matte, second video lane and mixed soundtrack")
+	fmt.Println("editing: person matte, second video lane and mixed soundtrack")
 
 	if err := e.OpenDraft(draft); err != nil {
 		return err
@@ -149,7 +156,11 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 		return errors.New("reopen lost captions")
 	}
 	first := e.Project().Assets[0]
-	relocated := filepath.Join(work, "relocated.mp4")
+	relocated := filepath.Join(assets, "重定位.mp4")
+	e.stopSession()
+	if e.retiring != nil {
+		<-e.retiring
+	}
 	if err := os.Rename(first.Path, relocated); err != nil {
 		return err
 	}
@@ -177,10 +188,27 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 	if err := e.exportCaptions(filepath.Join(work, "captions.srt")); err != nil {
 		return err
 	}
+	e.Quality(1080)
 	e.Seek(20)
 	if err := pollCandidate(e, func() bool { return e.Picture == nil || e.PictureSeq != e.serial }); err != nil {
 		return err
 	}
+	visible := e.Picture
+	track := e.Project().Track(1)
+	hidden := track
+	hidden.Hidden = true
+	e.SetTrack(1, hidden)
+	if err := pollCandidate(e, func() bool { return e.PictureSeq != e.serial }); err != nil {
+		return err
+	}
+	if e.Picture == nil || bytes.Equal(visible.Pix, e.Picture.Pix) {
+		return errors.New("track visibility did not change the composed frame")
+	}
+	e.SetTrack(1, track)
+	if err := pollCandidate(e, func() bool { return e.PictureSeq != e.serial }); err != nil {
+		return err
+	}
+	fmt.Println("track visibility changed preview and restored")
 	im := d.Frame()
 	f, err := os.Create(filepath.Join(work, "editor-offscreen.png"))
 	if err != nil {
@@ -209,6 +237,12 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 	if _, err := os.Stat(output); err == nil || !strings.Contains(e.Status, "取消") {
 		return fmt.Errorf("cancel: %s", e.Status)
 	}
+	var encodedFrame *image.RGBA
+	e.exportObserve = func(n int, pic *image.RGBA) {
+		if n == 20 {
+			encodedFrame = pic
+		}
+	}
 	e.StartExport(output)
 	if err := pollCandidate(e, e.Exporting); err != nil {
 		return err
@@ -216,10 +250,40 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 	if file, err := os.Stat(output); err != nil || file.Size() == 0 {
 		return fmt.Errorf("retry failed: %s", e.Status)
 	}
+	if encodedFrame == nil || !bytes.Equal(visible.Pix, encodedFrame.Pix) {
+		return errors.New("preview differs from the frame before encoding")
+	}
+	f, err = os.Create(filepath.Join(work, "preencode-020.png"))
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(png.Encode(f, encodedFrame), f.Close()); err != nil {
+		return err
+	}
+	fmt.Println("preview and pre-encode frame 20 are bit-identical")
 	if err := Export(context.Background(), e.Project(), output, nil); !errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("overwrite check: %v", err)
 	}
 	fmt.Printf("backup recovery, cancellation, retry, no-overwrite passed, %d timeline frames\n", e.Length)
+	return nil
+}
+
+// VerifyEncoder reports the actual encoder selected by this installation.
+func VerifyEncoder(dir string) error {
+	f, err := os.CreateTemp(dir, "encoder-*.mp4")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := f.Close(); err != nil {
+		return err
+	}
+	e, err := engine.OpenRGBAExporter(f.Name(), 1280, 720)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	fmt.Println(e.Encoder())
 	return nil
 }
 

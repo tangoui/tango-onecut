@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -24,10 +24,10 @@ type rasterKey struct {
 }
 
 type sceneRenderer struct {
-	w, h    int
-	gpu     *engine.Composition
-	rasters map[rasterKey]*image.RGBA
-	mattes  map[string]*matteCache
+	w, h       int
+	compositor *engine.Composition
+	rasters    map[rasterKey]*image.RGBA
+	mattes     map[string]*matteCache
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -44,9 +44,9 @@ func (r *sceneRenderer) close() {
 		_ = m.file.Close()
 	}
 	r.mattes = nil
-	if r.gpu != nil {
-		r.gpu.Close()
-		r.gpu = nil
+	if r.compositor != nil {
+		r.compositor.Close()
+		r.compositor = nil
 	}
 }
 
@@ -87,9 +87,9 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 			return p, nil
 		}
 	}
-	if r.gpu == nil {
+	if r.compositor == nil {
 		var err error
-		r.gpu, err = engine.OpenComposition(w, h)
+		r.compositor, err = engine.OpenComposition(w, h)
 		if err != nil {
 			return picture{}, err
 		}
@@ -176,13 +176,13 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 			float32(float64(s.Opacity) / 100 * layer.Mix), saturation, float32(s.Light) / 200, warm,
 			add, grade, 0, 0,
 		}
-		if err := r.gpu.Layer(n, img, params); err != nil {
+		if err := r.compositor.Layer(n, img, params); err != nil {
 			return picture{}, err
 		}
 		n++
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	if err := r.gpu.Render(n, dst.Pix); err != nil {
+	if err := r.compositor.Render(n, dst.Pix); err != nil {
 		return picture{}, err
 	}
 	return picture{dst, mainPTS}, nil

@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -452,7 +452,7 @@ func (c *Controller) selectAt() {
 
 func (c *Controller) refreshSources(p edit.Project) {
 	stamps := sourceStamps(p.Assets)
-	if slices.Equal(stamps, c.stamps) {
+	if slices.EqualFunc(stamps, c.stamps, sameSource) {
 		return
 	}
 	c.stopSession()

@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"yijian/internal/edit"
@@ -19,8 +18,7 @@ import (
 type sourceStamp struct {
 	edit.Asset
 	mod, size int64
-	inode     uint64
-	dev       int32
+	file      os.FileInfo
 }
 
 func sourceStamps(assets []edit.Asset) []sourceStamp {
@@ -29,13 +27,19 @@ func sourceStamps(assets []edit.Asset) []sourceStamp {
 		s := sourceStamp{Asset: a, size: -1}
 		if info, err := os.Stat(a.Path); err == nil && info.Mode().IsRegular() {
 			s.mod, s.size = info.ModTime().UnixNano(), info.Size()
-			if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-				s.inode, s.dev = stat.Ino, stat.Dev
-			}
+			s.file = info
+			// Windows initializes file identity lazily. Capture it while
+			// the path still refers to the same file as this snapshot.
+			_ = os.SameFile(info, info)
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+func sameSource(a, b sourceStamp) bool {
+	return a.Asset == b.Asset && a.mod == b.mod && a.size == b.size &&
+		((a.file == nil && b.file == nil) || os.SameFile(a.file, b.file))
 }
 
 type Visual struct {

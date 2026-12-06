@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo && (darwin || windows || (linux && !android))
 
 package editor
 
@@ -34,6 +34,7 @@ type View struct {
 	Editor        *Controller
 	Pick          func(FileAction) (string, error)
 	PickVideos    func() ([]string, error)
+	PickAsync     func(FileAction, string, func([]string, error))
 	LastDrawnSeq  uint64
 	Stage         geom.Rect
 	RecentPath    string
@@ -71,11 +72,40 @@ type View struct {
 	aiLocale      string
 	captionEdit   *captionEdit
 	matteEdit     *matteEdit
+	picking       bool
 }
 
-func (v *View) Choose(action FileAction) {
+func (v *View) Choose(action FileAction) { v.chooseAfter(action, nil) }
+
+func (v *View) chooseAfter(action FileAction, after func()) {
 	e := v.Editor
+	if v.picking {
+		return
+	}
 	e.Pause()
+	if v.PickAsync != nil {
+		v.picking = true
+		filename := ""
+		switch action {
+		case ExportVideo:
+			filename = v.ExportFilename()
+		case ExportSubtitles:
+			filename = e.Project().Name + ".srt"
+		}
+		v.PickAsync(action, filename, func(paths []string, err error) {
+			v.picking = false
+			if err != nil {
+				e.SetError(err)
+			} else if len(paths) != 0 {
+				if action == ImportVideo {
+					e.SetError(e.ImportVideos(paths))
+				} else {
+					v.applyFile(action, paths[0], after)
+				}
+			}
+		})
+		return
+	}
 	if action == ImportVideo && v.PickVideos != nil {
 		paths, err := v.PickVideos()
 		if err == nil {
@@ -92,14 +122,22 @@ func (v *View) Choose(action FileAction) {
 		e.SetError(err)
 		return
 	}
-	if path == "" {
-		return
+	if path != "" {
+		v.applyFile(action, path, after)
 	}
+}
+
+func (v *View) applyFile(action FileAction, path string, after func()) {
+	e := v.Editor
+	var err error
 	switch action {
 	case NewDraft:
 		err = e.NewDraft(path)
 		if err == nil {
 			v.openedDraft()
+			if after != nil {
+				after()
+			}
 		}
 	case OpenDraft:
 		v.openRecent(path)
