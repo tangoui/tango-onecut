@@ -12,6 +12,8 @@ github.com/tangoui/tango v0.0.0-20261205130406-653f10e6e7fd h1:F/YwLqf3NXk5J2C3Z
 github.com/tangoui/tango v0.0.0-20261205130406-653f10e6e7fd/go.mod h1:T9sdHDwSQlwi0ac9TE5eMDpwMyDckx4QbSxzVdiMwcc=
 github.com/tangoui/tango v0.6.1-0.20261206074643-133d5033e0dc h1:3O1AXrepZXCk7Z5bezwkvkaq0k0BmAdAW8tsSW8tDW0=
 github.com/tangoui/tango v0.6.1-0.20261206074643-133d5033e0dc/go.mod h1:T9sdHDwSQlwi0ac9TE5eMDpwMyDckx4QbSxzVdiMwcc=
+github.com/tangoui/tango v0.6.1-0.20261206114428-14e401708996 h1:lrKQ+taUpe2qsBXTW1flKcYo9KuoUghtXFQCNWuQev4=
+github.com/tangoui/tango v0.6.1-0.20261206114428-14e401708996/go.mod h1:T9sdHDwSQlwi0ac9TE5eMDpwMyDckx4QbSxzVdiMwcc=
 github.com/yalue/onnxruntime_go v1.17.0 h1:nC8AFbmaq9E2gxtxutGPzK/LGCrtnnu7LTGl82YuQzw=
 github.com/yalue/onnxruntime_go v1.17.0/go.mod h1:b4X26A8pekNb1ACJ58wAXgNKeUCGEAQ9dmACut9Sm/4=
 golang.org/x/image v0.47.0 h1:za/8gVz++PPZqmZJBNSISICN5Rrj5zixP/8K++fgmqo=
