@@ -30,6 +30,7 @@ type proxyFrame struct {
 type proxy struct {
 	file   *os.File
 	frames []proxyFrame
+	end    int64
 }
 
 func (p *proxy) close() {
@@ -42,6 +43,10 @@ func makeProxy(ctx context.Context, source, dir string) (*proxy, error) {
 }
 
 func makeProxyBudget(ctx context.Context, source, dir string, budget int64) (*proxy, error) {
+	return encodeProxy(ctx, source, dir, budget, 0, 0, nil)
+}
+
+func encodeProxy(ctx context.Context, source, dir string, budget, start, end int64, progress func(float64)) (*proxy, error) {
 	r, err := engine.OpenReaderSize(source, previewWidth, previewHeight)
 	if err != nil {
 		return nil, err
@@ -51,7 +56,7 @@ func makeProxyBudget(ctx context.Context, source, dir string, budget int64) (*pr
 	if err != nil {
 		return nil, err
 	}
-	p := &proxy{file: f}
+	p := &proxy{file: f, end: end}
 	success := false
 	defer func() {
 		if !success {
@@ -65,20 +70,33 @@ func makeProxyBudget(ctx context.Context, source, dir string, budget int64) (*pr
 	}
 	raw := make([]byte, previewBytes)
 	var offset int64
+	var prior int64 = -1
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		pts, err := r.Next(raw)
+		var pts int64
+		if len(p.frames) == 0 && start > 0 {
+			pts, err = r.At(start, true, raw)
+		} else {
+			pts, err = r.Next(raw)
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return nil, err
 		}
-		if n := len(p.frames); n > 0 && p.frames[n-1].pts >= pts {
+		if end > 0 && pts >= end {
+			break
+		}
+		if prior == pts && end > 0 {
+			continue
+		}
+		if prior >= pts {
 			return nil, errors.New("素材的显示时间戳不连续，继续使用原片预览")
 		}
+		prior = pts
 		packed.Reset()
 		writer.Reset(&packed)
 		if _, err := writer.Write(raw); err != nil {
@@ -96,6 +114,10 @@ func makeProxyBudget(ctx context.Context, source, dir string, budget int64) (*pr
 		}
 		p.frames = append(p.frames, proxyFrame{pts, offset, n})
 		offset += n
+		if progress != nil {
+			first := p.frames[0].pts
+			progress(.8 * clampUnit(float64(pts-first)/float64(max(1, end-first))))
+		}
 	}
 	if len(p.frames) == 0 {
 		return nil, errors.New("代理没有可用视频帧")
@@ -105,13 +127,46 @@ func makeProxyBudget(ctx context.Context, source, dir string, budget int64) (*pr
 }
 
 func (p *proxy) size() int64 {
-	last := p.frames[len(p.frames)-1]
-	return last.offset + last.size
+	info, err := p.file.Stat()
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+func makeReverseProxy(ctx context.Context, a edit.Asset, item edit.Item, progress func(float64)) (*proxy, error) {
+	pos := func(at int) int64 { return int64(at) * 1_000_000 / (100 * edit.FPS) }
+	forward, err := encodeProxy(ctx, a.Path, "", maxProxy, pos(item.SourceStart()), pos(item.SourceStart()+item.SourceSpan()), progress)
+	if err != nil {
+		return nil, err
+	}
+	defer forward.close()
+	file, err := os.CreateTemp("", ".yijian-reverse-*.proxy")
+	if err != nil {
+		return nil, err
+	}
+	out := &proxy{file: file, frames: slices.Clone(forward.frames), end: forward.end}
+	var offset int64
+	for i := len(out.frames) - 1; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			out.close()
+			return nil, err
+		}
+		frame := &out.frames[i]
+		if _, err := io.Copy(file, io.NewSectionReader(forward.file, frame.offset, frame.size)); err != nil {
+			out.close()
+			return nil, err
+		}
+		frame.offset = offset
+		offset += frame.size
+		progress(.8 + .2*float64(len(out.frames)-i)/float64(len(out.frames)))
+	}
+	return out, nil
 }
 
 func (p *proxy) read(target int64, buf []byte) (int64, error) {
 	index := sort.Search(len(p.frames), func(i int) bool { return p.frames[i].pts > target })
-	if index == 0 {
+	if index == 0 || p.end > 0 && target >= p.end {
 		return 0, errors.New("代理找不到覆盖目标的帧")
 	}
 	f := p.frames[index-1]

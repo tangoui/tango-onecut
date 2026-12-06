@@ -33,6 +33,9 @@ type sceneRenderer struct {
 	stickers     map[string]*stickerMedia
 	stickerBytes int
 	mattes       map[string]*matteCache
+	masks        map[int]cachedMask
+	pickID       int
+	pickImage    *image.RGBA
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -50,6 +53,7 @@ func (r *sceneRenderer) close() {
 		_ = m.file.Close()
 	}
 	r.mattes = nil
+	r.masks = nil
 	r.stickers = nil
 	r.stickerBytes = 0
 	if r.compositor != nil {
@@ -73,6 +77,15 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 	}
 	image, err := scene.compose(r)
 	return picture{image, scene.pts}, err
+}
+
+func (r *sceneRenderer) frameAt(project edit.Project, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (picture, error) {
+	scene, err := r.prepareAt(project, frame, step, short, fetch)
+	if err != nil {
+		return picture{}, err
+	}
+	img, err := scene.compose(r)
+	return picture{img, scene.pts}, err
 }
 
 func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
@@ -126,9 +139,16 @@ func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
 }
 
 func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch sourcePicture) (preparedScene, error) {
+	return r.prepareAt(project, float64(frame), 1, short, func(item edit.Item, at float64) (picture, error) {
+		return fetch(item, int(at))
+	})
+}
+
+func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (preparedScene, error) {
+	r.pickImage = nil
 	w, h := exportDimensions(project.Ratio, short)
 	r.reset(w, h)
-	scene := project.Scene(frame)
+	scene := project.SceneAt(frame)
 	var visual []edit.Layer
 	var effects []edit.Layer
 	for _, l := range scene {
@@ -140,7 +160,7 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 			}
 		}
 	}
-	if c, ok := project.CaptionAt(frame); ok {
+	if c, ok := project.CaptionAt(int(frame)); ok {
 		cs := project.CaptionAppearance(c)
 		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text, Track: -1, Type: cs.Text,
 			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, X: cs.X, Y: cs.Y}}, Mix: 1})
@@ -157,17 +177,29 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 		if i == 2 && (transition.Kind == "white" || transition.Kind == "black") {
 			result.layers = append(result.layers, flashTransition(transition.Kind, progress))
 		}
-		if s.Opacity == 0 {
+		if s.Opacity == 0 && c.ID != r.pickID {
 			continue
 		}
 		var img *image.RGBA
-		motion := c.Motion(frame)
+		motion := c.MotionAt(frame)
 		if c.Kind == "" {
-			shot, err := fetch(c, layer.Source)
+			at := frame - float64(c.Start)
+			source := c.SourcePosition(at + step/2)
+			if c.Frozen {
+				source += .5
+			}
+			shot, err := fetch(c, source)
 			if err != nil {
 				return preparedScene{}, err
 			}
 			img = shot.img
+			if c.ID == r.pickID {
+				r.pickImage = img
+			}
+			bounds := img.Bounds()
+			if c.Mask.Kind != "" || c.Chroma.Enabled {
+				bounds = fitPixels(img)
+			}
 			if c.Matte.Key != "" && c.Matte.Strength > 0 {
 				a, _ := project.Asset(c.Asset)
 				if r.mattes == nil {
@@ -198,13 +230,16 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 				}
 				img = applyMatte(img, m.fit, mask, c.Matte)
 			}
+			if c.Mask.Kind != "" || c.Chroma.Enabled {
+				img = r.cutout(c, img, bounds)
+			}
 			if c.Track == 0 || result.pts < 0 {
 				result.pts = shot.pts
 			}
 		} else if c.Kind == edit.StickerItem && c.Asset != 0 {
 			a, _ := project.Asset(c.Asset)
 			var err error
-			img, err = r.importedSticker(a.Path, frame-c.Start)
+			img, err = r.importedSticker(a.Path, int(frame)-c.Start)
 			if err != nil {
 				return preparedScene{}, err
 			}
@@ -242,7 +277,7 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 	for _, layer := range effects {
 		c := layer.Item
 		if c.Look.Strength > 0 {
-			result.layers = append(result.layers, effectLayer(c.Text, c.Look.Strength, frame-c.Start))
+			result.layers = append(result.layers, effectLayer(c.Text, c.Look.Strength, int(frame)-c.Start))
 		}
 	}
 	return result, nil

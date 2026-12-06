@@ -45,7 +45,7 @@ func TestVersionSixTextAndCaptionStyles(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, _, err := parse(path)
-	if err != nil || q.Version != 7 || q.Items[0].Typography() != DefaultTextStyle(0xff0000) || q.CaptionAppearance(q.Captions[0]) != DefaultCaptionStyle() {
+	if err != nil || q.Version != Version || q.Items[0].Typography() != DefaultTextStyle(0xff0000) || q.CaptionAppearance(q.Captions[0]) != DefaultCaptionStyle() {
 		t.Fatalf("migrated draft: %+v, %v", q, err)
 	}
 	h := NewHistory(q)

@@ -199,6 +199,36 @@ func effectsPixelCases(base edit.Project, a, b, o edit.Item, verify func(string,
 	p.Items = []edit.Item{a, o, {ID: 6, Track: 2, Kind: edit.EffectItem, Text: "blur", Duration: 31, Look: edit.Look{Strength: 54}},
 		{ID: 7, Track: 3, Kind: edit.EffectItem, Text: "grain", Duration: 31, Look: edit.Look{Strength: 39}}}
 	verify("adjust-and-stack", p, 12)
+
+	for _, preset := range edit.MaskKinds[1:] {
+		for _, invert := range []bool{false, true} {
+			layer := o
+			layer.Mask = edit.DefaultMask(preset.ID)
+			layer.Mask.Feather, layer.Mask.Rotation, layer.Mask.Invert = 27, 21, invert
+			p := base
+			p.Items = []edit.Item{a, layer}
+			name := "mask-" + preset.ID
+			if invert {
+				name += "-inverted"
+			}
+			verify(name, p, 12)
+		}
+	}
+	overlay := o
+	overlay.Chroma = edit.Chroma{Enabled: true, Color: 0x649958, Strength: 33, Smooth: 42, Spill: 50}
+	p = base
+	p.Items = []edit.Item{a, overlay}
+	verify("chroma-key", p, 12)
+
+	p.Assets[0].Path, p.Assets[1].Path = "a.mov", "b.mov"
+	p.NextID = 10
+	h := edit.NewHistory(p)
+	if h.SetKeyframe(o.ID, edit.KeyX, 0, -30, edit.EaseInOut) &&
+		h.SetKeyframe(o.ID, edit.KeyX, 25, 20, edit.Linear) &&
+		h.SetKeyframe(o.ID, edit.KeyScale, 0, 55, edit.EaseOut) &&
+		h.SetKeyframe(o.ID, edit.KeyScale, 25, 135, edit.Linear) {
+		verify("keyframe-transform", h.Project(), 12)
+	}
 }
 
 func TestStretchPreservesPitchAtRateEndpoints(t *testing.T) {

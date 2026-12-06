@@ -2,6 +2,7 @@ package edit
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"unicode/utf8"
 )
@@ -54,7 +55,11 @@ func (c Item) Appearance() Style {
 }
 
 func (c Item) valid(a Asset) bool {
-	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") || !c.Look.valid() || !c.rateValid() {
+	if !c.Matte.Valid() || (c.Kind != "" && c.Matte.Key != "") || !c.Look.valid() || !c.rateValid() || !c.keyframesValid() {
+		return false
+	}
+	if !c.Mask.valid() || !c.Chroma.valid() || c.Chroma.Enabled && c.Matte.Key != "" ||
+		c.Kind != "" && (c.Mask != (Mask{}) || c.Chroma != (Chroma{})) {
 		return false
 	}
 	if c.Kind == TextItem {
@@ -104,11 +109,12 @@ type Transition struct {
 }
 
 type Layer struct {
-	Item   Item
-	Source int
-	Mix    float64
-	track  TrackState
-	audio  bool
+	Item           Item
+	Source         int
+	SourcePosition float64
+	Mix            float64
+	track          TrackState
+	audio          bool
 }
 
 func (l Layer) Visible() bool { return l.Item.Kind != MusicItem && !l.track.Hidden }
@@ -117,7 +123,7 @@ func (l Layer) Audible() bool { return l.audio }
 
 func (p Project) ItemAudible(c Item) bool {
 	s := c.Appearance()
-	return p.itemHasAudio(c) && !p.Track(c.Track).Muted && !s.Mute && s.Gain != 0
+	return p.itemHasAudio(c) && !p.Track(c.Track).Muted && !s.Mute && (s.Gain != 0 || len(c.keyTrack(KeyGain)) > 0)
 }
 
 func (p Project) itemHasAudio(c Item) bool {
@@ -130,25 +136,34 @@ func (p Project) ItemVisible(c Item) bool {
 }
 
 func (p Project) Scene(frame int) []Layer {
+	return p.SceneAt(float64(frame))
+}
+
+func (p Project) SceneAt(frame float64) []Layer {
 	var layers []Layer
+	makeLayer := func(c Item, at, mix float64, state TrackState) Layer {
+		source := c.SourcePosition(at)
+		if asset, ok := p.Asset(c.Asset); ok {
+			source = max(0, min(math.Nextafter(float64(asset.Frames), 0), source))
+		}
+		return Layer{Item: c.Evaluated(at), Source: int(source), SourcePosition: source, Mix: mix, track: state, audio: p.ItemAudible(c)}
+	}
 	for track := range p.Lanes {
-		c, ok := p.Hit(track, frame)
+		c, ok := p.Hit(track, int(math.Floor(frame)))
 		if !ok {
 			continue
 		}
 		state := p.Track(track)
-		src := c.SourceAt(frame - c.Start)
+		at := frame - float64(c.Start)
 		if track == 0 {
-			if edge, ok := p.Transition(c.ID); ok && frame-c.Start < edge.Frames {
+			if edge, ok := p.Transition(c.ID); ok && at < float64(edge.Frames) {
 				left, _ := p.Item(edge.Left)
-				alpha := float64(frame-c.Start) / float64(edge.Frames-1)
-				asset, _ := p.Asset(left.Asset)
-				tail := min(asset.Frames-1, left.SourceAt(left.Duration+frame-c.Start))
-				layers = append(layers, Layer{left, tail, 1 - alpha, state, p.ItemAudible(left)}, Layer{c, src, alpha, state, p.ItemAudible(c)})
+				alpha := min(1, at/float64(edge.Frames-1))
+				layers = append(layers, makeLayer(left, float64(left.Duration)+at, 1-alpha, state), makeLayer(c, at, alpha, state))
 				continue
 			}
 		}
-		layers = append(layers, Layer{c, src, 1, state, p.ItemAudible(c)})
+		layers = append(layers, makeLayer(c, at, 1, state))
 	}
 	return layers
 }

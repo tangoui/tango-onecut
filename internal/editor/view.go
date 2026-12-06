@@ -61,6 +61,7 @@ type View struct {
 	assetDrag           assetDrag
 	snapOff             bool
 	inspectorUI         appearanceDialog
+	curveUI             curveInspector
 	transitionUI        appearanceDialog
 	inspectorTab        string
 	inspectorItem       int
@@ -81,6 +82,9 @@ type View struct {
 	canvasBox           geom.Rect
 	canvasRotate        geom.Rect
 	canvasSelection     int
+	maskDrag            maskGesture
+	maskHandles         [3]geom.Point
+	maskCanvas          geom.Rect
 	aiLocale            string
 	captionEdit         *captionEdit
 	captionTrackEdit    *captionTrackEdit

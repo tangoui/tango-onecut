@@ -27,6 +27,7 @@ type request struct {
 	surface     bool
 	playing     bool
 	windowVideo *engine.WindowPreview
+	pickID      int
 }
 
 type update struct {
@@ -39,13 +40,16 @@ type update struct {
 	visual     *Visual
 	renderTime time.Duration
 	surface    *engine.PreviewSurface
+	reverse    *reverseResult
+	pickImage  *image.RGBA
 }
 
 type session struct {
-	in     chan request
-	out    chan update
-	cancel context.CancelFunc
-	done   chan struct{}
+	in      chan request
+	out     chan update
+	cancel  context.CancelFunc
+	done    chan struct{}
+	reverse chan *reverseJob
 }
 
 type exportJob struct {
@@ -109,6 +113,9 @@ type Controller struct {
 	session           *session
 	serial            uint64
 	job               *exportJob
+	reversing         *reverseJob
+	pickID            int
+	pickImage         *image.RGBA
 	exportObserve     func(int, *image.RGBA)
 	propertyPreview   struct{ before, after edit.Item }
 	aiJob             *localJob
@@ -289,6 +296,9 @@ func (c *Controller) Select(id int) {
 		id = 0
 	}
 	c.SelectedID = id
+	if c.pickID != 0 && c.pickID != id {
+		c.pickID, c.pickImage = 0, nil
+	}
 	if c.propertyPreview.after.ID != 0 && c.propertyPreview.after.ID != id {
 		c.clearPropertyPreview()
 	}
@@ -516,6 +526,8 @@ func (c *Controller) closeDraft() {
 
 func (c *Controller) stopSession() {
 	c.Pause()
+	c.cancelReverse()
+	c.pickID, c.pickImage = 0, nil
 	if c.session != nil {
 		c.session.cancel()
 		c.retiring = c.session.done
@@ -550,20 +562,9 @@ func (c *Controller) clearPropertyPreview() {
 	c.setPropertyPreview(edit.Item{}, edit.Item{})
 }
 
-func (c *Controller) previewAppearance(id int, s edit.Style, look edit.Look) {
-	p := c.Project()
-	for i, item := range p.Items {
-		if item.ID == id {
-			p.Items[i].Style = s
-			p.Items[i].Look = look
-			break
-		}
-	}
-	c.drawProject(p)
-}
-
 func (c *Controller) drawProject(p edit.Project) {
 	c.serial++
+	c.pickImage = nil
 	item, _, ok := p.Sample(c.Head)
 	c.ProxyReady = c.proxies[item.Asset]
 	_, caption := p.CaptionAt(c.Head)
@@ -577,7 +578,7 @@ func (c *Controller) drawProject(p edit.Project) {
 	}
 	op := request{
 		project: p, frame: c.Head, serial: c.serial, short: c.PreviewShort,
-		surface: c.SurfacePreview, playing: c.play != nil, windowVideo: c.windowPreview,
+		surface: c.SurfacePreview, playing: c.play != nil, windowVideo: c.windowPreview, pickID: c.pickID,
 	}
 	select {
 	case <-c.session.in:
@@ -626,7 +627,8 @@ func (c *Controller) PlayPause() {
 	if len(project.Assets) == 1 && !project.Assets[0].Silent && !project.Track(0).Muted && !project.HasSecondary() && len(project.Transitions) == 0 &&
 		slices.IndexFunc(project.Items, func(i edit.Item) bool {
 			s := i.Appearance()
-			return i.Speed() != 100 || i.Phase != 0 || i.Span != 0 || s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0
+			return i.Speed() != 100 || i.Curve != nil || i.Reversed || i.Phase != 0 || i.Span != 0 || i.Keys != nil ||
+				s.Gain != 100 || s.Mute || s.FadeIn != 0 || s.FadeOut != 0
 		}) < 0 &&
 		slices.IndexFunc(spans, func(s engine.PlaybackSpan) bool { return s.Path == "" }) < 0 {
 		p, err = c.startAudio(c.audio[project.Assets[0].ID], audioRanges(project, c.Head))
@@ -705,6 +707,9 @@ func (c *Controller) Poll() {
 	if c.session != nil {
 		for n := len(c.session.out); n > 0; n-- {
 			u := <-c.session.out
+			if u.reverse != nil {
+				c.finishReverse(u.reverse)
+			}
 			if u.serial == 0 || u.serial == c.serial {
 				c.SetError(u.err)
 			}
@@ -723,6 +728,7 @@ func (c *Controller) Poll() {
 				c.Picture, c.PicturePTS, c.PictureSeq = u.frame.img, u.frame.pts, u.serial
 				c.PictureWork = u.renderTime
 				c.PictureSurface = u.surface
+				c.pickImage = u.pickImage
 			}
 		}
 	}

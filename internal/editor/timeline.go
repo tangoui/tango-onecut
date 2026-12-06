@@ -684,6 +684,12 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		if c.Speed() != 100 {
 			label = fmt.Sprintf("%g× · %s", float64(c.Speed())/100, label)
 		}
+		if c.Curve != nil {
+			label = "曲线 · " + label
+		}
+		if c.Reversed {
+			label = "倒放 · " + label
+		}
 		labelWidth := w - 12
 		if w >= 128 {
 			labelWidth -= 52
@@ -693,6 +699,14 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		l.Clip(geom.R(x+6, y, labelWidth, 16), geom.Radii{})
 		l.Glyphs(geom.Pt(x+6, y+1), text.Shape(label, style, text.Options{}).Glyphs, foreground)
 		l.Pop()
+	}
+	for _, at := range c.KeyframeTimes() {
+		px := x + float32(at*t.scale)
+		py := box.Bottom() - 7
+		l.Line(geom.Pt(px-3, py), geom.Pt(px, py-3), 2, foreground)
+		l.Line(geom.Pt(px, py-3), geom.Pt(px+3, py), 2, foreground)
+		l.Line(geom.Pt(px+3, py), geom.Pt(px, py+3), 2, foreground)
+		l.Line(geom.Pt(px, py+3), geom.Pt(px-3, py), 2, foreground)
 	}
 	l.Pop()
 	if c.ID == v.Editor.SelectedID {

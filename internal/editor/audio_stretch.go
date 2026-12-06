@@ -40,6 +40,30 @@ const (
 	stretchSearch = 192
 )
 
+// reversePCM exposes a stereo source in playback order. Swapping complete
+// samples keeps the two channels paired.
+type reversePCM struct {
+	src io.ReaderAt
+	end int64
+}
+
+func (r reversePCM) ReadAt(p []byte, offset int64) (int, error) {
+	n := int(min(int64(len(p)), max(0, r.end-offset)))
+	clear(p[n:])
+	if n == 0 {
+		return len(p), nil
+	}
+	if err := readPCM(r.src, p[:n], r.end-offset-int64(n)); err != nil {
+		return 0, err
+	}
+	for a, b := 0, n-4; a < b; a, b = a+4, b-4 {
+		first := binary.LittleEndian.Uint32(p[a:])
+		binary.LittleEndian.PutUint32(p[a:], binary.LittleEndian.Uint32(p[b:]))
+		binary.LittleEndian.PutUint32(p[b:], first)
+	}
+	return len(p), nil
+}
+
 func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 	tail := make(map[int]int)
 	for _, transition := range m.project.Transitions {
@@ -48,7 +72,7 @@ func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 	remaining := int64(maxPCM)
 	for _, c := range m.project.Items {
 		n := c.Duration + tail[c.ID]
-		if c.Start+n <= from || c.Speed() == 100 || !m.project.ItemAudible(c) {
+		if c.Start+n <= from || c.Speed() == 100 && c.Curve == nil || !m.project.ItemAudible(c) {
 			continue
 		}
 		src := m.files[c.Asset]
@@ -68,9 +92,18 @@ func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 			m.stretched = make(map[int]*os.File)
 		}
 		m.stretched[c.ID] = f
+		var reader io.ReaderAt = src
 		start := int64(c.SourceStart()) * frameSamples / 100
-		span := int64(c.SourceSpan()+tail[c.ID]*c.Speed()) * frameSamples / 100
-		if err := stretchPCM(ctx, src, f, start, span, n*frameSamples, c.Speed()); err != nil {
+		if c.Reversed {
+			reader = reversePCM{src, int64(c.SourceStart()+c.SourceSpan()) * frameSamples / 100 * 4}
+			start = 0
+		}
+		span := int64(c.SourceTravel(float64(n)) * frameSamples)
+		if tail[c.ID] == 0 {
+			span = int64(c.SourceSpan()) * frameSamples / 100
+		}
+		position := func(at int) int64 { return int64(c.SourceTravel(float64(at)/frameSamples) * frameSamples) }
+		if err := stretchMappedPCM(ctx, reader, f, start, span, n*frameSamples, position); err != nil {
 			return err
 		}
 	}
@@ -80,6 +113,12 @@ func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 // Waveform-similarity overlap-add aligns adjacent grains before crossfading.
 // The analysis cursor follows source time while the synthesis hop stays fixed.
 func stretchPCM(ctx context.Context, src io.ReaderAt, dst io.Writer, start, span int64, samples, rate int) error {
+	return stretchMappedPCM(ctx, src, dst, start, span, samples, func(at int) int64 {
+		return int64(at) * int64(rate) / 100
+	})
+}
+
+func stretchMappedPCM(ctx context.Context, src io.ReaderAt, dst io.Writer, start, span int64, samples int, position func(int) int64) error {
 	raw := make([]byte, (stretchGrain+2*stretchSearch)*4)
 	in := make([]int16, len(raw)/2)
 	tail := make([]int16, stretchHop*2)
@@ -89,7 +128,7 @@ func stretchPCM(ctx context.Context, src io.ReaderAt, dst io.Writer, start, span
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		nominal := int64(at) * int64(rate) / 100
+		nominal := position(at)
 		// The last grain can overlap the preceding grain to keep its analysis
 		// window inside the selected source, even at the 10x endpoint.
 		end := max(0, span-stretchGrain)
@@ -102,7 +141,7 @@ func stretchPCM(ctx context.Context, src io.ReaderAt, dst io.Writer, start, span
 		n := int(min(span-lo, hi-lo+stretchGrain))
 		clear(in)
 		if n > 0 {
-			if _, err := src.ReadAt(raw[:n*4], (start+lo)*4); err != nil {
+			if err := readPCM(src, raw[:n*4], (start+lo)*4); err != nil {
 				return err
 			}
 			for i := range n * 2 {

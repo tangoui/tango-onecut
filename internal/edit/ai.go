@@ -89,6 +89,9 @@ func (h *History) SetMatte(id int, m Matte) bool {
 	for i, c := range p.Items {
 		if c.ID == id && c.Kind == "" && c.Matte != m && !p.Track(c.Track).Locked {
 			p.Items[i].Matte = m
+			if m.Key != "" {
+				p.Items[i].Chroma.Enabled = false
+			}
 			h.commit(p)
 			return true
 		}
@@ -140,14 +143,14 @@ func (h *History) RemoveRanges(ranges []Interval) bool {
 				return
 			}
 			part := c
+			part.mapKeyframes(float64(c.Start-a), 1)
+			if c.canRetime() {
+				part = part.playbackWindow(a-c.Start, b-c.Start)
+			}
 			if len(byID[c.ID]) > 0 {
 				part.ID = p.id()
 			}
 			part.Start, part.Duration = mapTime(a), b-a
-			if !part.Frozen && (part.Kind == "" || part.Kind == MusicItem) {
-				offset := (a - c.Start) * c.Speed()
-				part.setSource(c.SourceStart()+offset, min(part.Duration*c.Speed(), c.SourceSpan()-offset))
-			}
 			byID[c.ID] = append(byID[c.ID], fragment{Interval{a, b}, part})
 		}
 		start := c.Start

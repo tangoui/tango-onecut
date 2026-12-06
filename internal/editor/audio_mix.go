@@ -101,21 +101,25 @@ func (m *sampleMixer) take(dst []int16) error {
 			if !l.Audible() {
 				continue
 			}
-			file := m.files[c.Asset]
+			src := m.files[c.Asset]
+			if src == nil {
+				return errors.New("混音缺少轨道原声")
+			}
+			var file io.ReaderAt = src
 			position := int64(c.SourceStart())*frameSamples/100 + int64(frame-c.Start)*frameSamples
 			if stretched := m.stretched[c.ID]; stretched != nil {
 				file = stretched
 				position = int64(frame-c.Start) * frameSamples
-			}
-			if file == nil {
-				return errors.New("混音缺少轨道原声")
+			} else if c.Reversed {
+				file = reversePCM{src, int64(c.SourceStart()+c.SourceSpan()) * frameSamples / 100 * 4}
+				position = int64(frame-c.Start) * frameSamples
 			}
 			if err := readPCM(file, raw, (position+int64(offset))*4); err != nil {
 				return err
 			}
 			for i := range count {
 				at := float64(frame-c.Start) + float64(offset+i)/frameSamples
-				gain := float64(s.Gain) / 100
+				gain := c.ValueAt(edit.KeyGain, at) / 100
 				if s.FadeIn > 0 {
 					gain *= clampUnit(at / float64(s.FadeIn))
 				}

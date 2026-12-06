@@ -391,20 +391,14 @@ func encodeMedia(ctx context.Context, p edit.Project, options exportOptions, aud
 	}()
 	fps := options.FPS
 	frames := (total*fps + edit.FPS - 1) / edit.FPS
-	var pic picture
-	previous := -1
+	step := float64(edit.FPS) / float64(fps)
 	for frame := range frames {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		source := frame * edit.FPS / fps
-		if source != previous {
-			var err error
-			pic, err = pool.frame(p, source, options.shortSide())
-			if err != nil {
-				return err
-			}
-			previous = source
+		pic, err := pool.frameAt(p, float64(frame*edit.FPS)/float64(fps), step, options.shortSide())
+		if err != nil {
+			return err
 		}
 		if observe != nil {
 			observe(frame, pic.img)

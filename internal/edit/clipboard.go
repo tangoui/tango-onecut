@@ -120,5 +120,37 @@ func (h *History) PasteProperties(id int, from Item) bool {
 			look.Loop = Animation{}
 		}
 	}
-	return h.SetTypography(id, style, target.Text, look, target.Speed(), typography)
+	target.Style, target.Look, target.Type = style, look, typography
+	if from.Kind == "" && target.Kind == "" {
+		target.Mask, target.Chroma = from.Mask, from.Chroma
+		if target.Chroma.Enabled {
+			target.Matte = Matte{}
+		}
+	}
+	if from.Keys != nil {
+		from.mapKeyframes(0, float64(target.Duration)/float64(from.Duration))
+	}
+	tracks := make(map[Property][]Keyframe)
+	if from.Keys != nil {
+		for property, keys := range from.Keys.tracks {
+			if _, _, ok := target.PropertyRange(property); ok && property != KeyGain {
+				tracks[property] = keys
+			}
+		}
+	}
+	if oldGain := target.keyTrack(KeyGain); len(oldGain) > 0 {
+		tracks[KeyGain] = oldGain
+	}
+	target.Keys = nil
+	if len(tracks) > 0 {
+		target.Keys = &Keyframes{tracks: tracks}
+	}
+	p := h.Project()
+	for i := range p.Items {
+		if p.Items[i].ID == id {
+			p.Items[i] = target
+			return h.finish(p)
+		}
+	}
+	return false
 }

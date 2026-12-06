@@ -12,7 +12,7 @@ import (
 )
 
 const FPS = 30
-const Version = 7
+const Version = 8
 
 type Clip struct {
 	In  int `json:"in"`
@@ -290,7 +290,7 @@ func parseDraftAt(path, assetDir string) (Project, []byte, error) {
 			}
 		}
 	}
-	if p.Version >= 2 && p.Version <= 6 {
+	if p.Version >= 2 && p.Version <= 7 {
 		p.Version = Version
 	}
 	if err := p.validate(); err != nil {

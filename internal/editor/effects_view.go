@@ -104,7 +104,7 @@ func speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 	})
 }
 
-func gradeSettings(c *ui.Context, d *appearanceDialog) {
+func (v *View) gradeSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 	section(c, "滤镜", func() {
 		before := d.look.Filter
 		selectPreset(c, "滤镜", &d.look.Filter, edit.Filters)
@@ -112,19 +112,19 @@ func gradeSettings(c *ui.Context, d *appearanceDialog) {
 			d.style.Filter, d.look.Strength = "", 100
 		}
 		if d.look.Filter != "" {
-			adjustment(c, "滤镜强度 %", &d.look.Strength, 0, 100)
+			v.keyAdjustment(c, item, edit.KeyStrength, "滤镜强度 %", &d.look.Strength, 0, 100)
 		}
 	})
 	section(c, "调节", func() {
-		adjustment(c, "亮度", &d.style.Light, -100, 100)
-		adjustment(c, "对比度", &d.look.Contrast, -100, 100)
-		adjustment(c, "饱和度 %", &d.style.Saturation, 0, 200)
-		adjustment(c, "色温", &d.look.Temperature, -100, 100)
-		adjustment(c, "色调", &d.look.Tint, -100, 100)
-		adjustment(c, "高光", &d.look.Highlights, -100, 100)
-		adjustment(c, "阴影", &d.look.Shadows, -100, 100)
-		adjustment(c, "锐化", &d.look.Sharpen, 0, 100)
-		adjustment(c, "暗角", &d.look.Vignette, 0, 100)
+		v.keyAdjustment(c, item, edit.KeyLight, "亮度", &d.style.Light, -100, 100)
+		v.keyAdjustment(c, item, edit.KeyContrast, "对比度", &d.look.Contrast, -100, 100)
+		v.keyAdjustment(c, item, edit.KeySaturation, "饱和度 %", &d.style.Saturation, 0, 200)
+		v.keyAdjustment(c, item, edit.KeyTemperature, "色温", &d.look.Temperature, -100, 100)
+		v.keyAdjustment(c, item, edit.KeyTint, "色调", &d.look.Tint, -100, 100)
+		v.keyAdjustment(c, item, edit.KeyHighlights, "高光", &d.look.Highlights, -100, 100)
+		v.keyAdjustment(c, item, edit.KeyShadows, "阴影", &d.look.Shadows, -100, 100)
+		v.keyAdjustment(c, item, edit.KeySharpen, "锐化", &d.look.Sharpen, 0, 100)
+		v.keyAdjustment(c, item, edit.KeyVignette, "暗角", &d.look.Vignette, 0, 100)
 	})
 }
 

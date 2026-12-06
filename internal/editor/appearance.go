@@ -140,7 +140,7 @@ func (v *View) canvas(c *ui.Context) {
 	box := ui.Div(c, layout.Grow(1), layout.MinH(0)).Label("画布").Bg(stageColor).Clip()
 	box.Interact(input.CursorPointer)
 	for _, p := range c.PointerEvents() {
-		if v.canvasPointer(p) {
+		if v.cutoutPointer(p) || v.canvasPointer(p) {
 			c.Invalidate()
 		}
 	}
@@ -153,6 +153,7 @@ func (v *View) canvas(c *ui.Context) {
 	box.Paint(func(list *paint.List, r geom.Rect) {
 		v.canvasRect = r
 		v.canvasBox, v.canvasRotate = geom.Rect{}, geom.Rect{}
+		v.maskCanvas = geom.Rect{}
 		v.canvasSelection = 0
 		r = geom.R(r.X+14, r.Y+14, max(0, r.W-28), max(0, r.H-28))
 		if e.Picture == nil && e.PictureSurface == nil {
@@ -186,6 +187,7 @@ func (v *View) canvas(c *ui.Context) {
 		if e.propertyPreview.before == item {
 			item = e.propertyPreview.after
 		}
+		item = item.Evaluated(float64(e.Head - item.Start))
 		if v.canvasDrag.id == item.ID {
 			item.Style = v.canvasDrag.updated
 			item.Look = v.canvasDrag.look
@@ -233,6 +235,7 @@ func (v *View) canvas(c *ui.Context) {
 		v.canvasRotate = geom.R(handle.X-8, handle.Y-8, 16, 16)
 		list.Line(edge, handle, 1, foreground)
 		list.Fill(geom.R(handle.X-5, handle.Y-5, 10, 10), geom.Rad(5), accent)
+		v.paintMask(list, b, item, angle)
 	})
 }
 
@@ -244,14 +247,15 @@ func (v *View) canvasPointer(p input.Pointer) bool {
 		if !ok {
 			return false
 		}
-		s := item.Appearance()
+		evaluated := item.Evaluated(float64(e.Head - item.Start))
+		s := evaluated.Appearance()
 		b := v.canvasBox
 		center := b.Center()
-		local := rotatedPoint(center, p.Pos.X-center.X, p.Pos.Y-center.Y, -item.Motion(e.Head).Rotation)
+		local := rotatedPoint(center, p.Pos.X-center.X, p.Pos.Y-center.Y, -evaluated.Motion(e.Head).Rotation)
 		top := math.Hypot(float64(local.X-b.X), float64(local.Y-b.Y)) < 14
 		bottom := math.Hypot(float64(b.Right()-local.X), float64(b.Bottom()-local.Y)) < 14
 		x, y := float64(p.Pos.X-center.X), float64(p.Pos.Y-center.Y)
-		*d = canvasGesture{id: item.ID, start: p.Pos, style: s, updated: s, item: item, look: item.Look,
+		*d = canvasGesture{id: item.ID, start: p.Pos, style: s, updated: s, item: item, look: evaluated.Look,
 			rotate: onRotate, resize: top || bottom, center: center, angle: math.Atan2(y, x), distance: max(1, math.Hypot(x, y))}
 		e.Pause()
 		return true
@@ -261,7 +265,7 @@ func (v *View) canvasPointer(p input.Pointer) bool {
 	}
 	if p.Kind == input.Cancel {
 		*d = canvasGesture{}
-		e.needPicture()
+		e.clearPropertyPreview()
 		return true
 	}
 	if p.Kind != input.Move && p.Kind != input.Release {
@@ -271,7 +275,8 @@ func (v *View) canvasPointer(p input.Pointer) bool {
 	if d.rotate {
 		angle := math.Atan2(float64(p.Pos.Y-d.center.Y), float64(p.Pos.X-d.center.X))
 		delta := math.Remainder((angle-d.angle)*180/math.Pi, 360)
-		d.look.Rotation = math.Remainder(d.item.Look.Rotation+delta, 360)
+		base := d.item.ValueAt(edit.KeyRotation, float64(e.Head-d.item.Start))
+		d.look.Rotation = math.Remainder(base+delta, 360)
 	} else if d.resize {
 		xx := v.Stage.X + v.Stage.W*(.5+float32(d.style.X)/100)
 		yy := v.Stage.Y + v.Stage.H*(.5+float32(d.style.Y)/100)
@@ -284,9 +289,12 @@ func (v *View) canvasPointer(p input.Pointer) bool {
 	if p.Kind == input.Release {
 		item, s, look := d.item, d.updated, d.look
 		*d = canvasGesture{}
-		e.SetAppearance(item, s, item.Text, look, item.Speed())
+		e.clearPropertyPreview()
+		if e.history.SetTransformAt(item.ID, float64(e.Head-item.Start), s, look.Rotation) {
+			e.edited()
+		}
 	} else {
-		e.previewAppearance(d.id, d.updated, d.look)
+		e.setPropertyPreview(d.item, d.item.WithTransformAt(float64(e.Head-d.item.Start), d.updated, d.look.Rotation))
 	}
 	return true
 }

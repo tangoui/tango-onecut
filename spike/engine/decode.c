@@ -171,7 +171,13 @@ static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts, enum AVPixe
 }
 
 int reader_next(Reader *r, uint8_t *bgra, int64_t *pts) {
-    int rc = receive(r, r->current);
+    av_frame_unref(r->current);
+    int rc = 0;
+    if (r->ahead->buf[0]) {
+        av_frame_move_ref(r->current, r->ahead);
+    } else {
+        rc = receive(r, r->current);
+    }
     if (rc < 0) return rc;
     rc = pixels(r, r->current, bgra, pts, AV_PIX_FMT_BGRA);
     av_frame_unref(r->current);

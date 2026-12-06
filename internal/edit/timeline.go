@@ -22,23 +22,30 @@ type Asset struct {
 }
 
 type Item struct {
-	ID       int       `json:"id"`
-	Asset    int       `json:"asset"`
-	Track    int       `json:"track"`
-	Start    int       `json:"start"`
-	In       int       `json:"in"`
-	Duration int       `json:"duration"`
-	Frozen   bool      `json:"frozen,omitempty"`
-	Anchor   int       `json:"anchor,omitempty"`
-	Kind     ItemKind  `json:"kind,omitempty"`
-	Text     string    `json:"text,omitempty"`
-	Style    Style     `json:"style,omitzero"`
-	Type     TextStyle `json:"typography,omitzero"`
-	Matte    Matte     `json:"matte,omitzero"`
-	Look     Look      `json:"look,omitzero"`
-	Rate     int       `json:"rate,omitempty"`
-	Phase    int       `json:"phase,omitempty"`
-	Span     int       `json:"span,omitempty"`
+	ID        int         `json:"id"`
+	Asset     int         `json:"asset"`
+	Track     int         `json:"track"`
+	Start     int         `json:"start"`
+	In        int         `json:"in"`
+	Duration  int         `json:"duration"`
+	Frozen    bool        `json:"frozen,omitempty"`
+	Anchor    int         `json:"anchor,omitempty"`
+	Kind      ItemKind    `json:"kind,omitempty"`
+	Text      string      `json:"text,omitempty"`
+	Style     Style       `json:"style,omitzero"`
+	Type      TextStyle   `json:"typography,omitzero"`
+	Matte     Matte       `json:"matte,omitzero"`
+	Look      Look        `json:"look,omitzero"`
+	Rate      int         `json:"rate,omitempty"`
+	Phase     int         `json:"phase,omitempty"`
+	Span      int         `json:"span,omitempty"`
+	Keys      *Keyframes  `json:"keyframes,omitempty"`
+	Reversed  bool        `json:"reversed,omitempty"`
+	Curve     *SpeedCurve `json:"speedCurve,omitempty"`
+	CurveFrom float64     `json:"curveFrom,omitempty"`
+	CurveTo   float64     `json:"curveTo,omitempty"`
+	Mask      Mask        `json:"mask,omitzero"`
+	Chroma    Chroma      `json:"chroma,omitzero"`
 }
 
 func (c Item) End() int    { return c.Start + c.Duration }
@@ -314,6 +321,20 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 			continue
 		}
 		a, _ := p.Asset(c.Asset)
+		if c.Reversed || c.Curve != nil {
+			if left {
+				delta := max(0, min(edge-c.Start, c.Duration-1))
+				c = c.playbackWindow(delta, c.Duration)
+				c.mapKeyframes(-float64(delta), 1)
+				if c.Track != 0 || !p.Magnet {
+					c.Start += delta
+				}
+			} else {
+				c = c.playbackWindow(0, max(1, min(edge-c.Start, c.Duration)))
+			}
+			p.Items[i] = c
+			return h.finish(p)
+		}
 		if left {
 			low := 0
 			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
@@ -323,6 +344,7 @@ func (h *History) Trim(id int, left bool, edge int) bool {
 			delta := edge - c.Start
 			span := c.SourceSpan()
 			c.Start, c.Duration = edge, c.Duration-delta
+			c.mapKeyframes(-float64(delta), 1)
 			if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
 				c.setSource(c.SourceStart()+delta*c.Speed(), span-delta*c.Speed())
 			}
@@ -358,8 +380,14 @@ func split(p *Project, i, at int) Item {
 	right := c
 	right.ID, right.Start = p.id(), at
 	right.Duration = c.End() - at
+	right.mapKeyframes(float64(c.Start-at), 1)
 	p.Items[i].Duration = at - c.Start
-	if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
+	if c.Reversed || c.Curve != nil {
+		p.Items[i] = c.playbackWindow(0, at-c.Start)
+		mapped := c.playbackWindow(at-c.Start, c.Duration)
+		right.CurveFrom, right.CurveTo = mapped.CurveFrom, mapped.CurveTo
+		right.setSource(mapped.SourceStart(), mapped.SourceSpan())
+	} else if !c.Frozen && (c.Kind == "" || c.Kind == MusicItem) {
 		used := (at - c.Start) * c.Speed()
 		p.Items[i].setSource(c.SourceStart(), used)
 		right.setSource(c.SourceStart()+used, c.SourceSpan()-used)

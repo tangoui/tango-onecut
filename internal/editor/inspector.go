@@ -49,6 +49,11 @@ func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 }
 
 func inspectorTabs(c *ui.Context, tabs []string, active string, selectTab func(string)) {
+	if len(tabs) > 5 {
+		inspectorTabs(c, tabs[:4], active, selectTab)
+		inspectorTabs(c, tabs[4:], active, selectTab)
+		return
+	}
 	ui.Row(c, func() {
 		for _, tab := range tabs {
 			if selectTab == nil {
@@ -151,9 +156,9 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 		v.effectSettings(c, p, item, d)
 		return
 	}
-	tabs := []string{"画面", "音频", "调节", "动画", "变速"}
+	tabs := []string{"画面", "音频", "调节", "动画", "蒙版", "抠像", "变速"}
 	if item.Frozen {
-		tabs = tabs[:4]
+		tabs = tabs[:len(tabs)-1]
 	}
 	switch item.Kind {
 	case edit.TextItem:
@@ -176,7 +181,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 				textPresetTiles(c, edit.WordArt, "花字", func(p edit.TextPreset) { d.typography = p.Style })
 			case "音频":
 				section(c, "音量", func() {
-					adjustment(c, "音量 %", &d.style.Gain, 0, 200)
+					v.keyAdjustment(c, item, edit.KeyGain, "音量 %", &d.style.Gain, 0, 200)
 					adjustment(c, "淡入帧数", &d.style.FadeIn, 0, 300)
 					adjustment(c, "淡出帧数", &d.style.FadeOut, 0, 300)
 					if ui.Checkbox(c, "静音", &d.style.Mute).Changed() {
@@ -184,7 +189,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 					}
 				})
 			case "调节":
-				gradeSettings(c, d)
+				v.gradeSettings(c, item, d)
 			case "动画":
 				animationSettings(c, d)
 				if edge, ok := p.Transition(item.ID); ok {
@@ -195,7 +200,11 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 					})
 				}
 			case "变速":
-				speedSettings(c, item, d)
+				v.retimeSettings(c, item, d)
+			case "蒙版":
+				v.maskSettings(c, item)
+			case "抠像":
+				v.chromaSettings(c, item)
 			}
 			if v.inspectorTab == tabs[0] {
 				section(c, "片段信息", func() {
@@ -269,10 +278,12 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		}
 	}
 	section(c, "位置与大小", func() {
-		adjustment(c, "缩放 %", &d.style.Scale, 10, 400)
-		adjustment(c, "水平位置", &d.style.X, -200, 200)
-		adjustment(c, "垂直位置", &d.style.Y, -200, 200)
-		decimalField(c, "旋转角度", &d.look.Rotation, -36000, 36000, .1, 1)
+		v.keyAdjustment(c, item, edit.KeyScale, "缩放 %", &d.style.Scale, 10, 400)
+		v.keyAdjustment(c, item, edit.KeyX, "水平位置", &d.style.X, -200, 200)
+		v.keyAdjustment(c, item, edit.KeyY, "垂直位置", &d.style.Y, -200, 200)
+		v.keyProperty(c, item, edit.KeyRotation, "旋转角度", &d.look.Rotation, func(value *float64) {
+			decimalField(c, "旋转角度", value, -36000, 36000, .1, 1)
+		})
 	})
 	if item.Kind == "" || item.Kind == edit.StickerItem {
 		section(c, "镜像与裁剪", func() {
@@ -290,7 +301,7 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		})
 	}
 	section(c, "混合", func() {
-		adjustment(c, "透明度 %", &d.style.Opacity, 0, 100)
+		v.keyAdjustment(c, item, edit.KeyOpacity, "透明度 %", &d.style.Opacity, 0, 100)
 		selectPreset(c, "混合模式", &d.look.Blend, edit.BlendModes)
 	})
 }
@@ -300,7 +311,7 @@ func (v *View) effectSettings(c *ui.Context, p edit.Project, item edit.Item, d *
 	ui.Scroll(c, func() {
 		section(c, itemName(p, item), func() {
 			number(c, "特效时长（帧）", &d.frames, 1, edit.MaxFrames-item.Start)
-			adjustment(c, "特效强度 %", &d.look.Strength, 0, 100)
+			v.keyAdjustment(c, item, edit.KeyStrength, "特效强度 %", &d.look.Strength, 0, 100)
 		})
 	}, layout.Grow(1), layout.PadVH(10, 14))
 	if d.frames != item.Duration || d.look.Strength != item.Look.Strength {

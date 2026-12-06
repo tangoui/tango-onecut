@@ -252,7 +252,7 @@ func measureDraw(t *testing.T, codec, source string, queries []query, refs []ref
 			mode = prefix + "-proxy-no-prefetch"
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		s := &session{make(chan request, 1), make(chan update, 16), cancel, make(chan struct{})}
+		s := &session{in: make(chan request, 1), out: make(chan update, 16), cancel: cancel, done: make(chan struct{})}
 		e.session = s
 		r, err := newPreview(source)
 		if err != nil {

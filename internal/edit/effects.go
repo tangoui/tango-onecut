@@ -85,8 +85,12 @@ type Motion struct {
 }
 
 func (c Item) Motion(frame int) Motion {
+	return c.MotionAt(float64(frame))
+}
+
+func (c Item) MotionAt(frame float64) Motion {
 	m := Motion{Scale: 1, Opacity: 1, Rotation: c.Look.Rotation, Reveal: 1, Pop: 1}
-	at := max(0, min(c.Duration-1, frame-c.Start))
+	at := max(0, min(float64(c.Duration-1), frame-float64(c.Start)))
 	apply := func(a Animation, progress, direction float64, loop bool) {
 		switch a.Kind {
 		case "fade":
@@ -117,10 +121,10 @@ func (c Item) Motion(frame int) Motion {
 		apply(c.Look.In, min(1, float64(at)/float64(max(1, min(c.Duration-1, c.Look.In.Frames)))), -1, false)
 	}
 	if c.Look.Out.Frames > 0 {
-		apply(c.Look.Out, min(1, float64(c.Duration-1-at)/float64(max(1, min(c.Duration-1, c.Look.Out.Frames)))), 1, false)
+		apply(c.Look.Out, min(1, (float64(c.Duration-1)-at)/float64(max(1, min(c.Duration-1, c.Look.Out.Frames)))), 1, false)
 	}
 	if a := c.Look.Loop; a.Frames > 0 {
-		p := float64(at%a.Frames) / float64(a.Frames)
+		p := math.Mod(at, float64(a.Frames)) / float64(a.Frames)
 		switch a.Kind {
 		case "fade", "zoom", "slide":
 			p = 1 - .35*math.Sin(math.Pi*p)*math.Sin(math.Pi*p)
@@ -149,21 +153,44 @@ func (c Item) SourceSpan() int {
 }
 
 func (c Item) SourceAt(offset int) int {
+	return int(c.SourcePosition(float64(offset)))
+}
+
+func (c Item) SourcePosition(offset float64) float64 {
 	if c.Frozen {
-		return c.In
+		return float64(c.In)
 	}
-	return (c.SourceStart() + offset*c.Speed()) / 100
+	travel := c.SourceTravel(offset)
+	if offset < float64(c.Duration) {
+		travel = min(travel, math.Nextafter(float64(c.SourceSpan())/100, 0))
+	}
+	if c.Reversed {
+		upper := float64(c.SourceStart()+c.SourceSpan()) / 100
+		return math.Nextafter(upper-travel, math.Inf(-1))
+	}
+	return float64(c.SourceStart())/100 + travel
 }
 
 func (c *Item) setSource(start, span int) {
 	c.In, c.Phase = start/100, start%100
 	c.Span = span
-	if span == c.Duration*c.Speed() {
+	if c.Curve == nil && span == c.Duration*c.Speed() {
 		c.Span = 0
 	}
 }
 
 func (c Item) rateValid() bool {
+	if c.Reversed && !c.canRetime() {
+		return false
+	}
+	if c.Curve != nil {
+		from, to := c.curveWindow()
+		return c.canRetime() && c.Curve.valid() && from >= 0 && from < to && to <= 1 &&
+			c.Rate == 0 && c.Phase >= 0 && c.Phase < 100 && c.Span > 0
+	}
+	if c.CurveFrom != 0 || c.CurveTo != 0 {
+		return false
+	}
 	if c.Rate == 0 && c.Phase == 0 && c.Span == 0 {
 		return true
 	}
@@ -173,9 +200,25 @@ func (c Item) rateValid() bool {
 }
 
 func (h *History) SetSpeed(id, speed int) bool {
-	p := h.Project()
-	c, ok := p.Item(id)
-	return ok && h.SetLook(id, c.Look, speed)
+	return speed >= 10 && speed <= 1000 && h.changePlayback(id, func(c *Item) { c.setSpeed(speed) })
+}
+
+func (c *Item) setSpeed(speed int) {
+	if c.Curve == nil && c.Speed() == speed {
+		return
+	}
+	span := c.SourceSpan()
+	duration := (span + speed - 1) / speed
+	if c.Curve == nil {
+		c.mapKeyframes(0, float64(c.Speed())/float64(speed))
+	} else {
+		c.mapKeyframes(0, float64(duration)/float64(c.Duration))
+	}
+	c.Curve, c.CurveFrom, c.CurveTo, c.Rate, c.Duration = nil, 0, 0, speed, duration
+	if speed == 100 {
+		c.Rate = 0
+	}
+	c.setSource(c.SourceStart(), span)
 }
 
 func (h *History) SetLook(id int, look Look, speed int) bool {
@@ -202,12 +245,7 @@ func (h *History) SetTypography(id int, style Style, label string, look Look, sp
 			if c.Frozen || (c.Kind != "" && c.Kind != MusicItem) {
 				return false
 			}
-			span := c.SourceSpan()
-			c.Rate, c.Duration = speed, (span+speed-1)/speed
-			if speed == 100 {
-				c.Rate = 0
-			}
-			c.setSource(c.SourceStart(), span)
+			c.setSpeed(speed)
 		}
 		p.Items[i] = c
 		return h.finish(p)

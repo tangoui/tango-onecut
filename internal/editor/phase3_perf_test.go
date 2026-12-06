@@ -31,7 +31,12 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if err := h.Import(filepath.Join(dir, "source-a.mov"), 270); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Import(filepath.Join(dir, "source-b.mov"), 180); err != nil {
+	pipPath := filepath.Join(dir, "source-b.mov")
+	phase8 := os.Getenv("YIJIAN_PHASE8_GREEN")
+	if phase8 != "" {
+		pipPath = phase8
+	}
+	if err := h.Import(pipPath, 180); err != nil {
 		t.Fatal(err)
 	}
 	video := h.Project().Items[1]
@@ -42,6 +47,16 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	style.Scale, style.Opacity, style.X, style.Y = 46, 78, 22, -19
 	if !h.Style(video.ID, style, "") {
 		t.Fatal("PIP styles")
+	}
+	if phase8 != "" {
+		first := h.Project().Items[0]
+		mask := edit.DefaultMask("circle")
+		mask.Width, mask.Height, mask.Feather = 140, 130, 12
+		chroma := edit.Chroma{Enabled: true, Color: 0x00ff00, Strength: 30, Smooth: 20, Spill: 55}
+		if !h.SetCutouts(first.ID, mask, edit.Chroma{}) || !h.SetCutouts(video.ID, edit.Mask{}, chroma) ||
+			!h.SetKeyframe(video.ID, edit.KeyX, 0, -20, edit.EaseInOut) || !h.SetKeyframe(video.ID, edit.KeyX, 179, 20, edit.Linear) {
+			t.Fatal("phase 8 performance scene")
+		}
 	}
 	effects := os.Getenv("YIJIAN_EFFECTS_PERF") == "1"
 	textOverlays := os.Getenv("YIJIAN_TEXT_PERF") == "1"
@@ -95,6 +110,9 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	}
 	if textOverlays {
 		perfFile = "styled-" + perfFile
+	}
+	if phase8 != "" {
+		perfFile = "phase8-" + perfFile
 	}
 	e.PreviewShort = short
 	v := &View{Editor: e}
