@@ -218,6 +218,12 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 }
 
 func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
+	if item.Matte.Key != "" {
+		section(c, "人像遮罩", func() {
+			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
+			button(c, "移除遮罩", lucide.Eraser, false, func() { v.Editor.setMatte(item.ID, edit.Matte{}) })
+		})
+	}
 	switch item.Kind {
 	case edit.TextItem:
 		section(c, "内容", func() { ui.Input(c, &d.label).A11yLabel("文字内容").Changed() })
@@ -251,12 +257,6 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		adjustment(c, "透明度 %", &d.style.Opacity, 0, 100)
 		selectPreset(c, "混合模式", &d.look.Blend, edit.BlendModes)
 	})
-	if item.Matte.Key != "" {
-		section(c, "人像遮罩", func() {
-			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
-			button(c, "移除遮罩", lucide.Eraser, false, func() { v.Editor.setMatte(item.ID, edit.Matte{}) })
-		})
-	}
 }
 
 func (v *View) effectSettings(c *ui.Context, p edit.Project, item edit.Item, d *appearanceDialog) {
