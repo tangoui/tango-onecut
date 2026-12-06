@@ -126,6 +126,7 @@ func main() {
 	app := tango.New(tango.Options{Name: appName, ID: appID, QuitOnLastClose: &quit})
 	controller := editor.NewController()
 	controller.SurfacePreview = runtime.GOOS == "darwin" && os.Getenv("TANGO_RENDERER") == "gpu"
+	controller.EnableWindowPreview()
 	defer controller.Close()
 	app.OnReady(func() {
 		view := &editor.View{Editor: controller}

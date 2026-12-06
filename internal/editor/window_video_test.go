@@ -1,0 +1,97 @@
+//go:build cgo && (windows || (linux && !android))
+
+package editor
+
+import (
+	"image"
+	"image/color"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/tangoui/tango/ui"
+	"github.com/tangoui/tango/ui/geom"
+	"github.com/tangoui/tango/ui/layout"
+	"github.com/tangoui/tango/ui/paint"
+
+	"yijian/internal/edit"
+	"yijian/spike/engine"
+)
+
+func TestWindowVideoCompositionParity(t *testing.T) {
+	if os.Getenv("YIJIAN_WINDOW_VIDEO_TEST") != "1" || readGPUPreview == nil {
+		t.Skip("requires the native GPU test driver")
+	}
+	project := edit.New("window video parity")
+	project.Lanes = 4
+	project.Items = []edit.Item{
+		{ID: 1, Asset: 1, Duration: 60},
+		{ID: 2, Asset: 2, Track: 1, Duration: 60, Style: edit.Style{
+			Scale: 69, X: -12, Y: 21, Opacity: 72, Saturation: 64, Light: -10, Filter: "warm",
+		}},
+		{ID: 3, Track: 2, Duration: 60, Kind: edit.StickerItem, Text: "heart"},
+		{ID: 4, Track: 3, Duration: 60, Kind: edit.TextItem, Text: "GPU"},
+	}
+	project.Captions = []edit.Caption{{Start: 0, End: 30, Text: "Caption"}}
+	var r sceneRenderer
+	defer r.close()
+	w, h := project.Ratio.Dimensions(1080)
+	fetch := func(item edit.Item, _ int) (picture, error) {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				a := uint8(255)
+				if item.ID == 2 {
+					a = uint8(min(255, max(0, (x-w/5)/3)))
+				}
+				img.SetRGBA(x, y, color.RGBA{
+					R: uint8(int(a) * ((x + y) % 181) / 255),
+					G: uint8(int(a) * (y % 173) / 255),
+					B: uint8(int(a) * (x % 191) / 255), A: a,
+				})
+			}
+		}
+		return picture{img: img, pts: 20}, nil
+	}
+	scene, err := r.prepare(project, 20, 1080, fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := scene.compose(&r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var backend string
+	win := engine.NewWindowPreview(func(value string) { backend = value })
+	surface := win.Surface(scene.size, scene.layers, func() *image.RGBA { return want })
+	page := func(c *ui.Context) {
+		ui.Div(c, layout.W(float32(w)), layout.H(float32(h))).Paint(func(l *paint.List, _ geom.Rect) {
+			l.External(surface.Texture(geom.R(0, 0, float32(w), float32(h)), 1))
+		})
+	}
+	d, _, closeDriver, name, err := newDrawDriver(page, ui.DriverOptions{Width: float32(w), Height: float32(h)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDriver()
+	d.Frame()
+	if backend == "" || strings.HasPrefix(backend, "CPU") {
+		t.Fatalf("compositor path %q, renderer %s", backend, name)
+	}
+	got, err := readGPUPreview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bounds() != want.Bounds() {
+		t.Fatalf("readback dimensions %s, want %s", got.Bounds(), want.Bounds())
+	}
+	var maxError int
+	for i, x := range got.Pix {
+		y := want.Pix[i]
+		maxError = max(maxError, int(max(x, y)-min(x, y)))
+	}
+	t.Logf("%s %dx%d, %d scene layers, maximum absolute per-channel error %d", backend, w, h, len(scene.layers), maxError)
+	if maxError > 2 {
+		t.Fatalf("maximum error %d exceeds 2 levels of 8-bit rounding", maxError)
+	}
+}

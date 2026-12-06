@@ -12,7 +12,7 @@ Reader *reader_open_size(const char *path, int width, int height, int *err);
 int reader_info(Reader *r, int64_t *duration_us, int64_t *start_us, int *width, int *height, int *has_audio);
 void reader_close(Reader *r);
 int reader_next(Reader *r, uint8_t *bgra, int64_t *pts);
-int reader_at(Reader *r, int64_t us, int seek, uint8_t *bgra, int64_t *pts);
+int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *pts);
 int media_eof(void);
 void media_error(int code, char *out, size_t size);
 

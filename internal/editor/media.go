@@ -86,8 +86,12 @@ func newRenderSource(path string, width, height int) (*renderSource, error) {
 }
 
 func (v *renderSource) read(target int64, dst []byte) (int64, error) {
+	return v.readPixels(target, dst, v.reader.At)
+}
+
+func (v *renderSource) readPixels(target int64, dst []byte, decode func(int64, bool, []byte) (int64, error)) (int64, error) {
 	seek := v.last < 0 || target < v.last || target-v.last > 140_000
-	pts, err := v.reader.At(target, seek, dst)
+	pts, err := decode(target, seek, dst)
 	if err == nil {
 		v.last = target
 	}

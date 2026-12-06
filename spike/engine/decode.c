@@ -133,13 +133,13 @@ int reader_info(Reader *r, int64_t *duration_us, int64_t *start_us, int *width, 
     return 0;
 }
 
-static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts) {
+static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts, enum AVPixelFormat format) {
     if (f->best_effort_timestamp == AV_NOPTS_VALUE) return AVERROR_INVALIDDATA;
     *pts = av_rescale_q(f->best_effort_timestamp - origin(r), r->stream->time_base, microseconds);
     int w = r->rotation % 2 ? r->dh : r->dw;
     int h = r->rotation % 2 ? r->dw : r->dh;
     r->scale = sws_getCachedContext(r->scale, f->width, f->height, f->format,
-        w, h, AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
+        w, h, format, SWS_BILINEAR, NULL, NULL, NULL);
     if (!r->scale) return AVERROR(ENOMEM);
     const int *matrix = sws_getCoefficients(f->colorspace == AVCOL_SPC_SMPTE170M ||
         f->colorspace == AVCOL_SPC_BT470BG ? SWS_CS_ITU601 : SWS_CS_ITU709);
@@ -173,7 +173,7 @@ static int pixels(Reader *r, AVFrame *f, uint8_t *out, int64_t *pts) {
 int reader_next(Reader *r, uint8_t *bgra, int64_t *pts) {
     int rc = receive(r, r->current);
     if (rc < 0) return rc;
-    rc = pixels(r, r->current, bgra, pts);
+    rc = pixels(r, r->current, bgra, pts, AV_PIX_FMT_BGRA);
     av_frame_unref(r->current);
     return rc;
 }
@@ -202,7 +202,7 @@ static int decode_through(Reader *r, int64_t target) {
     return 0;
 }
 
-int reader_at(Reader *r, int64_t us, int seek, uint8_t *bgra, int64_t *pts) {
+int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *pts) {
     int64_t target = origin(r) + av_rescale_q_rnd(us, microseconds, r->stream->time_base, AV_ROUND_DOWN);
     int64_t seek_time = target;
     int64_t current = r->current->buf[0] ? r->current->best_effort_timestamp : AV_NOPTS_VALUE;
@@ -233,7 +233,7 @@ int reader_at(Reader *r, int64_t us, int seek, uint8_t *bgra, int64_t *pts) {
         rc = reset_at(r, seek_time);
         if (rc < 0) return rc;
     }
-    return pixels(r, r->current, bgra, pts);
+    return pixels(r, r->current, out, pts, rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_BGRA);
 }
 
 int media_eof(void) { return AVERROR_EOF; }

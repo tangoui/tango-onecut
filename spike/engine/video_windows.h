@@ -1,0 +1,9 @@
+#include <stdint.h>
+
+typedef struct WindowVideo WindowVideo;
+WindowVideo *window_video_open(uintptr_t device, uintptr_t context, const char *vertex,
+                              const char *pixel, char *error, int error_size);
+void window_video_close(WindowVideo *v);
+long window_video_upload(WindowVideo *v, unsigned index, unsigned w, unsigned h,
+                         const void *pixels, unsigned pitch);
+void window_video_draw(WindowVideo *v, uintptr_t rtv, unsigned w, unsigned h, const float *uniforms);

@@ -70,6 +70,14 @@ func (p *previewPool) frame(project edit.Project, frame, short int) (picture, er
 	})
 }
 
+func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedScene, error) {
+	w, h := project.Ratio.Dimensions(short)
+	return p.renderer.prepare(project, frame, short, func(c edit.Item, n int) (picture, error) {
+		a, _ := project.Asset(c.Asset)
+		return p.source(c.ID, a, n, w, h)
+	})
+}
+
 func (p *previewPool) source(clip int, a edit.Asset, n, w, h int) (picture, error) {
 	r := p.readers[clip]
 	if r != nil && (r.width != w || r.height != h) {
@@ -172,6 +180,21 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 		var nextFrame, nextShort int
 		makePicture := func(op request, frame int) update {
 			now := time.Now()
+			if op.windowVideo != nil {
+				scene, err := pool.prepare(op.project, frame, op.short)
+				u := update{err: err}
+				if err == nil {
+					u.frame.pts = scene.pts
+					u.surface = op.windowVideo.Surface(scene.size, scene.layers, func() *image.RGBA {
+						var cpu sceneRenderer
+						defer cpu.close()
+						img, _ := scene.compose(&cpu)
+						return img
+					})
+				}
+				u.renderTime = time.Since(now)
+				return u
+			}
 			pic, err := pool.frame(op.project, frame, op.short)
 			u := update{frame: pic, err: err}
 			if op.surface && pic.img != nil {
@@ -189,7 +212,7 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				send(update{asset: r.id, proxy: true})
 			case op := <-s.in:
 				u := cached
-				if !op.playing || op.serial != serial || op.frame != nextFrame || op.short != nextShort || u.frame.img == nil {
+				if !op.playing || op.serial != serial || op.frame != nextFrame || op.short != nextShort || (u.frame.img == nil && u.surface == nil) {
 					u = makePicture(op, op.frame)
 				}
 				u.serial = op.serial

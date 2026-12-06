@@ -3,16 +3,66 @@
 package engine
 
 import (
+	"fmt"
 	"image"
+	"sync"
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
 )
 
-type PreviewSurface struct{}
+type PreviewSurface struct {
+	size  image.Point
+	frame paint.WindowVideoFrame
+}
+
+func (s *PreviewSurface) Size() image.Point { return s.size }
 
 func NewPreviewSurface(*image.RGBA) *PreviewSurface { return nil }
 
-func (*PreviewSurface) Texture(geom.Rect, uint64) paint.ExternalTexture {
-	return paint.ExternalTexture{}
+func (s *PreviewSurface) Texture(r geom.Rect, gen uint64) paint.ExternalTexture {
+	return paint.ExternalTexture{W: s.size.X, H: s.size.Y, Rect: r, Gen: gen, Video: &s.frame}
+}
+
+type windowComposition interface {
+	paint.WindowVideoSession
+	draw(paint.WindowVideoTarget, []VideoLayer) error
+}
+
+type WindowPreview struct {
+	source paint.WindowVideoSource
+	status func(string)
+}
+
+func NewWindowPreview(status func(string)) *WindowPreview {
+	p := &WindowPreview{status: status}
+	p.source.Open = func(ctx paint.WindowVideoContext) (paint.WindowVideoSession, error) {
+		return openWindowComposition(ctx)
+	}
+	return p
+}
+
+func (p *WindowPreview) Surface(size image.Point, layers []VideoLayer, fallback func() *image.RGBA) *PreviewSurface {
+	pixels := sync.OnceValue(fallback)
+	return &PreviewSurface{size: size, frame: paint.WindowVideoFrame{
+		Source: &p.source,
+		Draw: func(session paint.WindowVideoSession, target paint.WindowVideoTarget) error {
+			if len(layers) > MaxVideoLayers {
+				return fmt.Errorf("预览图层超出上限 %d", MaxVideoLayers)
+			}
+			if err := session.(windowComposition).draw(target, layers); err != nil {
+				return err
+			}
+			if p.status != nil {
+				p.status(windowCompositionName)
+			}
+			return nil
+		},
+		CPU: func(reason string) *image.RGBA {
+			if p.status != nil {
+				p.status("CPU · " + reason)
+			}
+			return pixels()
+		},
+	}}
 }

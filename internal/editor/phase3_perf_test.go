@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,10 +65,23 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		t.Fatal("expected offscreen Tango Metal")
 	}
 	t.Logf("presentation backend: %s", backend)
+	if backend == "d3d11-video" || backend == "gl-video" {
+		e.EnableWindowPreview()
+	}
 	e.SetWake(d.Runner().Invalidate)
-	e.open("", h.Project())
+	e.open(filepath.Join(t.TempDir(), "performance.yijian"), h.Project())
 	d.Frame()
-	waitFrame(t, d, func() bool { return e.ReadyToPlay() && e.Picture != nil && e.PictureSeq == e.serial })
+	waitFrame(t, d, func() bool {
+		return e.ReadyToPlay() && (e.Picture != nil || e.PictureSurface != nil) &&
+			e.PictureSeq == e.serial && v.LastDrawnSeq == e.serial
+	})
+	if e.windowPreview != nil {
+		path := e.previewPath.Load()
+		if path == nil || strings.HasPrefix(*path, "CPU") {
+			t.Fatalf("window video fell back: %s", e.Status)
+		}
+		t.Logf("composition backend: %s", *path)
+	}
 	if short == 360 {
 		waitFrame(t, d, func() bool { return len(e.proxies) == 2 })
 	}

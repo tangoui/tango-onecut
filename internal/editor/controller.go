@@ -20,12 +20,13 @@ import (
 )
 
 type request struct {
-	project edit.Project
-	frame   int
-	serial  uint64
-	short   int
-	surface bool
-	playing bool
+	project     edit.Project
+	frame       int
+	serial      uint64
+	short       int
+	surface     bool
+	playing     bool
+	windowVideo *engine.WindowPreview
 }
 
 type update struct {
@@ -73,44 +74,47 @@ type mixResult struct {
 }
 
 type Controller struct {
-	history        *edit.History
-	path           string
-	Source         string
-	Length         int
-	Head           int
-	Selected       int
-	SelectedID     int
-	Picture        *image.RGBA
-	PicturePTS     int64
-	PictureSeq     uint64
-	PictureWork    time.Duration
-	PictureSurface *engine.PreviewSurface
-	SurfacePreview bool
-	Status         string
-	ProxyReady     bool
-	PreviewShort   int
-	Visuals        map[int]*Visual
-	audio          map[int]string
-	proxies        map[int]bool
-	stamps         []sourceStamp
-	retiring       <-chan struct{}
-	play           playbackClock
-	mixing         *pendingMix
-	mixedFile      string
-	startAudio     func(string, []int64) (playbackClock, error)
-	playStart      int
-	session        *session
-	serial         uint64
-	job            *exportJob
-	exportObserve  func(int, *image.RGBA)
-	aiJob          *localJob
-	aiModel        *speechModel
-	aiLast         aiKind
-	aiStatus       string
-	pauseReview    *pauseReview
-	audition       playbackClock
-	auditionEnd    int64
-	wake           func()
+	history          *edit.History
+	path             string
+	Source           string
+	Length           int
+	Head             int
+	Selected         int
+	SelectedID       int
+	Picture          *image.RGBA
+	PicturePTS       int64
+	PictureSeq       uint64
+	PictureWork      time.Duration
+	PictureSurface   *engine.PreviewSurface
+	SurfacePreview   bool
+	windowPreview    *engine.WindowPreview
+	previewPath      atomic.Pointer[string]
+	shownPreviewPath string
+	Status           string
+	ProxyReady       bool
+	PreviewShort     int
+	Visuals          map[int]*Visual
+	audio            map[int]string
+	proxies          map[int]bool
+	stamps           []sourceStamp
+	retiring         <-chan struct{}
+	play             playbackClock
+	mixing           *pendingMix
+	mixedFile        string
+	startAudio       func(string, []int64) (playbackClock, error)
+	playStart        int
+	session          *session
+	serial           uint64
+	job              *exportJob
+	exportObserve    func(int, *image.RGBA)
+	aiJob            *localJob
+	aiModel          *speechModel
+	aiLast           aiKind
+	aiStatus         string
+	pauseReview      *pauseReview
+	audition         playbackClock
+	auditionEnd      int64
+	wake             func()
 }
 
 func NewController() *Controller {
@@ -126,6 +130,17 @@ func NewController() *Controller {
 }
 
 func (c *Controller) SetWake(wake func()) { c.wake = wake }
+
+// EnableWindowPreview uses the window-owned compositor when available.
+func (c *Controller) EnableWindowPreview() {
+	c.windowPreview = engine.NewWindowPreview(func(path string) {
+		old := c.previewPath.Load()
+		if old == nil || *old != path {
+			c.previewPath.Store(&path)
+			c.wake()
+		}
+	})
+}
 
 func (c *Controller) Project() edit.Project {
 	if c.history == nil {
@@ -439,6 +454,7 @@ func (c *Controller) refresh() {
 	c.refreshSources(p)
 	if c.Length == 0 {
 		c.Picture = nil
+		c.PictureSurface = nil
 	}
 	c.needPicture()
 }
@@ -510,7 +526,10 @@ func (c *Controller) drawProject(p edit.Project) {
 	if c.session == nil || c.Length == 0 {
 		return
 	}
-	op := request{p, c.Head, c.serial, c.PreviewShort, c.SurfacePreview, c.play != nil}
+	op := request{
+		project: p, frame: c.Head, serial: c.serial, short: c.PreviewShort,
+		surface: c.SurfacePreview, playing: c.play != nil, windowVideo: c.windowPreview,
+	}
 	select {
 	case <-c.session.in:
 	default:
@@ -640,12 +659,16 @@ func (c *Controller) Poll() {
 			if u.visual != nil {
 				c.Visuals[u.asset] = u.visual
 			}
-			if u.serial == c.serial && u.frame.img != nil {
+			if u.serial == c.serial && (u.frame.img != nil || u.surface != nil) {
 				c.Picture, c.PicturePTS, c.PictureSeq = u.frame.img, u.frame.pts, u.serial
 				c.PictureWork = u.renderTime
 				c.PictureSurface = u.surface
 			}
 		}
+	}
+	if path := c.previewPath.Load(); path != nil && *path != c.shownPreviewPath {
+		c.shownPreviewPath = *path
+		c.Status = "预览渲染 · " + *path
 	}
 	if pending := c.mixing; pending != nil {
 		select {

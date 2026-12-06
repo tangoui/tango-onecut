@@ -27,6 +27,16 @@ type PreviewSurface struct {
 	w, h   int
 }
 
+func (s *PreviewSurface) Size() image.Point { return image.Pt(s.w, s.h) }
+
+type WindowPreview struct{}
+
+func NewWindowPreview(func(string)) *WindowPreview { return nil }
+
+func (*WindowPreview) Surface(image.Point, []VideoLayer, func() *image.RGBA) *PreviewSurface {
+	return nil
+}
+
 func NewPreviewSurface(img *image.RGBA) *PreviewSurface {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	handle := uintptr(C.surface_from_rgba(bytePointer(img.Pix), C.int(w), C.int(h)))

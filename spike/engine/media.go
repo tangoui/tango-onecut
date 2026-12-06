@@ -89,11 +89,20 @@ func (r *Reader) Next(dst []byte) (int64, error) {
 // At returns the presentation frame covering the requested source time.
 // Callers use seek for a discontinuity and can reuse the decode cursor during playback.
 func (r *Reader) At(us int64, seek bool, dst []byte) (int64, error) {
+	return r.at(us, seek, false, dst)
+}
+
+// AtRGBA decodes the same frame as At in RGBA byte order.
+func (r *Reader) AtRGBA(us int64, seek bool, dst []byte) (int64, error) {
+	return r.at(us, seek, true, dst)
+}
+
+func (r *Reader) at(us int64, seek, rgba bool, dst []byte) (int64, error) {
 	if len(dst) != r.bytes {
 		return 0, errors.New("invalid decode buffer")
 	}
 	var pts C.int64_t
-	code := C.reader_at(r.ptr, C.int64_t(us), flag(seek), bytePointer(dst), &pts)
+	code := C.reader_at(r.ptr, C.int64_t(us), flag(seek), flag(rgba), bytePointer(dst), &pts)
 	return int64(pts), status(code)
 }
 

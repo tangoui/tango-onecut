@@ -52,7 +52,56 @@ func (r *sceneRenderer) close() {
 
 type sourcePicture func(edit.Item, int) (picture, error)
 
+type preparedScene struct {
+	size   image.Point
+	layers []engine.VideoLayer
+	pts    int64
+}
+
 func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sourcePicture) (picture, error) {
+	scene, err := r.prepare(project, frame, short, fetch)
+	if err != nil {
+		return picture{}, err
+	}
+	image, err := scene.compose(r)
+	return picture{image, scene.pts}, err
+}
+
+func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
+	w, h := s.size.X, s.size.Y
+	if len(s.layers) == 0 {
+		if w == previewWidth && h == previewHeight {
+			return blackPicture, nil
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, w, h))
+		for i := 3; i < len(dst.Pix); i += 4 {
+			dst.Pix[i] = 255
+		}
+		return dst, nil
+	}
+	if len(s.layers) == 1 {
+		l := s.layers[0]
+		img := l.Image
+		if l.Params == (engine.LayerParams{.5, .5, 1, 1, 1, 1}) &&
+			img.Rect.Size() == s.size && img.Pix[3] == 255 && img.Pix[len(img.Pix)-1] == 255 {
+			return img, nil
+		}
+	}
+	if r.compositor == nil {
+		var err error
+		r.compositor, err = engine.OpenComposition(w, h)
+		if err != nil {
+			return nil, err
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	if err := r.compositor.Compose(s.layers, dst.Pix); err != nil {
+		return nil, err
+	}
+	return dst, nil
+}
+
+func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch sourcePicture) (preparedScene, error) {
 	w, h := project.Ratio.Dimensions(short)
 	r.reset(w, h)
 	scene := project.Scene(frame)
@@ -66,36 +115,7 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 		visual = append(visual, edit.Layer{Item: edit.Item{Kind: edit.TextItem, Text: c.Text,
 			Style: edit.Style{Scale: 80, Opacity: 100, Saturation: 100, Gain: 100, Y: 37}}, Mix: 1})
 	}
-	if len(visual) == 0 {
-		if w == previewWidth && h == previewHeight {
-			return picture{blackPicture, -1}, nil
-		}
-		dst := image.NewRGBA(image.Rect(0, 0, w, h))
-		for i := 3; i < len(dst.Pix); i += 4 {
-			dst.Pix[i] = 255
-		}
-		return picture{dst, -1}, nil
-	}
-	if len(visual) == 1 && visual[0].Item.Kind == "" && visual[0].Item.Matte.Key == "" && untreated(visual[0].Item.Appearance()) {
-		p, err := fetch(visual[0].Item, visual[0].Source)
-		// The default wide source fills the canvas. The compositor handles
-		// alpha from sources fitted into a differently shaped canvas.
-		if err != nil {
-			return picture{}, err
-		}
-		if p.img.Bounds().Size() == image.Pt(w, h) && p.img.Pix[3] == 255 && p.img.Pix[len(p.img.Pix)-1] == 255 {
-			return p, nil
-		}
-	}
-	if r.compositor == nil {
-		var err error
-		r.compositor, err = engine.OpenComposition(w, h)
-		if err != nil {
-			return picture{}, err
-		}
-	}
-	mainPTS := int64(-1)
-	n := 0
+	result := preparedScene{size: image.Pt(w, h), pts: -1, layers: make([]engine.VideoLayer, 0, len(visual))}
 	dissolve := len(visual) > 1 && visual[0].Item.Track == 0 && visual[1].Item.Track == 0
 	for _, layer := range visual {
 		c, s := layer.Item, layer.Item.Appearance()
@@ -106,7 +126,7 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 		if c.Kind == "" {
 			shot, err := fetch(c, layer.Source)
 			if err != nil {
-				return picture{}, err
+				return preparedScene{}, err
 			}
 			img = shot.img
 			if c.Matte.Key != "" && c.Matte.Strength > 0 {
@@ -125,22 +145,22 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 					}
 					m, err = openMatte(a.Path, c.Matte.Key)
 					if err != nil {
-						return picture{}, err
+						return preparedScene{}, err
 					}
 					r.mattes[key] = m
 				}
 				stat, err := os.Stat(a.Path)
 				if err != nil || !os.SameFile(stat, m.src) || stat.Size() != m.src.Size() || !stat.ModTime().Equal(m.src.ModTime()) {
-					return picture{}, errors.New("源素材已变更，请重新生成遮罩")
+					return preparedScene{}, errors.New("源素材已变更，请重新生成遮罩")
 				}
 				mask, err := m.mask(shot.pts)
 				if err != nil {
-					return picture{}, err
+					return preparedScene{}, err
 				}
 				img = applyMatte(img, m.fit, mask, c.Matte)
 			}
-			if c.Track == 0 || mainPTS < 0 {
-				mainPTS = shot.pts
+			if c.Track == 0 || result.pts < 0 {
+				result.pts = shot.pts
 			}
 		} else {
 			img = r.raster(c)
@@ -176,20 +196,9 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 			float32(float64(s.Opacity) / 100 * layer.Mix), saturation, float32(s.Light) / 200, warm,
 			add, grade, 0, 0,
 		}
-		if err := r.compositor.Layer(n, img, params); err != nil {
-			return picture{}, err
-		}
-		n++
+		result.layers = append(result.layers, engine.VideoLayer{Image: img, Params: params})
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	if err := r.compositor.Render(n, dst.Pix); err != nil {
-		return picture{}, err
-	}
-	return picture{dst, mainPTS}, nil
-}
-
-func untreated(s edit.Style) bool {
-	return s.X == 0 && s.Y == 0 && s.Scale == 100 && s.Opacity == 100 && s.Saturation == 100 && s.Light == 0 && s.Filter == ""
+	return result, nil
 }
 
 func (r *sceneRenderer) raster(c edit.Item) *image.RGBA {

@@ -172,21 +172,26 @@ func (v *Preview) at(target int64, allowCache bool) (picture, error) {
 			}
 		}
 	}
-	bgra := make([]byte, v.width*v.height*4)
+	raw := make([]byte, v.width*v.height*4)
 	var pts int64
 	var err error
+	var img *image.RGBA
 	if v.proxy != nil {
-		pts, err = v.proxy.read(target, bgra)
+		pts, err = v.proxy.read(target, raw)
+		if err == nil {
+			img = frameImageSized(raw, v.width, v.height)
+		}
 	} else {
-		pts, err = v.source.read(target, bgra)
+		pts, err = v.source.readPixels(target, raw, v.source.reader.AtRGBA)
+		img = &image.RGBA{Pix: raw, Stride: v.width * 4, Rect: image.Rect(0, 0, v.width, v.height)}
 	}
 	if err != nil {
 		return picture{}, err
 	}
-	pic := picture{frameImageSized(bgra, v.width, v.height), pts}
+	pic := picture{img, pts}
 	if allowCache {
 		limit := 8
-		if len(bgra) > previewBytes {
+		if len(raw) > previewBytes {
 			limit = 2
 		}
 		if len(v.cache) >= limit {

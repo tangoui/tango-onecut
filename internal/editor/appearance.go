@@ -4,6 +4,7 @@ package editor
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"path/filepath"
 	"runtime"
@@ -187,7 +188,7 @@ func (v *View) canvas(c *ui.Context) {
 			c.Invalidate()
 		}
 	}
-	if e.Picture == nil {
+	if e.Picture == nil && e.PictureSurface == nil {
 		box.Style(layout.Center()).Body(func() {
 			ui.Text(c, "还没有画面").Size(12).Color(muted)
 			ui.Text(c, "从左侧添加素材").Size(12).Color(muted)
@@ -196,7 +197,7 @@ func (v *View) canvas(c *ui.Context) {
 	box.Paint(func(list *paint.List, r geom.Rect) {
 		v.canvasRect = r
 		r = geom.R(r.X+14, r.Y+14, max(0, r.W-28), max(0, r.H-28))
-		if e.Picture == nil {
+		if e.Picture == nil && e.PictureSurface == nil {
 			v.Stage, v.canvasBox = geom.Rect{}, geom.Rect{}
 			w, h := e.Project().Ratio.Dimensions(1080)
 			empty := fitRect(r, float32(w)/float32(h))
@@ -204,7 +205,13 @@ func (v *View) canvas(c *ui.Context) {
 			list.Stroke(empty, geom.Radii{}, 1, line)
 			return
 		}
-		ratio := float32(e.Picture.Rect.Dx()) / float32(e.Picture.Rect.Dy())
+		var size image.Point
+		if e.PictureSurface != nil {
+			size = e.PictureSurface.Size()
+		} else {
+			size = e.Picture.Rect.Size()
+		}
+		ratio := float32(size.X) / float32(size.Y)
 		v.Stage = fitRect(r, ratio)
 		w, h := v.Stage.W, v.Stage.H
 		if s := e.PictureSurface; s != nil {

@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -222,6 +223,8 @@ func TestPhase1SeekMeasurements(t *testing.T) {
 var newDrawDriver = func(page func(*ui.Context), options ui.DriverOptions) (*ui.Driver, func() error, func(), string, error) {
 	return ui.NewDriver(page, options), func() error { return nil }, func() {}, "ui", nil
 }
+
+var readGPUPreview func() (*image.RGBA, error)
 
 func measureDraw(t *testing.T, codec, source string, queries []query, refs []refFrame,
 	write func(string, query, int64, time.Duration, time.Duration, bool),
