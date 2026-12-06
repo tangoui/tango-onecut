@@ -8,8 +8,8 @@ import (
 )
 
 const videoShader = `
-V3 composite(V3 rgb, TEX layer, V2 pos, V2 size, V4 box, V4 style, V4 flags,
-             V4 transform, V4 crop, V4 tone, V4 tint, V4 mask) {
+V3 composite(V3 rgb, TEX layer NV12_ARGUMENT, V2 pos, V2 size, V4 box, V4 style, V4 flags,
+             V4 transform, V4 crop, V4 tone, V4 tint, V4 mask, int base CUTOUT_ARGUMENT) {
     float wipe = mask.y;
     if (wipe != 0.0) {
         float edge = abs(wipe) < 1.5 ? pos.x : pos.y;
@@ -27,11 +27,13 @@ V3 composite(V3 rgb, TEX layer, V2 pos, V2 size, V4 box, V4 style, V4 flags,
     if (uv.x < crop.x || uv.y < crop.y || uv.x >= 1.0 - crop.z || uv.y >= 1.0 - crop.w) return rgb;
     if (transform.z > 0.5) uv.x = 1.0 - uv.x;
     if (transform.w > 0.5) uv.y = 1.0 - uv.y;
-    V4 rgba = SAMPLE(layer, uv);
+    V4 rgba = layerSample(layer NV12_FORWARD, uv, base CUTOUT_FORWARD);
     if (flags.w > 0.0 || tint.w > 0.0) {
         V2 stepUV = max(1.0, flags.w) / (size * box.zw);
-        V4 surround = (SAMPLE(layer, uv + V2(stepUV.x, 0.0)) + SAMPLE(layer, uv - V2(stepUV.x, 0.0)) +
-                       SAMPLE(layer, uv + V2(0.0, stepUV.y)) + SAMPLE(layer, uv - V2(0.0, stepUV.y))) * 0.25;
+        V4 surround = (layerSample(layer NV12_FORWARD, uv + V2(stepUV.x, 0.0), base CUTOUT_FORWARD) +
+                       layerSample(layer NV12_FORWARD, uv - V2(stepUV.x, 0.0), base CUTOUT_FORWARD) +
+                       layerSample(layer NV12_FORWARD, uv + V2(0.0, stepUV.y), base CUTOUT_FORWARD) +
+                       layerSample(layer NV12_FORWARD, uv - V2(0.0, stepUV.y), base CUTOUT_FORWARD)) * 0.25;
         if (flags.w > 0.0) rgba = MIX(rgba, surround, min(0.85, flags.w));
         if (tint.w > 0.0) rgba.rgb = clamp(rgba.rgb + tint.w * (rgba.rgb - surround.rgb), V3(0,0,0), V3(rgba.a,rgba.a,rgba.a));
     }
@@ -65,9 +67,11 @@ V3 composite(V3 rgb, TEX layer, V2 pos, V2 size, V4 box, V4 style, V4 flags,
 }
 `
 
+const videoLayerVectors = 30
+
 type videoUniforms struct {
 	viewport [4]float32
-	layers   [MaxVideoLayers]LayerParams
+	layers   [MaxVideoLayers][videoLayerVectors][4]float32
 }
 
 func effectParameters(effect VideoEffect) [4]float32 {
@@ -80,17 +84,35 @@ func passParameters(w, h int, pass videoPass) videoUniforms {
 	u := videoUniforms{viewport: [4]float32{float32(w), float32(h)}}
 	at := 0
 	if pass.previous {
-		u.layers[0] = fullFrame
+		copy(u.layers[0][0][:], fullFrame[:4])
+		copy(u.layers[0][1][:], fullFrame[4:8])
 		at++
 	}
 	for _, layer := range pass.layers {
-		u.layers[at] = layer.Params
+		data := &u.layers[at]
+		for i := range 8 {
+			copy(data[i][:], layer.Params[i*4:i*4+4])
+		}
+		if c := layer.Cutout; c != nil {
+			data[8], data[9], data[10], data[11], data[12] = c.Bounds, c.Shape, c.Rotation, c.Key, c.Spill
+			copy(data[13:29], c.Vertices[:])
+			data[29][3] = 1
+			if layer.Image != nil {
+				data[29][0], data[29][1] = float32(layer.Image.Rect.Dx()), float32(layer.Image.Rect.Dy())
+			}
+		}
+		if p := layer.Planes; p != nil {
+			data[29][0], data[29][1], data[29][2] = float32(p.Size.X), float32(p.Size.Y), 1
+			if p.FullRange {
+				data[29][2] = 2
+			}
+		}
 		at++
 	}
 	u.viewport[2], u.viewport[3] = float32(at), float32(pass.effect.Kind)
 	if pass.effect.Kind != 0 {
 		data := effectParameters(pass.effect)
-		copy(u.layers[0][:], data[:])
+		u.layers[0][0] = data
 	}
 	return u
 }
@@ -144,11 +166,11 @@ V3 applyEffect(TEX src, V2 pos, V2 size, float kind, V4 args) {
 func videoCalls() string {
 	var source strings.Builder
 	for i := range MaxVideoLayers {
-		fmt.Fprintf(&source, "if (viewport.z > %d.0) rgb = composite(rgb, tex%d, pos, viewport.xy", i, i)
+		fmt.Fprintf(&source, "if (viewport.z > %d.0) rgb = composite(rgb, tex%d NV12_BIND(uv%d), pos, viewport.xy", i, i, i)
 		for j := range 8 {
-			fmt.Fprintf(&source, ", params[%d]", i*8+j)
+			fmt.Fprintf(&source, ", params[%d]", i*videoLayerVectors+j)
 		}
-		source.WriteString(");\n")
+		fmt.Fprintf(&source, ", %d CUTOUT_FORWARD);\n", i*videoLayerVectors)
 	}
 	return source.String()
 }

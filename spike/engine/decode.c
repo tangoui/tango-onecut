@@ -5,6 +5,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/cpu.h>
 #include <libavutil/display.h>
+#include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
 #include <math.h>
 #include <string.h>
@@ -208,7 +209,7 @@ static int decode_through(Reader *r, int64_t target) {
     return 0;
 }
 
-int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *pts) {
+static int frame_at(Reader *r, int64_t us, int seek) {
     int64_t target = origin(r) + av_rescale_q_rnd(us, microseconds, r->stream->time_base, AV_ROUND_DOWN);
     int64_t seek_time = target;
     int64_t current = r->current->buf[0] ? r->current->best_effort_timestamp : AV_NOPTS_VALUE;
@@ -239,7 +240,63 @@ int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *
         rc = reset_at(r, seek_time);
         if (rc < 0) return rc;
     }
+    return 0;
+}
+
+int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *pts) {
+    int rc = frame_at(r, us, seek);
+    if (rc < 0) return rc;
     return pixels(r, r->current, out, pts, rgba ? AV_PIX_FMT_RGBA : AV_PIX_FMT_BGRA);
+}
+
+int reader_at_nv12(Reader *r, int64_t us, int seek, uint8_t *out, int64_t *pts) {
+    int rc = frame_at(r, us, seek);
+    if (rc < 0) return rc;
+    AVFrame *f = r->current;
+    int w = r->width, h = r->height;
+    if (r->rotation || r->dw != w || r->dh != h || f->width != w || f->height != h ||
+        (f->colorspace != AVCOL_SPC_BT709 && f->colorspace != AVCOL_SPC_UNSPECIFIED) ||
+        (f->format != AV_PIX_FMT_NV12 && f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P))
+        return AVERROR(ENOSYS);
+    *pts = av_rescale_q(f->best_effort_timestamp - origin(r), r->stream->time_base, microseconds);
+    av_image_copy_plane(out, w, f->data[0], f->linesize[0], w, h);
+    uint8_t *uv = out + (size_t)w * h;
+    if (f->format == AV_PIX_FMT_NV12) {
+        av_image_copy_plane(uv, w, f->data[1], f->linesize[1], w, h / 2);
+    } else {
+        for (int y = 0; y < h / 2; y++) {
+            const uint8_t *u = f->data[1] + (ptrdiff_t)y * f->linesize[1];
+            const uint8_t *v = f->data[2] + (ptrdiff_t)y * f->linesize[2];
+            for (int x = 0; x < w / 2; x++) {
+                uv[2*x] = u[x];
+                uv[2*x+1] = v[x];
+            }
+            uv += w;
+        }
+    }
+    return f->color_range == AVCOL_RANGE_JPEG;
+}
+
+int reader_nv12_unsupported(int code) {
+    return code == AVERROR(ENOSYS);
+}
+
+int nv12_rgba(const uint8_t *src, uint8_t *dst, int w, int h, int full) {
+    SwsContext *scale = sws_getContext(w, h, AV_PIX_FMT_NV12, w, h, AV_PIX_FMT_RGBA,
+        SWS_BILINEAR, NULL, NULL, NULL);
+    if (!scale) return AVERROR(ENOMEM);
+    const int *matrix = sws_getCoefficients(SWS_CS_ITU709);
+    int rc = sws_setColorspaceDetails(scale, matrix, full, matrix, 1, 0, 1 << 16, 1 << 16);
+    if (rc >= 0) {
+        const uint8_t *input[4] = {src, src + (size_t)w * h};
+        int input_stride[4] = {w, w};
+        uint8_t *output[4] = {dst};
+        int output_stride[4] = {w * 4};
+        rc = sws_scale(scale, input, input_stride, 0, h, output, output_stride);
+        if (rc != h && rc >= 0) rc = AVERROR_INVALIDDATA;
+    }
+    sws_freeContext(scale);
+    return rc;
 }
 
 int media_eof(void) { return AVERROR_EOF; }

@@ -174,7 +174,7 @@ func (v *View) canvas(c *ui.Context) {
 		v.Stage = fitRect(r, ratio)
 		w, h := v.Stage.W, v.Stage.H
 		if s := e.PictureSurface; s != nil {
-			list.External(s.Texture(v.Stage, e.PictureSeq))
+			list.External(s.Texture(v.Stage, e.pictureGen))
 		} else {
 			list.DrawImage(e.Picture, v.Stage, geom.Radii{})
 		}

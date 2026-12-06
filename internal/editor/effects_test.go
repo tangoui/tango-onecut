@@ -134,6 +134,9 @@ func TestEffectsGPUPixels(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == "cutout-combined-transformed" && scene.layers[1].Cutout == nil {
+				t.Fatal("combined cutout did not reach the compositor")
+			}
 			want := image.NewRGBA(img[0].Rect)
 			if err := cpu.Compose(scene.layers, want.Pix); err != nil {
 				t.Fatal(err)
@@ -219,6 +222,11 @@ func effectsPixelCases(base edit.Project, a, b, o edit.Item, verify func(string,
 	p = base
 	p.Items = []edit.Item{a, overlay}
 	verify("chroma-key", p, 12)
+	overlay.Mask = edit.DefaultMask("rectangle")
+	overlay.Mask.Round, overlay.Mask.Feather, overlay.Mask.Rotation = 65, 13, 23
+	overlay.Look = edit.Look{Rotation: 13.5, Sharpen: 21}
+	p.Items = []edit.Item{a, overlay}
+	verify("cutout-combined-transformed", p, 12)
 
 	p.Assets[0].Path, p.Assets[1].Path = "a.mov", "b.mov"
 	p.NextID = 10

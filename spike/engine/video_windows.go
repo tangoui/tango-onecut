@@ -10,8 +10,8 @@ import "C"
 
 import (
 	"fmt"
-	"image"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/tangoui/tango/ui/paint"
@@ -28,22 +28,32 @@ float4 main(uint id : SV_VertexID) : SV_Position {
 
 func d3dPixel() string {
 	var src strings.Builder
-	src.WriteString(`
+	fmt.Fprintf(&src, `
 #define V2 float2
 #define V3 float3
 #define V4 float4
 #define TEX Texture2D
 #define SAMPLE(src, uv) src.SampleLevel(filterLinear, uv, 0)
 #define MIX lerp
-cbuffer Video : register(b0) { float4 viewport; float4 params[64]; };
+#define CUTOUT_ARGUMENT
+#define CUTOUT_FORWARD
+#define LOOP [loop]
+#define VIDEO_NV12
+#define VIDEO_PREPASS
+#define NV12_ARGUMENT , TEX chromaTex
+#define NV12_FORWARD , chromaTex
+#define NV12_BIND(tex) , tex
+cbuffer Video : register(b0) { float4 viewport; float4 params[%d]; };
 SamplerState filterLinear : register(s0);
-`)
+`, MaxVideoLayers*videoLayerVectors)
 	for i := range MaxVideoLayers {
 		fmt.Fprintf(&src, "Texture2D tex%d : register(t%d);\n", i, i)
+		fmt.Fprintf(&src, "Texture2D uv%d : register(t%d);\n", i, i+MaxVideoLayers)
 	}
+	src.WriteString(cutoutShader)
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
-	src.WriteString("float4 main(float4 pixel : SV_Position) : SV_Target { float2 pos = pixel.xy / viewport.xy; float3 rgb = 0;\n")
+	src.WriteString("float4 main(float4 pixel : SV_Position) : SV_Target { if (viewport.w < 0.0) return cutoutPixel(tex0, uv0, floor(pixel.xy), viewport.xy, 0); float2 pos = pixel.xy / viewport.xy; float3 rgb = 0;\n")
 	src.WriteString(videoBody())
 	src.WriteString("return float4(rgb, 1.0); }")
 	return src.String()
@@ -51,7 +61,7 @@ SamplerState filterLinear : register(s0);
 
 type d3dVideo struct {
 	ptr  *C.WindowVideo
-	last [MaxVideoLayers]*image.RGBA
+	last [MaxVideoLayers]videoUpload
 }
 
 func openWindowComposition(ctx paint.WindowVideoContext) (windowComposition, error) {
@@ -94,30 +104,60 @@ func (v *d3dVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) err
 		if err := v.upload(pass); err != nil {
 			return err
 		}
+		var prepared C.uint
+		for j, layer := range pass.layers {
+			if layer.Cutout == nil && layer.Planes == nil {
+				continue
+			}
+			slot := j
+			if pass.previous {
+				slot++
+			}
+			size := layer.size()
+			w, h := C.uint(size.X), C.uint(size.Y)
+			rtv := C.window_video_prepared_target(v.ptr, C.uint(slot), w, h)
+			if rtv == 0 {
+				return fmt.Errorf("D3D11 video preprocessing target unavailable")
+			}
+			u := passParameters(size.X, size.Y, videoPass{layers: []VideoLayer{layer}})
+			u.viewport[3] = -1
+			v.render(rtv, w, h, &u, -1, -1, C.int(slot), 0)
+			prepared |= 1 << slot
+		}
 		u := passParameters(target.Size.X, target.Size.Y, pass)
-		C.window_video_draw(v.ptr, C.uintptr_t(target.D3D11RTV), w, h,
-			(*C.float)(unsafe.Pointer(&u)), C.int(input), C.int(output))
+		v.render(C.uintptr_t(target.D3D11RTV), w, h, &u, C.int(input), C.int(output), -1, prepared)
 	}
 	return nil
 }
 
+func (v *d3dVideo) render(rtv C.uintptr_t, w, h C.uint, u *videoUniforms, input, output, prep C.int, prepared C.uint) {
+	gpu := C.window_video_draw(v.ptr, rtv, w, h, (*C.float)(unsafe.Pointer(u)),
+		input, output, prep, prepared, flag(PreviewTiming))
+	if gpu >= 0 {
+		PreviewDuration("gpu", time.Duration(float64(gpu)*float64(time.Second)))
+	}
+}
+
 func (v *d3dVideo) upload(pass videoPass) error {
+	defer PreviewTimer("upload")()
 	offset := 0
 	if pass.previous {
 		offset = 1
 	}
 	for j, layer := range pass.layers {
 		i := j + offset
-		img := layer.Image
-		if v.last[i] == img {
+		upload := videoUpload{layer.Image, layer.Planes}
+		if v.last[i] == upload {
 			continue
 		}
-		hr := C.window_video_upload(v.ptr, C.uint(i), C.uint(img.Rect.Dx()), C.uint(img.Rect.Dy()),
-			unsafe.Pointer(&img.Pix[0]), C.uint(img.Stride))
-		if hr < 0 {
-			return fmt.Errorf("D3D11 video upload: HRESULT 0x%08x", uint32(hr))
+		for j, plane := range upload.textures() {
+			hr := C.window_video_upload(v.ptr, C.uint(i+j*MaxVideoLayers), C.uint(plane.size.X), C.uint(plane.size.Y),
+				unsafe.Pointer(&plane.pixels[0]), C.uint(plane.stride), C.uint(plane.channels))
+			if hr < 0 {
+				return fmt.Errorf("D3D11 video upload: HRESULT 0x%08x", uint32(hr))
+			}
 		}
-		v.last[i] = img
+		v.last[i] = upload
 	}
 	clear(v.last[len(pass.layers)+offset:])
 	return nil

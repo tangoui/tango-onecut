@@ -69,6 +69,7 @@ type previewPool struct {
 	proxies  map[int]*proxy
 	reversed map[int]*proxy
 	renderer sceneRenderer
+	planar   bool
 }
 
 func (p *previewPool) frame(project edit.Project, frame, short int) (picture, error) {
@@ -85,13 +86,66 @@ func (p *previewPool) frameAt(project edit.Project, frame, step float64, short i
 
 func (p *previewPool) prepare(project edit.Project, frame, short int) (preparedScene, error) {
 	w, h := exportDimensions(project.Ratio, short)
-	return p.renderer.prepareAt(project, float64(frame), 1, short, func(c edit.Item, n float64) (picture, error) {
-		a, _ := project.Asset(c.Asset)
-		return p.source(c, a, n, w, h)
+	type decode struct {
+		reader *Preview
+		at     int64
+		planar bool
+		pic    picture
+		err    error
+		done   chan struct{}
+	}
+	layers := project.Scene(frame)
+	jobs := make([]decode, 0, len(layers))
+	byID := make(map[int]int, len(layers))
+	for _, layer := range layers {
+		item := layer.Item
+		if !layer.Visible() || item.Kind != "" || (item.Appearance().Opacity == 0 && item.ID != p.renderer.pickID) {
+			continue
+		}
+		a, _ := project.Asset(item.Asset)
+		r, target, planar, err := p.selectReader(item, a, layerSourcePosition(item, float64(frame), 1), w, h)
+		if err != nil {
+			return preparedScene{}, err
+		}
+		byID[item.ID] = len(jobs)
+		jobs = append(jobs, decode{reader: r, at: target, planar: planar})
+	}
+	if len(jobs) < 2 {
+		return p.renderer.prepareAt(project, float64(frame), 1, short, func(c edit.Item, n float64) (picture, error) {
+			job := &jobs[byID[c.ID]]
+			return job.reader.read(job.at, true, job.planar)
+		})
+	}
+	// Each job owns its clip's reader until preparation finishes. The scene
+	// can rasterize text or prepare an earlier layer while other clips decode.
+	for i := range jobs {
+		job := &jobs[i]
+		job.done = make(chan struct{})
+		go func() {
+			job.pic, job.err = job.reader.read(job.at, true, job.planar)
+			close(job.done)
+		}()
+	}
+	result, err := p.renderer.prepareAt(project, float64(frame), 1, short, func(c edit.Item, n float64) (picture, error) {
+		job := &jobs[byID[c.ID]]
+		<-job.done
+		return job.pic, job.err
 	})
+	for i := range jobs {
+		<-jobs[i].done
+	}
+	return result, err
 }
 
 func (p *previewPool) source(item edit.Item, a edit.Asset, n float64, w, h int) (picture, error) {
+	r, target, planar, err := p.selectReader(item, a, n, w, h)
+	if err != nil {
+		return picture{}, err
+	}
+	return r.read(target, true, planar)
+}
+
+func (p *previewPool) selectReader(item edit.Item, a edit.Asset, n float64, w, h int) (*Preview, int64, bool, error) {
 	clip := item.ID
 	r := p.readers[clip]
 	if r != nil && (r.width != w || r.height != h) {
@@ -111,7 +165,7 @@ func (p *previewPool) source(item edit.Item, a edit.Asset, n float64, w, h int) 
 		var err error
 		r, err = newPreviewSize(a.Path, w, h)
 		if err != nil {
-			return picture{}, err
+			return nil, 0, false, err
 		}
 		p.readers[clip] = r
 	} else {
@@ -126,7 +180,7 @@ func (p *previewPool) source(item edit.Item, a edit.Asset, n float64, w, h int) 
 			r.proxy = q
 		}
 	}
-	return r.at(target, true)
+	return r, target, p.planar && p.renderer.pickID != item.ID && item.Matte.Key == "", nil
 }
 
 type proxyReady struct {
@@ -154,12 +208,16 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 			return
 		}
 		pool := previewPool{readers: make(map[int]*Preview), proxies: make(map[int]*proxy), reversed: make(map[int]*proxy)}
+		drafts := previewPool{readers: make(map[int]*Preview), proxies: pool.proxies, reversed: pool.reversed}
 		ready := make(chan proxyReady)
 		reverseReady := make(chan reverseResult)
 		var workers sync.WaitGroup
 		defer func() {
 			workers.Wait()
 			for _, v := range pool.readers {
+				v.source.reader.Close()
+			}
+			for _, v := range drafts.readers {
 				v.source.reader.Close()
 			}
 			for _, p := range pool.proxies {
@@ -169,6 +227,7 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				p.close()
 			}
 			pool.renderer.close()
+			drafts.renderer.close()
 		}()
 		workers.Go(func() {
 			paths := make(map[int]string)
@@ -198,14 +257,18 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				}
 			}
 		})
-		var cached update
-		var serial uint64
-		var nextFrame, nextShort int
-		makePicture := func(op request, frame int) update {
+		ahead := 1
+		cached := make(map[int]update, 2)
+		var playing request
+		var nextFrame int
+		makePicture := func(pool *previewPool, op request, frame int) update {
 			now := time.Now()
 			pool.renderer.pickID = op.pickID
+			pool.planar = op.windowVideo != nil && op.windowVideo.Planar()
+			pool.renderer.cpuCutouts = !engine.UsesMetalComposition && op.windowVideo == nil
 			if op.windowVideo != nil {
 				scene, err := pool.prepare(op.project, frame, op.short)
+				engine.PreviewDuration("prepare", time.Since(now))
 				u := update{err: err, pickImage: pool.renderer.pickImage}
 				if err == nil {
 					u.frame.pts = scene.pts
@@ -225,14 +288,22 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				u.surface = engine.NewPreviewSurface(pic.img)
 			}
 			u.renderTime = time.Since(now)
+			engine.PreviewDuration("prepare_total", u.renderTime)
 			return u
 		}
 		for {
+			if playing.playing && nextFrame <= playing.frame+ahead && nextFrame < playing.project.Length() &&
+				len(s.in) == 0 && ctx.Err() == nil {
+				cached[nextFrame] = makePicture(&pool, playing, nextFrame)
+				nextFrame++
+				continue
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case r := <-ready:
 				pool.proxies[r.id] = r.proxy
+				clear(cached)
 				send(update{asset: r.id, proxy: true})
 			case job := <-s.reverse:
 				workers.Go(func() {
@@ -251,6 +322,7 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 					}
 				})
 			case r := <-reverseReady:
+				clear(cached)
 				if r.proxy != nil && r.job.ctx.Err() == nil {
 					for id, old := range pool.reversed {
 						old.close()
@@ -263,34 +335,66 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 				r.proxy = nil
 				send(update{reverse: &r})
 			case op := <-s.in:
-				u := cached
-				if !op.playing || op.serial != serial || op.frame != nextFrame || op.short != nextShort || (u.frame.img == nil && u.surface == nil) {
-					u = makePicture(op, op.frame)
+				if op.epoch != playing.epoch || !op.playing || op.short != playing.short {
+					clear(cached)
+				}
+				if op.proxyFirst && op.short > 360 && op.pickID == 0 && proxySceneReady(op.project, op.frame, pool.proxies) {
+					approx := op
+					approx.short, approx.windowVideo, approx.surface = 360, nil, false
+					u := makePicture(&drafts, approx, op.frame)
+					if u.err == nil && len(s.in) == 0 {
+						u.serial, u.provisional = op.serial, true
+						send(u)
+					}
+					if len(s.in) != 0 {
+						continue
+					}
+				}
+				u, ok := cached[op.frame]
+				if !ok || u.err != nil {
+					u = makePicture(&pool, op, op.frame)
+				}
+				for frame := range cached {
+					if frame <= op.frame {
+						delete(cached, frame)
+					}
+				}
+				playing, nextFrame = op, op.frame+1
+				ahead = 1
+				if op.windowVideo != nil {
+					ahead = 2
+				}
+				for {
+					if _, exists := cached[nextFrame]; !exists {
+						break
+					}
+					nextFrame++
 				}
 				u.serial = op.serial
-				cached = update{}
-				send(u)
-				if op.playing && op.frame+1 < op.project.Length() && len(s.in) == 0 {
-					serial, nextFrame, nextShort = op.serial+1, op.frame+1, op.short
-					cached = makePicture(op, nextFrame)
-					continue
-				}
-				c, _, _ := op.project.Sample(op.frame)
-				if op.short == 360 && pool.proxies[c.Asset] != nil && !op.project.HasSecondary() && len(op.project.Transitions) == 0 {
-					for _, offset := range []int{1, -1, 2} {
-						next, _, _ := op.project.Sample(op.frame + offset)
-						if ctx.Err() != nil || len(s.in) > 0 {
-							break
-						}
-						if pool.proxies[next.Asset] != nil {
-							_, _ = pool.frame(op.project, op.frame+offset, op.short)
-						}
-					}
+				if len(s.in) == 0 {
+					send(u)
 				}
 			}
 		}
 	}()
 	return s
+}
+
+func proxySceneReady(project edit.Project, frame int, proxies map[int]*proxy) bool {
+	if w, h := exportDimensions(project.Ratio, 360); w != previewWidth || h != previewHeight {
+		return false
+	}
+	found := false
+	for _, layer := range project.Scene(frame) {
+		if !layer.Visible() || layer.Item.Kind != "" {
+			continue
+		}
+		if proxies[layer.Item.Asset] == nil {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func prepareVisuals(ctx context.Context, assets []sourceStamp, paths map[int]string, send func(update)) {

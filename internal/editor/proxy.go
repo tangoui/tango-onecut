@@ -176,8 +176,9 @@ func (p *proxy) read(target int64, buf []byte) (int64, error) {
 }
 
 type picture struct {
-	img *image.RGBA
-	pts int64
+	img    *image.RGBA
+	pts    int64
+	planes *engine.VideoPlanes
 }
 
 type cachedPicture struct {
@@ -220,11 +221,30 @@ func (v *Preview) frame(p edit.Project, number int) (picture, error) {
 }
 
 func (v *Preview) at(target int64, allowCache bool) (picture, error) {
+	return v.read(target, allowCache, false)
+}
+
+func (v *Preview) read(target int64, allowCache, planar bool) (picture, error) {
 	if allowCache {
 		for _, c := range v.cache {
-			if c.target == target {
+			if c.target == target && (planar || c.pic.planes == nil) {
 				return c.pic, nil
 			}
+		}
+	}
+	if planar && v.proxy == nil && v.source.info.Width == v.width && v.source.info.Height == v.height {
+		seek := v.source.needsSeek(target)
+		stop := decodeTimer(seek)
+		planes, pts, err := v.source.reader.AtNV12(target, seek)
+		stop()
+		if err != nil {
+			return picture{}, err
+		}
+		v.source.last = target
+		if planes != nil {
+			pic := picture{pts: pts, planes: planes}
+			v.remember(target, pic, 2)
+			return pic, nil
 		}
 	}
 	raw := make([]byte, v.width*v.height*4)
@@ -243,16 +263,20 @@ func (v *Preview) at(target int64, allowCache bool) (picture, error) {
 	if err != nil {
 		return picture{}, err
 	}
-	pic := picture{img, pts}
+	pic := picture{img: img, pts: pts}
 	if allowCache {
 		limit := 8
 		if len(raw) > previewBytes {
 			limit = 2
 		}
-		if len(v.cache) >= limit {
-			v.cache = slices.Delete(v.cache, 0, 1)
-		}
-		v.cache = append(v.cache, cachedPicture{target, pic})
+		v.remember(target, pic, limit)
 	}
 	return pic, nil
+}
+
+func (v *Preview) remember(target int64, pic picture, limit int) {
+	if len(v.cache) >= limit {
+		v.cache = slices.Delete(v.cache, 0, len(v.cache)-limit+1)
+	}
+	v.cache = append(v.cache, cachedPicture{target, pic})
 }

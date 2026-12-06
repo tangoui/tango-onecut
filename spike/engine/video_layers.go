@@ -15,6 +15,43 @@ type VideoLayer struct {
 	Image  *image.RGBA
 	Params LayerParams
 	Effect VideoEffect
+	Cutout *LayerCutout
+	Planes *VideoPlanes
+}
+
+func (l VideoLayer) size() image.Point {
+	if l.Planes != nil {
+		return l.Planes.Size
+	}
+	return l.Image.Rect.Size()
+}
+
+type LayerCutout struct {
+	Bounds, Shape, Rotation, Key, Spill [4]float32
+	Vertices                            [16][4]float32
+	CPUImage                            func(*image.RGBA) *image.RGBA
+}
+
+type videoUpload struct {
+	rgba *image.RGBA
+	nv12 *VideoPlanes
+}
+
+type videoTexture struct {
+	size             image.Point
+	pixels           []byte
+	stride, channels int
+}
+
+func (u videoUpload) textures() []videoTexture {
+	if p := u.nv12; p != nil {
+		n := p.Size.X * p.Size.Y
+		return []videoTexture{
+			{p.Size, p.Pixels[:n], p.Size.X, 1},
+			{p.Size.Div(2), p.Pixels[n:], p.Size.X, 2},
+		}
+	}
+	return []videoTexture{{u.rgba.Rect.Size(), u.rgba.Pix, u.rgba.Stride, 4}}
 }
 
 type EffectKind uint8
@@ -80,7 +117,18 @@ type layerCompositor interface {
 
 func compose(c layerCompositor, layers []VideoLayer, dst []byte) error {
 	for i, layer := range layers {
-		if err := c.Layer(i, layer.Image, layer.Params); err != nil {
+		img := layer.Image
+		if layer.Planes != nil {
+			var err error
+			img, err = layer.Planes.RGBA()
+			if err != nil {
+				return err
+			}
+		}
+		if layer.Cutout != nil {
+			img = layer.Cutout.CPUImage(img)
+		}
+		if err := c.Layer(i, img, layer.Params); err != nil {
 			return err
 		}
 	}

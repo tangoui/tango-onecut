@@ -23,25 +23,28 @@ type request struct {
 	project     edit.Project
 	frame       int
 	serial      uint64
+	epoch       uint64
 	short       int
 	surface     bool
 	playing     bool
+	proxyFirst  bool
 	windowVideo *engine.WindowPreview
 	pickID      int
 }
 
 type update struct {
-	frame      picture
-	serial     uint64
-	audio      string
-	proxy      bool
-	err        error
-	asset      int
-	visual     *Visual
-	renderTime time.Duration
-	surface    *engine.PreviewSurface
-	reverse    *reverseResult
-	pickImage  *image.RGBA
+	frame       picture
+	serial      uint64
+	audio       string
+	proxy       bool
+	err         error
+	asset       int
+	visual      *Visual
+	renderTime  time.Duration
+	surface     *engine.PreviewSurface
+	reverse     *reverseResult
+	pickImage   *image.RGBA
+	provisional bool
 }
 
 type session struct {
@@ -91,6 +94,7 @@ type Controller struct {
 	Picture           *image.RGBA
 	PicturePTS        int64
 	PictureSeq        uint64
+	pictureGen        uint64
 	PictureWork       time.Duration
 	PictureSurface    *engine.PreviewSurface
 	SurfacePreview    bool
@@ -112,6 +116,7 @@ type Controller struct {
 	playStart         int
 	session           *session
 	serial            uint64
+	previewEpoch      uint64
 	job               *exportJob
 	reversing         *reverseJob
 	pickID            int
@@ -271,7 +276,7 @@ func (c *Controller) Seek(frame int) {
 	c.refreshSources(c.Project())
 	c.Head = max(0, min(frame, c.Length-1))
 	c.selectAt()
-	c.needPicture()
+	c.queuePicture(false, true)
 }
 
 func (c *Controller) Split() {
@@ -538,6 +543,10 @@ func (c *Controller) stopSession() {
 }
 
 func (c *Controller) needPicture() {
+	c.queuePicture(false, false)
+}
+
+func (c *Controller) queuePicture(advance, proxyFirst bool) {
 	p := c.Project()
 	if draft := c.propertyPreview; draft.after.ID != 0 && draft.after.ID == c.SelectedID {
 		for i, item := range p.Items {
@@ -547,7 +556,7 @@ func (c *Controller) needPicture() {
 			}
 		}
 	}
-	c.drawProject(p)
+	c.drawProject(p, advance, proxyFirst)
 }
 
 func (c *Controller) setPropertyPreview(before, after edit.Item) {
@@ -562,7 +571,10 @@ func (c *Controller) clearPropertyPreview() {
 	c.setPropertyPreview(edit.Item{}, edit.Item{})
 }
 
-func (c *Controller) drawProject(p edit.Project) {
+func (c *Controller) drawProject(p edit.Project, advance, proxyFirst bool) {
+	if !advance {
+		c.previewEpoch++
+	}
 	c.serial++
 	c.pickImage = nil
 	item, _, ok := p.Sample(c.Head)
@@ -571,14 +583,16 @@ func (c *Controller) drawProject(p edit.Project) {
 	if c.Length > 0 && !ok && !caption && len(p.Scene(c.Head)) == 0 && p.Ratio != edit.Tall && p.Ratio != edit.Square && p.Ratio != edit.Classic && c.PreviewShort == 360 {
 		c.Picture, c.PicturePTS, c.PictureSeq = blackPicture, -1, c.serial
 		c.PictureSurface = nil
+		c.pictureGen++
 		return
 	}
 	if c.session == nil || c.Length == 0 {
 		return
 	}
 	op := request{
-		project: p, frame: c.Head, serial: c.serial, short: c.PreviewShort,
+		project: p, frame: c.Head, serial: c.serial, epoch: c.previewEpoch, short: c.PreviewShort,
 		surface: c.SurfacePreview, playing: c.play != nil, windowVideo: c.windowPreview, pickID: c.pickID,
+		proxyFirst: proxyFirst,
 	}
 	select {
 	case <-c.session.in:
@@ -725,7 +739,11 @@ func (c *Controller) Poll() {
 				c.Visuals[u.asset] = u.visual
 			}
 			if u.serial == c.serial && (u.frame.img != nil || u.surface != nil) {
-				c.Picture, c.PicturePTS, c.PictureSeq = u.frame.img, u.frame.pts, u.serial
+				c.Picture, c.PicturePTS = u.frame.img, u.frame.pts
+				if !u.provisional {
+					c.PictureSeq = u.serial
+				}
+				c.pictureGen++
 				c.PictureWork = u.renderTime
 				c.PictureSurface = u.surface
 				c.pickImage = u.pickImage
@@ -763,7 +781,7 @@ func (c *Controller) Poll() {
 			frame := min(c.Length-1, c.playStart+int(position)/frameSamples)
 			if frame != c.Head {
 				c.Head = frame
-				c.needPicture()
+				c.queuePicture(true, false)
 			}
 			if c.playStart+int(position)/frameSamples >= c.Length {
 				c.Pause()

@@ -5,7 +5,9 @@ package engine
 import (
 	"fmt"
 	"image"
+	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
@@ -32,15 +34,24 @@ type windowComposition interface {
 type WindowPreview struct {
 	source paint.WindowVideoSource
 	status func(string)
+	planar atomic.Bool
 }
 
 func NewWindowPreview(status func(string)) *WindowPreview {
 	p := &WindowPreview{status: status}
 	p.source.Open = func(ctx paint.WindowVideoContext) (paint.WindowVideoSession, error) {
-		return openWindowComposition(ctx)
+		s, err := openWindowComposition(ctx)
+		renderer := strings.ToLower(ctx.GLRenderer)
+		software := strings.Contains(renderer, "llvmpipe") || strings.Contains(renderer, "softpipe") ||
+			strings.Contains(renderer, "swrast") || strings.Contains(renderer, "swiftshader") ||
+			strings.Contains(renderer, "software rasterizer")
+		p.planar.Store(err == nil && !software)
+		return s, err
 	}
 	return p
 }
+
+func (p *WindowPreview) Planar() bool { return p.planar.Load() }
 
 func (p *WindowPreview) Surface(size image.Point, layers []VideoLayer, fallback func() *image.RGBA) *PreviewSurface {
 	pixels := sync.OnceValue(fallback)

@@ -7,6 +7,7 @@ import (
 	"image"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -51,15 +52,25 @@ type glVideo struct {
 	viewport           func(int32, int32, int32, int32)
 	drawArrays         func(uint32, int32, int32)
 	getError           func() uint32
+	genQueries         func(int32, *uint32)
+	beginQuery         func(uint32, uint32)
+	endQuery           func(uint32)
+	getQueryObject     func(uint32, uint32, *uint64)
+	deleteQueries      func(int32, *uint32)
 
 	program, vao              uint32
 	viewUniform, layerUniform int32
-	textures                  [MaxVideoLayers]uint32
-	sizes                     [MaxVideoLayers]image.Point
-	last                      [MaxVideoLayers]*image.RGBA
+	textures                  [2 * MaxVideoLayers]uint32
+	sizes                     [2 * MaxVideoLayers]image.Point
+	channels                  [2 * MaxVideoLayers]int
+	last                      [MaxVideoLayers]videoUpload
 	scratch                   [2]uint32
 	fbos                      [2]uint32
 	scratchSize               image.Point
+	timeQuery                 uint32
+	prepTextures              [MaxVideoLayers]uint32
+	prepSizes                 [MaxVideoLayers]image.Point
+	prepFBO                   uint32
 }
 
 const glVertex = `#version 330 core
@@ -71,23 +82,33 @@ void main() {
 
 func glFragment() string {
 	var src strings.Builder
-	src.WriteString(`#version 330 core
+	fmt.Fprintf(&src, `#version 330 core
 #define V2 vec2
 #define V3 vec3
 #define V4 vec4
 #define TEX sampler2D
 #define SAMPLE(src, uv) texture(src, uv)
 #define MIX mix
+#define CUTOUT_ARGUMENT
+#define CUTOUT_FORWARD
+#define LOOP
+#define VIDEO_NV12
+#define VIDEO_PREPASS
+#define NV12_ARGUMENT , TEX chromaTex
+#define NV12_FORWARD , chromaTex
+#define NV12_BIND(tex) , tex
 uniform vec4 viewport;
-uniform vec4 params[64];
+uniform vec4 params[%d];
 out vec4 outputColor;
-`)
+`, MaxVideoLayers*videoLayerVectors)
 	for i := range MaxVideoLayers {
 		fmt.Fprintf(&src, "uniform sampler2D tex%d;\n", i)
+		fmt.Fprintf(&src, "uniform sampler2D uv%d;\n", i)
 	}
+	src.WriteString(cutoutShader)
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
-	src.WriteString("void main() { vec2 pos = gl_FragCoord.xy / viewport.xy; vec3 rgb = vec3(0);\n")
+	src.WriteString("void main() { if (viewport.w < 0.0) { outputColor = cutoutPixel(tex0, uv0, floor(gl_FragCoord.xy), viewport.xy, 0); return; } vec2 pos = gl_FragCoord.xy / viewport.xy; vec3 rgb = vec3(0);\n")
 	src.WriteString(videoBody())
 	src.WriteString("outputColor = vec4(rgb, 1.0); }")
 	return src.String()
@@ -154,10 +175,32 @@ func openWindowComposition(ctx paint.WindowVideoContext) (windowComposition, err
 	g.layerUniform = g.getUniformLocation(g.program, "params[0]")
 	for i := range MaxVideoLayers {
 		g.uniform1i(g.getUniformLocation(g.program, fmt.Sprintf("tex%d", i)), int32(i))
+		g.uniform1i(g.getUniformLocation(g.program, fmt.Sprintf("uv%d", i)), int32(i+MaxVideoLayers))
 	}
 	g.genVertexArrays(1, &g.vao)
-	g.genTextures(MaxVideoLayers, &g.textures[0])
+	g.genTextures(2*MaxVideoLayers, &g.textures[0])
+	if PreviewTiming {
+		g.openTimer(ctx.GLProc)
+	}
 	return g, nil
+}
+
+func (g *glVideo) openTimer(proc func(string) uintptr) {
+	for _, entry := range []struct {
+		name string
+		dst  any
+	}{
+		{"glGenQueries", &g.genQueries}, {"glBeginQuery", &g.beginQuery},
+		{"glEndQuery", &g.endQuery}, {"glGetQueryObjectui64v", &g.getQueryObject},
+		{"glDeleteQueries", &g.deleteQueries},
+	} {
+		address := proc(entry.name)
+		if address == 0 {
+			return
+		}
+		purego.RegisterFunc(entry.dst, address)
+	}
+	g.genQueries(1, &g.timeQuery)
 }
 
 func (g *glVideo) shader(kind uint32, source string) (uint32, error) {
@@ -180,11 +223,18 @@ func (g *glVideo) shader(kind uint32, source string) (uint32, error) {
 }
 
 func (g *glVideo) Close() {
+	if g.timeQuery != 0 {
+		g.deleteQueries(1, &g.timeQuery)
+	}
+	if g.prepFBO != 0 {
+		g.deleteFramebuffers(1, &g.prepFBO)
+		g.deleteTextures(MaxVideoLayers, &g.prepTextures[0])
+	}
 	if g.fbos[0] != 0 {
 		g.deleteFramebuffers(2, &g.fbos[0])
 		g.deleteTextures(2, &g.scratch[0])
 	}
-	g.deleteTextures(MaxVideoLayers, &g.textures[0])
+	g.deleteTextures(2*MaxVideoLayers, &g.textures[0])
 	g.deleteVertexArrays(1, &g.vao)
 	g.deleteProgram(g.program)
 }
@@ -194,6 +244,7 @@ const (
 	glRGBA            = 0x1908
 	glUnsignedByte    = 0x1401
 	glUnpackRowLength = 0x0cf2
+	glUnpackAlignment = 0x0cf5
 )
 
 func (g *glVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) error {
@@ -215,7 +266,9 @@ func (g *glVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) erro
 		if pass.previous {
 			previous = g.scratch[(i-1)%2]
 		}
-		g.drawPass(framebuffer, target.Size, pass, previous)
+		if err := g.drawPass(framebuffer, target.Size, pass, previous); err != nil {
+			return err
+		}
 	}
 	if code := g.getError(); code != 0 {
 		return fmt.Errorf("OpenGL video draw: %#x", code)
@@ -223,12 +276,12 @@ func (g *glVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) erro
 	return nil
 }
 
-func (g *glVideo) initTexture(size image.Point, pixels unsafe.Pointer) {
+func (g *glVideo) initTexture(size image.Point, internal int32, format uint32, pixels unsafe.Pointer) {
 	g.texParameteri(glTexture2D, 0x2800, 0x2601) // GL_TEXTURE_MAG_FILTER = GL_LINEAR
 	g.texParameteri(glTexture2D, 0x2801, 0x2601) // GL_TEXTURE_MIN_FILTER = GL_LINEAR
 	g.texParameteri(glTexture2D, 0x2802, 0x812f) // GL_TEXTURE_WRAP_S = GL_CLAMP_TO_EDGE
 	g.texParameteri(glTexture2D, 0x2803, 0x812f) // GL_TEXTURE_WRAP_T = GL_CLAMP_TO_EDGE
-	g.texImage2D(glTexture2D, 0, 0x8058, int32(size.X), int32(size.Y), 0, glRGBA, glUnsignedByte, pixels)
+	g.texImage2D(glTexture2D, 0, internal, int32(size.X), int32(size.Y), 0, format, glUnsignedByte, pixels)
 }
 
 func (g *glVideo) prepareScratch(size image.Point) error {
@@ -242,7 +295,7 @@ func (g *glVideo) prepareScratch(size image.Point) error {
 	g.activeTexture(0x84c0)
 	for i, texture := range g.scratch {
 		g.bindTexture(glTexture2D, texture)
-		g.initTexture(size, nil)
+		g.initTexture(size, 0x8058, glRGBA, nil)
 		g.bindFramebuffer(0x8d40, g.fbos[i])
 		g.framebufferTexture(0x8d40, 0x8ce0, glTexture2D, texture, 0)
 		if status := g.framebufferStatus(0x8d40); status != 0x8cd5 {
@@ -253,40 +306,120 @@ func (g *glVideo) prepareScratch(size image.Point) error {
 	return nil
 }
 
-func (g *glVideo) drawPass(framebuffer uint32, size image.Point, pass videoPass, previous uint32) {
+func (g *glVideo) drawPass(framebuffer uint32, size image.Point, pass videoPass, previous uint32) error {
+	stopUpload := PreviewTimer("upload")
 	offset := 0
 	if pass.previous {
 		offset = 1
-		g.activeTexture(0x84c0)
-		g.bindTexture(glTexture2D, previous)
 	}
+	g.pixelStorei(glUnpackAlignment, 1)
 	for j, layer := range pass.layers {
 		i := j + offset
-		img := layer.Image
-		size := img.Rect.Size()
-		w, h := int32(size.X), int32(size.Y)
-		g.activeTexture(0x84c0 + uint32(i)) // GL_TEXTURE0
-		g.bindTexture(glTexture2D, g.textures[i])
-		if g.last[i] == img {
-			continue
+		upload := videoUpload{layer.Image, layer.Planes}
+		for j, plane := range upload.textures() {
+			slot := i + j*MaxVideoLayers
+			g.activeTexture(0x84c0 + uint32(slot)) // GL_TEXTURE0
+			g.bindTexture(glTexture2D, g.textures[slot])
+			if g.last[i] != upload {
+				g.uploadTexture(slot, plane)
+			}
 		}
-		g.pixelStorei(glUnpackRowLength, int32(img.Stride/4))
-		if g.sizes[i] != size {
-			g.initTexture(size, unsafe.Pointer(&img.Pix[0]))
-			g.sizes[i] = size
-		} else {
-			g.texSubImage2D(glTexture2D, 0, 0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&img.Pix[0]))
-		}
-		g.last[i] = img
+		g.last[i] = upload
 	}
 	clear(g.last[len(pass.layers)+offset:])
 	g.pixelStorei(glUnpackRowLength, 0)
+	g.pixelStorei(glUnpackAlignment, 4)
+	stopUpload()
+	var inputs [MaxVideoLayers]uint32
+	for j, layer := range pass.layers {
+		i := j + offset
+		texture := g.textures[i]
+		if layer.Cutout != nil || layer.Planes != nil {
+			var err error
+			texture, err = g.prepareLayer(i, layer)
+			if err != nil {
+				return err
+			}
+		}
+		inputs[i] = texture
+	}
+	if pass.previous {
+		inputs[0] = previous
+	}
+	for i, texture := range inputs[:len(pass.layers)+offset] {
+		g.bindVideoTexture(i, texture)
+	}
+	g.render(framebuffer, size, passParameters(size.X, size.Y, pass))
+	return nil
+}
+
+func (g *glVideo) bindVideoTexture(slot int, texture uint32) {
+	g.activeTexture(0x84c0 + uint32(slot))
+	g.bindTexture(glTexture2D, texture)
+}
+
+func (g *glVideo) prepareLayer(slot int, layer VideoLayer) (uint32, error) {
+	if g.prepFBO == 0 {
+		g.genFramebuffers(1, &g.prepFBO)
+		g.genTextures(MaxVideoLayers, &g.prepTextures[0])
+	}
+	size := g.sizes[slot]
+	surface := g.prepTextures[slot]
+	if g.prepSizes[slot] != size {
+		g.bindVideoTexture(0, surface)
+		g.initTexture(size, 0x8058, glRGBA, nil)
+		g.prepSizes[slot] = size
+	}
+	g.bindFramebuffer(0x8d40, g.prepFBO)
+	g.framebufferTexture(0x8d40, 0x8ce0, glTexture2D, surface, 0)
+	if status := g.framebufferStatus(0x8d40); status != 0x8cd5 {
+		return 0, fmt.Errorf("OpenGL video pre-processing framebuffer: %#x", status)
+	}
+	g.bindVideoTexture(0, g.textures[slot])
+	if layer.Planes != nil {
+		g.bindVideoTexture(MaxVideoLayers, g.textures[slot+MaxVideoLayers])
+	}
+	u := passParameters(size.X, size.Y, videoPass{layers: []VideoLayer{layer}})
+	u.viewport[3] = -1
+	g.render(g.prepFBO, size, u)
+	return surface, nil
+}
+
+func (g *glVideo) render(framebuffer uint32, size image.Point, u videoUniforms) {
 	g.bindFramebuffer(0x8d40, framebuffer) // GL_FRAMEBUFFER
 	g.viewport(0, 0, int32(size.X), int32(size.Y))
 	g.useProgram(g.program)
 	g.bindVertexArray(g.vao)
-	u := passParameters(size.X, size.Y, pass)
 	g.uniform4fv(g.viewUniform, 1, &u.viewport[0])
-	g.uniform4fv(g.layerUniform, MaxVideoLayers*8, &u.layers[0][0])
+	g.uniform4fv(g.layerUniform, MaxVideoLayers*videoLayerVectors, &u.layers[0][0][0])
+	const elapsed = 0x88bf // GL_TIME_ELAPSED
+	if g.timeQuery != 0 {
+		g.beginQuery(elapsed, g.timeQuery)
+	}
 	g.drawArrays(4, 0, 3) // GL_TRIANGLES
+	if g.timeQuery != 0 {
+		g.endQuery(elapsed)
+		var nanoseconds uint64
+		g.getQueryObject(g.timeQuery, 0x8866, &nanoseconds) // GL_QUERY_RESULT
+		PreviewDuration("gpu", time.Duration(nanoseconds))
+	}
+}
+
+func (g *glVideo) uploadTexture(slot int, plane videoTexture) {
+	internal, format := int32(0x8058), uint32(glRGBA) // RGBA8 / RGBA
+	switch plane.channels {
+	case 1:
+		internal, format = 0x8229, 0x1903 // R8 / RED
+	case 2:
+		internal, format = 0x822b, 0x8227 // RG8 / RG
+	}
+	g.pixelStorei(glUnpackRowLength, int32(plane.stride/plane.channels))
+	pixels := unsafe.Pointer(&plane.pixels[0])
+	if g.sizes[slot] != plane.size || g.channels[slot] != plane.channels {
+		g.initTexture(plane.size, internal, format, pixels)
+		g.sizes[slot], g.channels[slot] = plane.size, plane.channels
+	} else {
+		g.texSubImage2D(glTexture2D, 0, 0, 0, int32(plane.size.X), int32(plane.size.Y), format, glUnsignedByte, pixels)
+	}
+	runtime.KeepAlive(plane.pixels)
 }

@@ -13,6 +13,9 @@ int reader_info(Reader *r, int64_t *duration_us, int64_t *start_us, int *width, 
 void reader_close(Reader *r);
 int reader_next(Reader *r, uint8_t *bgra, int64_t *pts);
 int reader_at(Reader *r, int64_t us, int seek, int rgba, uint8_t *out, int64_t *pts);
+int reader_at_nv12(Reader *r, int64_t us, int seek, uint8_t *out, int64_t *pts);
+int reader_nv12_unsupported(int code);
+int nv12_rgba(const uint8_t *src, uint8_t *dst, int w, int h, int full);
 int media_eof(void);
 void media_error(int code, char *out, size_t size);
 
@@ -55,7 +58,7 @@ void composition_close(Composition *p);
 int composition_layer(Composition *p, int index, const uint8_t *pixels, int width, int height, const float *params);
 int composition_render(Composition *p, int layers, uint8_t *rgba);
 int composition_render_pass(Composition *p, const float *viewport, int previous,
-                            const float *params, uint8_t *rgba);
+                            const float *params, uint8_t *rgba, double *gpu_seconds);
 
 typedef struct AudioReader AudioReader;
 AudioReader *audio_open(const char *path, int *err);

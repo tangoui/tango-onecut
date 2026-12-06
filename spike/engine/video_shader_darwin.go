@@ -16,12 +16,19 @@ using namespace metal;
 #define V4 float4
 #define TEX texture2d<float>
 #define MIX mix
+#define CUTOUT_ARGUMENT , constant float4 *params
+#define CUTOUT_FORWARD , params
+#define LOOP
+#define NV12_ARGUMENT
+#define NV12_FORWARD
+#define NV12_BIND(tex)
 float4 readLinear(texture2d<float> tex, float2 uv) {
     constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
     return tex.sample(linearSampler, uv);
 }
 #define SAMPLE(src, uv) readLinear(src, uv)
 `)
+	src.WriteString(cutoutShader)
 	src.WriteString(videoShader)
 	src.WriteString(effectShader)
 	src.WriteString("kernel void compose(")

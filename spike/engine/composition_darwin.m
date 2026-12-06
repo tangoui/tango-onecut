@@ -5,7 +5,7 @@
 #import <IOSurface/IOSurface.h>
 #include "native.h"
 
-enum { LAYERS = 8, PARAMS = 32 };
+enum { LAYERS = 8, PARAMS = 30 * 4 };
 struct Composition {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
@@ -108,13 +108,13 @@ int composition_layer(Composition *p, int index, const uint8_t *pixels, int widt
         }
         if (!p->input[index]) return -1;
         [p->input[index] replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:pixels bytesPerRow:width*4];
-        memcpy(p->params[index],params,sizeof(p->params[index]));
+        memcpy(p->params[index],params,32 * sizeof(float));
         return 0;
     }
 }
 
 int composition_render_pass(Composition *p, const float *viewport, int previous,
-                            const float *params, uint8_t *rgba) {
+                            const float *params, uint8_t *rgba, double *gpu_seconds) {
     @autoreleasepool {
         int layers=(int)viewport[2];
         if (layers<0 || layers>LAYERS) return -1;
@@ -141,6 +141,7 @@ int composition_render_pass(Composition *p, const float *viewport, int previous,
         [cmd commit];
         [cmd waitUntilCompleted];
         if (cmd.status!=MTLCommandBufferStatusCompleted) return -1;
+        if (gpu_seconds) *gpu_seconds = cmd.GPUEndTime - cmd.GPUStartTime;
         p->latest=out;
         if (rgba) [out getBytes:rgba bytesPerRow:p->width*4 fromRegion:MTLRegionMake2D(0,0,p->width,p->height) mipmapLevel:0];
         return 0;
@@ -149,7 +150,7 @@ int composition_render_pass(Composition *p, const float *viewport, int previous,
 
 int composition_render(Composition *p, int layers, uint8_t *rgba) {
     float viewport[]={p->width,p->height,layers,0};
-    return composition_render_pass(p,viewport,0,&p->params[0][0],rgba);
+    return composition_render_pass(p,viewport,0,&p->params[0][0],rgba,NULL);
 }
 
 uintptr_t surface_from_rgba(const uint8_t *pixels, int width, int height) {

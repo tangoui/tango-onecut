@@ -2,6 +2,8 @@
 
 package engine
 
+const UsesMetalComposition = false
+
 type Composition = CPUComposition
 
 func OpenComposition(width, height int) (*Composition, error) {

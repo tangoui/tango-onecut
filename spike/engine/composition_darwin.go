@@ -12,11 +12,14 @@ import (
 	"errors"
 	"image"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
 )
+
+const UsesMetalComposition = true
 
 type Composition struct {
 	ptr           *C.Composition
@@ -33,6 +36,7 @@ func (s *PreviewSurface) Size() image.Point { return image.Pt(s.w, s.h) }
 type WindowPreview struct{}
 
 func NewWindowPreview(func(string)) *WindowPreview { return nil }
+func (*WindowPreview) Planar() bool                { return false }
 
 func (*WindowPreview) Surface(image.Point, []VideoLayer, func() *image.RGBA) *PreviewSurface {
 	return nil
@@ -83,6 +87,7 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 		return err
 	}
 	for i, pass := range passes {
+		stopUpload := PreviewTimer("upload")
 		var previous C.int
 		if pass.previous {
 			previous = 1
@@ -92,14 +97,23 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 				return err
 			}
 		}
+		stopUpload()
 		var out *C.uint8_t
 		if i == len(passes)-1 {
 			out = bytePointer(dst)
 		}
 		u := passParameters(p.width, p.height, pass)
+		var gpu C.double
+		var timing *C.double
+		if PreviewTiming {
+			timing = &gpu
+		}
 		if C.composition_render_pass(p.ptr, (*C.float)(unsafe.Pointer(&u.viewport[0])), previous,
-			(*C.float)(unsafe.Pointer(&u.layers[0][0])), out) != 0 {
+			(*C.float)(unsafe.Pointer(&u.layers[0][0][0])), out, timing) != 0 {
 			return errors.New("Metal 无法完成合成")
+		}
+		if gpu > 0 {
+			PreviewDuration("gpu", time.Duration(float64(gpu)*float64(time.Second)))
 		}
 	}
 	return nil

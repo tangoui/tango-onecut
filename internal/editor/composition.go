@@ -36,6 +36,7 @@ type sceneRenderer struct {
 	masks        map[int]cachedMask
 	pickID       int
 	pickImage    *image.RGBA
+	cpuCutouts   bool
 }
 
 func (r *sceneRenderer) reset(w, h int) {
@@ -76,7 +77,7 @@ func (r *sceneRenderer) frame(project edit.Project, frame, short int, fetch sour
 		return picture{}, err
 	}
 	image, err := scene.compose(r)
-	return picture{image, scene.pts}, err
+	return picture{img: image, pts: scene.pts}, err
 }
 
 func (r *sceneRenderer) frameAt(project edit.Project, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (picture, error) {
@@ -85,7 +86,7 @@ func (r *sceneRenderer) frameAt(project edit.Project, frame, step float64, short
 		return picture{}, err
 	}
 	img, err := scene.compose(r)
-	return picture{img, scene.pts}, err
+	return picture{img: img, pts: scene.pts}, err
 }
 
 func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
@@ -103,7 +104,7 @@ func (s preparedScene) compose(r *sceneRenderer) (*image.RGBA, error) {
 	if len(s.layers) == 1 {
 		l := s.layers[0]
 		img := l.Image
-		if l.Params == (engine.LayerParams{.5, .5, 1, 1, 1, 1}) &&
+		if l.Cutout == nil && img != nil && l.Params == (engine.LayerParams{.5, .5, 1, 1, 1, 1}) &&
 			img.Rect.Size() == s.size && img.Pix[3] == 255 && img.Pix[len(img.Pix)-1] == 255 {
 			return img, nil
 		}
@@ -144,6 +145,14 @@ func (r *sceneRenderer) prepare(project edit.Project, frame, short int, fetch so
 	})
 }
 
+func layerSourcePosition(c edit.Item, frame, step float64) float64 {
+	source := c.SourcePosition(frame - float64(c.Start) + step/2)
+	if c.Frozen {
+		source += .5
+	}
+	return source
+}
+
 func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, short int, fetch func(edit.Item, float64) (picture, error)) (preparedScene, error) {
 	r.pickImage = nil
 	w, h := exportDimensions(project.Ratio, short)
@@ -181,24 +190,25 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 			continue
 		}
 		var img *image.RGBA
+		var planes *engine.VideoPlanes
+		var cutout *engine.LayerCutout
 		motion := c.MotionAt(frame)
 		if c.Kind == "" {
-			at := frame - float64(c.Start)
-			source := c.SourcePosition(at + step/2)
-			if c.Frozen {
-				source += .5
-			}
-			shot, err := fetch(c, source)
+			shot, err := fetch(c, layerSourcePosition(c, frame, step))
 			if err != nil {
 				return preparedScene{}, err
 			}
-			img = shot.img
+			img, planes = shot.img, shot.planes
 			if c.ID == r.pickID {
 				r.pickImage = img
 			}
-			bounds := img.Bounds()
+			var bounds image.Rectangle
 			if c.Mask.Kind != "" || c.Chroma.Enabled {
-				bounds = fitPixels(img)
+				if planes != nil {
+					bounds.Max = planes.Size
+				} else {
+					bounds = fitPixels(img)
+				}
 			}
 			if c.Matte.Key != "" && c.Matte.Strength > 0 {
 				a, _ := project.Asset(c.Asset)
@@ -231,7 +241,11 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 				img = applyMatte(img, m.fit, mask, c.Matte)
 			}
 			if c.Mask.Kind != "" || c.Chroma.Enabled {
-				img = r.cutout(c, img, bounds)
+				if r.cpuCutouts {
+					img = r.cutout(c, img, bounds)
+				} else {
+					cutout = layerCutout(c, bounds)
+				}
 			}
 			if c.Track == 0 || result.pts < 0 {
 				result.pts = shot.pts
@@ -246,16 +260,22 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 		} else {
 			img = r.raster(c, motion)
 		}
-		if img == nil {
+		if img == nil && planes == nil {
 			continue
+		}
+		var size image.Point
+		if planes != nil {
+			size = planes.Size
+		} else {
+			size = img.Rect.Size()
 		}
 		scale := float64(s.Scale) / 100 * motion.Scale
 		width, height := 1.0, 1.0
 		if c.Kind != "" {
-			width = float64(img.Rect.Dx()) / float64(w)
-			height = float64(img.Rect.Dy()) / float64(h)
-		} else if img.Rect.Dx()*h != img.Rect.Dy()*w {
-			ratio := float64(img.Rect.Dx()*h) / float64(img.Rect.Dy()*w)
+			width = float64(size.X) / float64(w)
+			height = float64(size.Y) / float64(h)
+		} else if size.X*h != size.Y*w {
+			ratio := float64(size.X*h) / float64(size.Y*w)
 			width, height = min(1, ratio), min(1, 1/ratio)
 		}
 		params := engine.LayerParams{
@@ -269,7 +289,7 @@ func (r *sceneRenderer) prepareAt(project edit.Project, frame, step float64, sho
 		if params[4] == 0 {
 			continue
 		}
-		result.layers = append(result.layers, engine.VideoLayer{Image: img, Params: params})
+		result.layers = append(result.layers, engine.VideoLayer{Image: img, Params: params, Cutout: cutout, Planes: planes})
 	}
 	if len(visual) == 2 && (transition.Kind == "white" || transition.Kind == "black") {
 		result.layers = append(result.layers, flashTransition(transition.Kind, progress))

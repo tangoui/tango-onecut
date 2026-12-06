@@ -7,9 +7,46 @@ import (
 	"math"
 
 	"yijian/internal/edit"
+	"yijian/spike/engine"
 )
 
 type maskPoint struct{ x, y float64 }
+
+func layerCutout(c edit.Item, bounds image.Rectangle) *engine.LayerCutout {
+	g := maskGeometry(c.Mask, bounds)
+	k := newChromaFilter(c.Chroma)
+	shape := 0
+	switch g.kind {
+	case "linear":
+		shape = 1
+	case "mirror":
+		shape = 2
+	case "circle":
+		shape = 3
+	case "rectangle":
+		shape = 4
+	case "star", "heart":
+		shape = 5
+	}
+	if g.invert {
+		shape = -shape
+	}
+	cutout := &engine.LayerCutout{
+		Bounds:   [4]float32{float32(bounds.Min.X), float32(bounds.Min.Y), float32(bounds.Max.X), float32(bounds.Max.Y)},
+		Shape:    [4]float32{float32(g.center.x), float32(g.center.y), float32(g.size.x), float32(g.size.y)},
+		Rotation: [4]float32{float32(g.cos), float32(g.sin), float32(g.feather), float32(g.radius)},
+		Spill:    [4]float32{float32(shape), float32(len(g.vertices)), float32(k.channel), float32(k.spill)},
+		CPUImage: func(img *image.RGBA) *image.RGBA { return cutoutPixels(img, bounds, g, nil, c.Chroma) },
+	}
+	if c.Chroma.Enabled {
+		cutout.Key = [4]float32{float32(k.cb), float32(k.cr), float32(k.innerSq), float32(k.outerSq)}
+	}
+	for i, v := range g.vertices {
+		cutout.Vertices[i/2][i%2*2] = float32(v.x)
+		cutout.Vertices[i/2][i%2*2+1] = float32(v.y)
+	}
+	return cutout
+}
 
 type maskShape struct {
 	kind            string

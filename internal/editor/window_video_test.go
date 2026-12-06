@@ -18,6 +18,68 @@ import (
 	"yijian/spike/engine"
 )
 
+func TestWindowVideoNV12(t *testing.T) {
+	if os.Getenv("YIJIAN_WINDOW_VIDEO_TEST") != "1" || readGPUPreview == nil {
+		t.Skip("requires the native GPU test driver")
+	}
+	for _, full := range []bool{false, true} {
+		name, black, white := "limited", byte(16), byte(235)
+		if full {
+			name, black, white = "full", 0, 255
+		}
+		t.Run(name, func(t *testing.T) {
+			const w, h = 64, 32
+			data := make([]byte, w*h*3/2)
+			for i := range w * h {
+				data[i] = black
+				if i%w >= w/2 {
+					data[i] = white
+				}
+			}
+			for i := w * h; i < len(data); i++ {
+				data[i] = 128
+			}
+			for y := range h / 2 {
+				for x := w / 4; x < w/2; x += 2 {
+					data[w*h+y*w+x] = 117
+					data[w*h+y*w+x+1] = 135
+				}
+			}
+			planes := &engine.VideoPlanes{Size: image.Pt(w, h), Pixels: data, FullRange: full}
+			want, err := planes.RGBA()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var backend string
+			win := engine.NewWindowPreview(func(value string) { backend = value })
+			surface := win.Surface(planes.Size, []engine.VideoLayer{{Planes: planes, Params: engine.LayerParams{.5, .5, 1, 1, 1, 1}}}, func() *image.RGBA { return want })
+			page := func(c *ui.Context) {
+				ui.Div(c, layout.W(w), layout.H(h)).Paint(func(l *paint.List, _ geom.Rect) {
+					l.External(surface.Texture(geom.R(0, 0, w, h), 1))
+				})
+			}
+			d, _, closeDriver, renderer, err := newDrawDriver(page, ui.DriverOptions{Width: w, Height: h})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeDriver()
+			d.Frame()
+			if backend == "" || strings.HasPrefix(backend, "CPU") {
+				t.Fatalf("compositor path %q, renderer %s", backend, renderer)
+			}
+			got, err := readGPUPreview()
+			if err != nil {
+				t.Fatal(err)
+			}
+			delta := channelDelta(got, want)
+			t.Logf("%s NV12 vs libswscale RGBA: maximum error %d", backend, delta)
+			if delta > 3 {
+				t.Fatalf("maximum error %d exceeds 3 levels", delta)
+			}
+		})
+	}
+}
+
 func TestWindowVideoCompositionParity(t *testing.T) {
 	if os.Getenv("YIJIAN_WINDOW_VIDEO_TEST") != "1" || readGPUPreview == nil {
 		t.Skip("requires the native GPU test driver")

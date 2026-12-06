@@ -90,12 +90,25 @@ func (v *renderSource) read(target int64, dst []byte) (int64, error) {
 }
 
 func (v *renderSource) readPixels(target int64, dst []byte, decode func(int64, bool, []byte) (int64, error)) (int64, error) {
-	seek := v.last < 0 || target < v.last || target-v.last > 140_000
+	seek := v.needsSeek(target)
+	defer decodeTimer(seek)()
 	pts, err := decode(target, seek, dst)
 	if err == nil {
 		v.last = target
 	}
 	return pts, err
+}
+
+func decodeTimer(seek bool) func() {
+	stage := "decode"
+	if seek {
+		stage = "decode_seek"
+	}
+	return engine.PreviewTimer(stage)
+}
+
+func (v *renderSource) needsSeek(target int64) bool {
+	return v.last < 0 || target < v.last || target-v.last > 140_000
 }
 
 func frameImage(bgra []byte) *image.RGBA {
@@ -382,7 +395,7 @@ func encodeMedia(ctx context.Context, p edit.Project, options exportOptions, aud
 		}
 		return exporter.Finish()
 	}
-	pool := previewPool{readers: make(map[int]*Preview)}
+	pool := previewPool{readers: make(map[int]*Preview), renderer: sceneRenderer{cpuCutouts: !engine.UsesMetalComposition}}
 	defer func() {
 		for _, r := range pool.readers {
 			r.source.reader.Close()

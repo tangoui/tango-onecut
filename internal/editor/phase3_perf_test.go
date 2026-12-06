@@ -15,6 +15,7 @@ import (
 	"github.com/tangoui/tango/ui"
 
 	"yijian/internal/edit"
+	"yijian/spike/engine"
 )
 
 type testPlayback struct{ samples int64 }
@@ -206,6 +207,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 					t.Fatal(err)
 				}
 				tango = time.Since(present)
+				engine.PreviewDuration("present_readback", tango)
 			}
 			late := !ready || time.Now().After(boundary)
 			if late {

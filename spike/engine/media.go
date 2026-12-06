@@ -12,6 +12,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"unsafe"
 )
@@ -42,6 +43,7 @@ func status(code C.int) error {
 type Reader struct {
 	ptr   *C.Reader
 	bytes int
+	size  image.Point
 }
 
 func OpenReader(path string) (*Reader, error) {
@@ -59,7 +61,7 @@ func OpenReaderSize(path string, width, height int) (*Reader, error) {
 	if ptr == nil {
 		return nil, fmt.Errorf("open video %s: %w", path, status(code))
 	}
-	return &Reader{ptr: ptr, bytes: width * height * 4}, nil
+	return &Reader{ptr: ptr, bytes: width * height * 4, size: image.Pt(width, height)}, nil
 }
 
 func (r *Reader) Close() { C.reader_close(r.ptr) }
@@ -104,6 +106,42 @@ func (r *Reader) at(us int64, seek, rgba bool, dst []byte) (int64, error) {
 	var pts C.int64_t
 	code := C.reader_at(r.ptr, C.int64_t(us), flag(seek), flag(rgba), bytePointer(dst), &pts)
 	return int64(pts), status(code)
+}
+
+type VideoPlanes struct {
+	Size      image.Point
+	FullRange bool
+	Pixels    []byte
+}
+
+// AtNV12 returns nil planes when the decoded frame requires the RGBA path.
+// The decode cursor still covers us in that case.
+func (r *Reader) AtNV12(us int64, seek bool) (*VideoPlanes, int64, error) {
+	pixels := make([]byte, r.bytes/8*3)
+	var pts C.int64_t
+	code := C.reader_at_nv12(r.ptr, C.int64_t(us), flag(seek), bytePointer(pixels), &pts)
+	if C.reader_nv12_unsupported(code) != 0 {
+		return nil, 0, nil
+	}
+	if err := status(code); err != nil {
+		return nil, 0, err
+	}
+	return &VideoPlanes{Size: r.size, FullRange: code != 0, Pixels: pixels}, int64(pts), nil
+}
+
+func (p *VideoPlanes) RGBA() (*image.RGBA, error) {
+	w, h := p.Size.X, p.Size.Y
+	if w < 2 || h < 2 || w > 4096 || h > 4096 || w%2 != 0 || h%2 != 0 || len(p.Pixels) != w*h*3/2 {
+		return nil, errors.New("invalid NV12 frame")
+	}
+	img := image.NewRGBA(image.Rectangle{Max: p.Size})
+	// libswscale SIMD may read past the last sample on a short row.
+	data := make([]byte, len(p.Pixels)+64)
+	copy(data, p.Pixels)
+	if err := status(C.nv12_rgba(bytePointer(data), bytePointer(img.Pix), C.int(w), C.int(h), flag(p.FullRange))); err != nil {
+		return nil, err
+	}
+	return img, nil
 }
 
 type PlaybackSpan struct {
