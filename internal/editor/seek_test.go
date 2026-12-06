@@ -239,6 +239,7 @@ func measureDraw(t *testing.T, codec, source string, queries []query, refs []ref
 	p := edit.New("seek acceptance")
 	p.Source, p.SourceFrames, p.Clips = source, 360, []edit.Clip{{In: 0, Out: 360}}
 	e.history = edit.NewHistory(p)
+	e.path = filepath.Join(t.TempDir(), "seek-fixture.yijian")
 	e.stamps = sourceStamps(e.Project().Assets)
 	e.Source, e.Length = source, p.Length()
 

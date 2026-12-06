@@ -1,0 +1,229 @@
+//go:build darwin && cgo
+
+package editor
+
+import (
+	"fmt"
+	"image/color"
+	"path/filepath"
+
+	"github.com/tangoui/tango/ui"
+	"github.com/tangoui/tango/ui/geom"
+	"github.com/tangoui/tango/ui/icon/lucide"
+	"github.com/tangoui/tango/ui/layout"
+	"github.com/tangoui/tango/ui/paint"
+
+	"yijian/internal/edit"
+)
+
+func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
+	item, selected := p.Item(v.Editor.SelectedID)
+	ui.Column(c, func() {
+		if d := v.captionEdit; d != nil {
+			if d.index < 0 || d.index < len(p.Captions) && p.Captions[d.index] == d.original {
+				inspectorTabs(c, []string{"字幕"}, "字幕", nil)
+				ui.Scroll(c, func() { v.captionFields(c, p, d) }, layout.Grow(1), layout.PadVH(12, 14))
+				return
+			}
+			v.captionEdit = nil
+		}
+		if !selected {
+			inspectorTabs(c, []string{"草稿"}, "草稿", nil)
+			ui.Scroll(c, func() { v.projectSettings(c, p) }, layout.Grow(1), layout.PadVH(12, 14))
+			v.inspectorUI = appearanceDialog{}
+			return
+		}
+		v.itemSettings(c, p, item)
+	}, layout.W(width), layout.MinH(0)).Clip().Label("属性")
+}
+
+func inspectorTabs(c *ui.Context, tabs []string, active string, selectTab func(string)) {
+	ui.Row(c, func() {
+		for _, tab := range tabs {
+			if selectTab == nil {
+				ui.Row(c, func() { ui.Text(c, tab).Strong() }, layout.H(35), layout.PadVH(0, 9), layout.Middle()).PaintOver(tabUnderline)
+				continue
+			}
+			style := toolGhost
+			if tab == active {
+				style = toolSelected
+			}
+			actionBox(c, tab, false, style, func(ink color.NRGBA) {
+				ui.Text(c, tab).Strong().Size(12).Color(ink)
+			}, func() { selectTab(tab) }, layout.H(30), layout.PadVH(0, 9), layout.Center())
+		}
+	}, layout.H(37), layout.PadVH(0, 8), layout.Middle(), layout.Gap(3))
+	rule(c)
+}
+
+func tabUnderline(l *paint.List, r geom.Rect) {
+	l.Fill(geom.R(r.X, r.Bottom()-2, r.W, 2), geom.Radii{}, accent)
+}
+
+func section(c *ui.Context, name string, body func()) {
+	ui.Column(c, func() {
+		ui.Text(c, name).Size(11).Strong().Color(muted)
+		body()
+	}, layout.Gap(7))
+}
+
+func keyValue(c *ui.Context, key, value string) {
+	ui.Row(c, func() {
+		ui.Text(c, key).Size(12).Color(muted)
+		ui.Spacer(c)
+		ui.Text(c, value).Size(11.5).FontFamily("JetBrains Mono, Menlo").Ellipsis().Layout(layout.MaxW(150))
+	}, layout.Middle(), layout.Gap(8), layout.H(19))
+}
+
+func (v *View) projectSettings(c *ui.Context, p edit.Project) {
+	e := v.Editor
+	ui.Column(c, func() {
+		section(c, "草稿设置", func() {
+			ui.Row(c, func() {
+				ui.Text(c, "名称").Size(12).Color(secondary).Layout(layout.W(48))
+				v.nameField(c, p, false)
+			}, layout.Middle(), layout.Gap(8))
+			ui.Row(c, func() {
+				ui.Text(c, "比例").Size(12).Color(secondary).Layout(layout.W(48))
+				for _, r := range []edit.Ratio{edit.Wide, edit.Tall, edit.Square, edit.Classic} {
+					style := toolSolid
+					if string(r) == ratioLabel(p) {
+						style = toolSelected
+					}
+					actionBox(c, string(r), false, style, func(ink color.NRGBA) {
+						ui.Text(c, string(r)).Size(11).Color(ink).Strong()
+					}, func() { e.Ratio(r) }, layout.Size(34, 25), layout.Center())
+				}
+			}, layout.Gap(5), layout.Middle())
+		})
+		section(c, "信息", func() {
+			w, h := p.Ratio.Dimensions(1080)
+			keyValue(c, "分辨率", fmt.Sprintf("%d×%d", w, h))
+			keyValue(c, "帧率", "30 fps")
+			keyValue(c, "时长", timecode(e.Length))
+			keyValue(c, "片段", fmt.Sprintf("%d 个 · %d 条轨道", len(p.Items), p.Lanes))
+			keyValue(c, "草稿文件", filepath.Base(e.DraftPath()))
+		})
+		section(c, "时间线", func() {
+			switchRow(c, "主轨磁吸", "主轨片段之间不留空隙", p.Magnet, e.SetMagnet)
+			switchRow(c, "吸附", "拖动时对齐片段和播放头", !v.snapOff, func(on bool) { v.snapOff = !on })
+		})
+	}, layout.Gap(14))
+}
+
+func switchRow(c *ui.Context, name, detail string, on bool, set func(bool)) {
+	ui.Row(c, func() {
+		ui.Column(c, func() {
+			ui.Text(c, name).Size(12).Strong()
+			if detail != "" {
+				ui.Text(c, detail).Size(11).Color(muted)
+			}
+		}, layout.Grow(1), layout.MinW(0))
+		if ui.Switch(c, &on).Small().A11yLabel(name).Changed() {
+			set(on)
+			c.Invalidate()
+		}
+	}, layout.Middle(), layout.PadVH(7, 9), layout.Gap(6)).Bg(panelAlt).Radius(8)
+}
+
+func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
+	d, e := &v.inspectorUI, v.Editor
+	if d.original != item {
+		*d = appearanceDialog{id: item.ID, original: item, style: item.Appearance(), label: item.Text}
+		if d.id != v.inspectorItem {
+			v.inspectorTab, v.inspectorItem = "", d.id
+		}
+	}
+	tabs := []string{"画面", "音频", "调节"}
+	switch item.Kind {
+	case edit.TextItem:
+		tabs = []string{"文本"}
+	case edit.StickerItem:
+		tabs = []string{"贴纸"}
+	case edit.MusicItem:
+		tabs = []string{"音频"}
+	}
+	if v.inspectorTab == "" {
+		v.inspectorTab = tabs[0]
+	}
+	inspectorTabs(c, tabs, v.inspectorTab, func(tab string) { v.inspectorTab = tab })
+	ui.Scroll(c, func() {
+		ui.Column(c, func() {
+			switch v.inspectorTab {
+			case "画面", "文本", "贴纸":
+				v.visualSettings(c, item, d)
+			case "音频":
+				section(c, "音量", func() {
+					adjustment(c, "音量 %", &d.style.Gain, 0, 200)
+					adjustment(c, "淡入帧数", &d.style.FadeIn, 0, 300)
+					adjustment(c, "淡出帧数", &d.style.FadeOut, 0, 300)
+					if ui.Checkbox(c, "静音", &d.style.Mute).Changed() {
+						c.Invalidate()
+					}
+				})
+			case "调节":
+				section(c, "调色", func() {
+					adjustment(c, "亮度", &d.style.Light, -100, 100)
+					adjustment(c, "饱和度 %", &d.style.Saturation, 0, 200)
+					label := map[string]string{"": "原色", "mono": "黑白", "warm": "暖色"}[d.style.Filter]
+					if ui.Select(c, &label, ui.Opts("原色", "黑白", "暖色")).Size(ui.Small).A11yLabel("滤镜").Changed() {
+						d.style.Filter = map[string]string{"原色": "", "黑白": "mono", "暖色": "warm"}[label]
+					}
+				})
+			}
+			if v.inspectorTab == tabs[0] {
+				section(c, "片段信息", func() {
+					ui.Text(c, itemName(p, item)).Strong().Ellipsis()
+					keyValue(c, "入点", timecode(item.In))
+					if !item.Frozen {
+						keyValue(c, "出点", timecode(item.In+item.Duration))
+					}
+					keyValue(c, "时长", timecode(item.Duration))
+				})
+			}
+		}, layout.Gap(13))
+	}, layout.Grow(1), layout.PadVH(10, 14))
+	if item.Track > 0 || d.style != item.Appearance() || d.label != item.Text {
+		rule(c)
+		ui.Row(c, func() {
+			if item.Track > 0 {
+				label := "绑定主轨"
+				if item.Anchor != 0 {
+					label = "解除绑定"
+				}
+				button(c, label, lucide.Link, false, e.Bind)
+			}
+			ui.Spacer(c)
+			if d.style != item.Appearance() || d.label != item.Text {
+				button(c, "取消", lucide.X, false, func() { d.style, d.label = item.Appearance(), item.Text })
+				primary(c, "应用", lucide.Check, false, func() { e.Style(item.ID, d.style, d.label) })
+			}
+		}, layout.PadVH(5, 10), layout.Gap(4), layout.Middle())
+	}
+}
+
+func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
+	switch item.Kind {
+	case edit.TextItem:
+		section(c, "内容", func() { ui.Input(c, &d.label).A11yLabel("文字内容").Changed() })
+	case edit.StickerItem:
+		section(c, "形状", func() {
+			label := map[string]string{"star": "星形", "heart": "心形"}[d.label]
+			if ui.Select(c, &label, ui.Opts("星形", "心形")).A11yLabel("贴纸形状").Changed() {
+				d.label = map[string]string{"星形": "star", "心形": "heart"}[label]
+			}
+		})
+	}
+	section(c, "位置与大小", func() {
+		adjustment(c, "缩放 %", &d.style.Scale, 10, 400)
+		adjustment(c, "水平位置", &d.style.X, -200, 200)
+		adjustment(c, "垂直位置", &d.style.Y, -200, 200)
+	})
+	section(c, "混合", func() { adjustment(c, "透明度 %", &d.style.Opacity, 0, 100) })
+	if item.Matte.Key != "" {
+		section(c, "人像遮罩", func() {
+			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
+			button(c, "移除遮罩", lucide.Eraser, false, func() { v.Editor.setMatte(item.ID, edit.Matte{}) })
+		})
+	}
+}

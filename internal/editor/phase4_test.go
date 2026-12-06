@@ -116,6 +116,7 @@ func TestPhase4SilenceAndCaptions(t *testing.T) {
 		t.Fatalf("SRT: %q %v", b, err)
 	}
 	p := e.Project()
+	click(t, d, "停顿工具")
 	click(t, d, "检测停顿")
 	elapsed := readyAI(t, e, d)
 	r := e.pauseReview
@@ -146,6 +147,7 @@ func TestPhase4SilenceAndCaptions(t *testing.T) {
 	if !reflect.DeepEqual(e.Project(), p) {
 		t.Fatal("undo did not restore audio and captions")
 	}
+	click(t, d, "首页")
 	click(t, d, "打开草稿")
 	if !reflect.DeepEqual(e.Project(), p) {
 		t.Fatal("reopened draft diverged")
@@ -186,6 +188,7 @@ func TestPhase4MatteWorkflow(t *testing.T) {
 	y := v.timelineUI.rect.Y + rulerHeight + laneHeight/2
 	d.Drag(geom.Pt(x(item.Start+20), y), geom.Pt(x(20), y+laneHeight))
 	click(t, d, "本地 AI")
+	click(t, d, "抠像工具")
 	click(t, d, "人像抠像")
 	elapsed := readyAI(t, e, d)
 	got, _ := e.Project().Item(item.ID)
@@ -206,6 +209,7 @@ func TestPhase4MatteWorkflow(t *testing.T) {
 	if got.Matte.Strength != 100 {
 		t.Fatalf("matte parameter undo: %+v", got.Matte)
 	}
+	click(t, d, "首页")
 	click(t, d, "打开草稿")
 	selectOption(t, d, "预览画质", "全画质")
 	frames := []int{0, 15, 29, 44, 59, 75, 89}
@@ -396,11 +400,13 @@ func TestPhase4RealWhisper(t *testing.T) {
 			click(t, d, "新建草稿")
 			click(t, d, "导入视频")
 			click(t, d, "本地 AI")
+			click(t, d, "资源工具")
 			click(t, d, "导入模型清单")
 			readyAI(t, e, d)
 			if e.aiModel == nil {
 				t.Fatalf("model: %s", e.aiStatus)
 			}
+			click(t, d, "字幕工具")
 			click(t, d, "识别字幕")
 			elapsed := readyAI(t, e, d)
 			lines := e.Project().Captions
@@ -418,6 +424,7 @@ func TestPhase4RealWhisper(t *testing.T) {
 				t.Fatal("undo generated captions")
 			}
 			click(t, d, "重做")
+			click(t, d, "首页")
 			click(t, d, "打开草稿")
 			if !slices.Equal(e.Project().Captions, lines) {
 				t.Fatal("generated captions did not reopen")

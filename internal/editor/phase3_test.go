@@ -123,11 +123,12 @@ func TestPhase3NativeComposition(t *testing.T) {
 			}
 			seekUI(t, d, 130)
 			d.Click(geom.Pt(x(128), y(1)))
-			click(t, d, "编辑属性")
 			act(t, d, a11y.RoleSpinButton, "缩放 %", a11y.SetValue, "38")
-			act(t, d, a11y.RoleSpinButton, "亮度", a11y.SetValue, "12")
 			act(t, d, a11y.RoleSpinButton, "透明度 %", a11y.SetValue, "72")
+			click(t, d, "调节")
+			act(t, d, a11y.RoleSpinButton, "亮度", a11y.SetValue, "12")
 			selectOption(t, d, "滤镜", "暖色")
+			act(t, d, a11y.RoleButton, "音频", a11y.Press, "")
 			click(t, d, "静音")
 			click(t, d, "应用")
 			waitFrame(t, d, func() bool { return e.PictureSeq == e.serial && !v.canvasBox.Empty() })
@@ -150,9 +151,9 @@ func TestPhase3NativeComposition(t *testing.T) {
 			}
 			click(t, d, "重做")
 			seekUI(t, d, 120)
+			click(t, d, "文本")
 			click(t, d, "文字")
 			title := e.SelectedID
-			click(t, d, "编辑属性")
 			act(t, d, a11y.RoleTextbox, "文字内容", a11y.SetValue, "一剪 / YIJIAN")
 			act(t, d, a11y.RoleSpinButton, "透明度 %", a11y.SetValue, "65")
 			click(t, d, "应用")
@@ -160,15 +161,15 @@ func TestPhase3NativeComposition(t *testing.T) {
 			if textItem.Text != "一剪 / YIJIAN" || textItem.Appearance().Opacity != 65 {
 				t.Fatalf("title: %+v", textItem)
 			}
+			click(t, d, "贴纸分类")
 			click(t, d, "贴纸")
 			sticker := e.SelectedID
-			click(t, d, "编辑属性")
 			selectOption(t, d, "贴纸形状", "心形")
 			act(t, d, a11y.RoleSpinButton, "透明度 %", a11y.SetValue, "55")
 			click(t, d, "应用")
+			click(t, d, "音频分类")
 			click(t, d, "导入配乐")
 			music := e.SelectedID
-			click(t, d, "编辑属性")
 			for name, value := range map[string]string{"音量 %": "50", "淡入帧数": "12", "淡出帧数": "12"} {
 				act(t, d, a11y.RoleSpinButton, name, a11y.SetValue, value)
 			}
@@ -177,6 +178,7 @@ func TestPhase3NativeComposition(t *testing.T) {
 			if len(p.Scene(130)) != 6 {
 				t.Fatalf("expected two dissolve inputs, PIP, title, sticker and music: %+v", p.Scene(130))
 			}
+			click(t, d, "首页")
 			click(t, d, "打开草稿")
 			p = e.Project()
 			st, _ := p.Item(sticker)

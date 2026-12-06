@@ -145,6 +145,16 @@ func (h *History) Project() Project { return clone(h.current) }
 func (h *History) CanUndo() bool    { return len(h.undo) != 0 }
 func (h *History) CanRedo() bool    { return len(h.redo) != 0 }
 
+func (h *History) Rename(name string) bool {
+	if name == "" || name == h.current.Name {
+		return false
+	}
+	project := h.Project()
+	project.Name = name
+	h.commit(project)
+	return true
+}
+
 func (h *History) commit(p Project) {
 	p.refreshLegacy()
 	h.undo = append(h.undo, h.current)

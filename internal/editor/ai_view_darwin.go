@@ -4,9 +4,11 @@ package editor
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 
 	"github.com/tangoui/tango/ui"
+	"github.com/tangoui/tango/ui/icon"
 	"github.com/tangoui/tango/ui/icon/lucide"
 	"github.com/tangoui/tango/ui/layout"
 
@@ -14,15 +16,18 @@ import (
 )
 
 type captionEdit struct {
-	index   int
-	caption edit.Caption
+	index             int
+	original, caption edit.Caption
 }
 type matteEdit struct {
 	id    int
 	matte edit.Matte
 }
 
-func (v *View) localAI(c *ui.Context) {
+// Resource settings share the AI rail but never dispatch a job.
+const aiResources aiKind = "resources"
+
+func (v *View) matteDialog(c *ui.Context) {
 	e := v.Editor
 	if d := v.matteEdit; d != nil {
 		open := true
@@ -40,59 +45,108 @@ func (v *View) localAI(c *ui.Context) {
 			v.matteEdit = nil
 		}
 	}
-	if !v.aiOpen {
+}
+
+func (v *View) startAI(kind aiKind) {
+	v.libraryTab, v.aiFocus = libraryAI, kind
+	if v.aiLocale == "" {
+		v.aiLocale = "zh-CN"
+	}
+	v.Editor.runAI(kind, v.aiLocale)
+}
+
+func (v *View) localAI(c *ui.Context, p edit.Project) {
+	e := v.Editor
+	if v.aiLocale == "" {
+		v.aiLocale = "zh-CN"
+	}
+	if v.aiFocus == "" {
+		v.aiFocus = aiSubtitle
+	}
+	libraryHeading(c, "AI 工具", func() {
+		tool(c, "关闭 AI 面板", lucide.X, false, toolGhost, func() { v.setLibrary(libraryMedia) })
+	})
+	tasks := []struct {
+		kind       aiKind
+		tab, label string
+		glyph      *icon.Icon
+	}{
+		{aiSubtitle, "字幕", "识别字幕", lucide.Subtitles},
+		{aiSilence, "停顿", "检测停顿", lucide.AudioLines},
+		{aiMatte, "抠像", "人像抠像", lucide.ScanFace},
+		{aiResources, "资源", "", lucide.FolderOpen},
+	}
+	ui.Row(c, func() {
+		for _, task := range tasks {
+			style := toolGhost
+			if v.aiFocus == task.kind {
+				style = toolSelected
+			}
+			actionBox(c, task.tab+"工具", false, style, func(ink color.NRGBA) {
+				ui.Text(c, task.tab).Size(12).Strong().Color(ink)
+			}, func() { v.aiFocus = task.kind }, layout.Grow(1), layout.H(27), layout.Center())
+		}
+	}, layout.Gap(3), layout.Pad(3)).Bg(panelAlt).Radius(8)
+	if v.aiFocus == aiResources && e.aiJob == nil {
+		v.modelSettings(c)
+		if e.aiStatus != "" {
+			ui.Paragraph(c, e.aiStatus).Size(11.5).Color(secondary)
+		}
 		return
 	}
-	m := ui.Modal(c, &v.aiOpen, "本地 AI").Centered().Width(620).NoFooter()
-	m.Body(func() {
-		ui.Column(c, func() {
-			if v.aiLocale == "" {
-				v.aiLocale = "zh-CN"
-			}
-			item, valid := e.Project().Item(e.SelectedID)
-			disabled := e.aiJob != nil || !valid || item.Kind != "" || item.Frozen
-			ui.Row(c, func() {
-				ui.Select(c, &v.aiLocale, ui.Opts("zh-CN", "en-US")).Width(100).A11yLabel("字幕语言").Changed()
-				button(c, "识别字幕", lucide.Subtitles, disabled, func() { e.runAI(aiSubtitle, v.aiLocale) })
-				button(c, "检测停顿", lucide.Scissors, disabled, func() { e.runAI(aiSilence, v.aiLocale) })
-				button(c, "人像抠像", lucide.ScanFace, disabled, func() { e.runAI(aiMatte, v.aiLocale) })
-			}, layout.Middle(), layout.Gap(8))
-			ui.Row(c, func() {
-				if model := e.aiModel; model != nil {
-					ui.Text(c, fmt.Sprintf("%s · %.1f MiB", speechVersion, float64(model.Weights.Bytes)/(1<<20)))
-					ui.Paragraph(c, model.Weights.SHA256)
-				} else {
-					ui.Text(c, "可信语音资源不可用")
+	item, valid := p.Item(e.SelectedID)
+	disabled := e.aiJob != nil || !valid || item.Kind != "" || item.Frozen
+	ui.Column(c, func() {
+		for _, task := range tasks {
+			if task.kind == v.aiFocus && task.kind != aiResources {
+				ui.Row(c, func() {
+					ui.Icon(c, task.glyph).Size(19).Color(accent)
+					ui.Text(c, task.label).Strong()
+				}, layout.Middle(), layout.Gap(9))
+				if task.kind == aiSubtitle {
+					ui.Select(c, &v.aiLocale, ui.Opts("zh-CN", "en-US")).Size(ui.Small).A11yLabel("字幕语言").Changed()
 				}
-				ui.Spacer(c)
-				button(c, "导入模型清单", lucide.FolderOpen, e.aiJob != nil, func() { v.Choose(ImportSpeechModel) })
-			}, layout.Middle(), layout.Gap(6))
-			if job := e.aiJob; job != nil {
-				ui.Row(c, func() {
-					ui.Text(c, string(job.kind))
-					p := ui.Progress(c, float64(job.progress.Load())).Layout(layout.Grow(1))
-					if job.phase.Load() {
-						p.Indeterminate().HideInfo()
-					}
-					button(c, "取消任务", lucide.X, false, e.stopAI)
-				}, layout.Middle(), layout.Gap(8))
-			} else if e.aiStatus != "" {
-				ui.Row(c, func() {
-					ui.Paragraph(c, e.aiStatus).Layout(layout.Grow(1))
-					if e.aiLast != "" && e.aiLast != aiImport {
-						button(c, "重试", lucide.RefreshCw, disabled, func() { e.runAI(e.aiLast, v.aiLocale) })
-					}
-				}, layout.Middle(), layout.Gap(8))
+				primary(c, task.label, nil, disabled, func() { v.startAI(task.kind) })
 			}
-			v.pauseControls(c)
-			v.captionControls(c)
-			button(c, "关闭 AI 面板", lucide.X, false, func() { v.aiOpen = false; v.captionEdit = nil; e.stopAudition() })
-		}, layout.Gap(12))
-	})
-	if !v.aiOpen {
-		v.captionEdit = nil
-		e.stopAudition()
+		}
+		if job := e.aiJob; job != nil {
+			indicator := ui.Progress(c, float64(job.progress.Load())).Color(accent)
+			if job.phase.Load() {
+				indicator.Indeterminate().HideInfo()
+			}
+			button(c, "取消任务", lucide.X, false, e.stopAI)
+		} else if e.aiStatus != "" {
+			ui.Paragraph(c, e.aiStatus).Size(11.5).Color(secondary)
+			if e.aiLast == v.aiFocus {
+				button(c, "重试", lucide.RefreshCw, disabled, func() { v.startAI(e.aiLast) })
+			}
+		}
+	}, layout.Pad(11), layout.Gap(8)).Bg(panelAlt).Radius(10).Border(1, line)
+	switch v.aiFocus {
+	case aiSubtitle:
+		v.captionControls(c, p)
+	case aiSilence:
+		v.pauseControls(c)
+	case aiMatte:
+		ui.Paragraph(c, "遮挡或快速运动时可能漏抠、闪烁。").Size(11.5).Color(muted)
 	}
+}
+
+func (v *View) modelSettings(c *ui.Context) {
+	e := v.Editor
+	section(c, "语音资源", func() {
+		if model := e.aiModel; model != nil {
+			ui.Text(c, fmt.Sprintf("%s · %.1f MiB", speechVersion, float64(model.Weights.Bytes)/(1<<20))).Size(11).Color(muted)
+			ui.Text(c, "SHA-256").Size(11).Strong().Color(secondary)
+			for start := 0; start < len(model.Weights.SHA256); start += 24 {
+				ui.Text(c, model.Weights.SHA256[start:min(start+24, len(model.Weights.SHA256))]).
+					FontFamily("JetBrains Mono, Menlo").Size(10).Color(muted)
+			}
+		} else {
+			ui.Text(c, "可信语音资源不可用").Size(11).Color(muted)
+		}
+		button(c, "导入模型清单", lucide.FolderOpen, e.aiJob != nil, func() { v.Choose(ImportSpeechModel) })
+	})
 }
 
 func (v *View) pauseControls(c *ui.Context) {
@@ -102,39 +156,59 @@ func (v *View) pauseControls(c *ui.Context) {
 		return
 	}
 	ui.Text(c, "停顿候选")
-	ui.Scroll(c, func() {
-		for i, span := range r.candidates {
-			ui.Row(c, func() {
-				ui.Checkbox(c, timecode(span.Start)+" – "+timecode(span.End), &r.use[i]).Changed()
-				ui.Spacer(c)
-				button(c, fmt.Sprintf("试听 %d", i+1), lucide.Volume2, false, func() { e.playCandidate(i) })
-			}, layout.Middle(), layout.Gap(8))
-		}
-	}, layout.MaxH(156))
-	ui.Row(c, func() {
+	for i, span := range r.candidates {
+		ui.Row(c, func() {
+			label := timecode(span.Start) + " – " + timecode(span.End)
+			ui.Checkbox(c, "", &r.use[i]).A11yLabel(label).Changed()
+			ui.Text(c, fmt.Sprintf("%.1f–%.1f 秒", float64(span.Start)/edit.FPS, float64(span.End)/edit.FPS)).Size(11)
+			ui.Spacer(c)
+			tool(c, fmt.Sprintf("试听 %d", i+1), lucide.Volume2, false, toolGhost, func() { e.playCandidate(i) })
+		}, layout.Middle(), layout.Gap(4))
+	}
+	ui.Column(c, func() {
 		button(c, "停止试听", lucide.Square, e.audition == nil, e.stopAudition)
 		button(c, "确认剪除已勾选停顿", lucide.Check, !slices.Contains(r.use, true), e.applyPauses)
-	}, layout.Gap(8))
+	}, layout.Gap(5))
 }
 
-func (v *View) captionControls(c *ui.Context) {
+func (v *View) captionControls(c *ui.Context, p edit.Project) {
 	e := v.Editor
-	p := e.Project()
 	ui.Row(c, func() {
-		ui.Text(c, "字幕")
+		ui.Text(c, fmt.Sprintf("字幕 %d", len(p.Captions))).Strong().Size(12)
 		ui.Spacer(c)
-		button(c, "新建字幕", lucide.Plus, e.Length == 0, func() {
-			v.captionEdit = &captionEdit{-1, edit.Caption{Start: e.Head, End: min(e.Head+90, e.Length), Text: ""}}
+		tool(c, "新建字幕", lucide.Plus, e.Length == 0, toolSolid, func() {
+			v.captionEdit = &captionEdit{index: -1, caption: edit.Caption{Start: e.Head, End: min(e.Head+90, e.Length)}}
 		})
-		ui.Text(c, "抠像限制：遮挡或快速运动时可能漏抠、闪烁。")
-		button(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, func() { v.Choose(ExportSubtitles) })
-	}, layout.Middle(), layout.Gap(8))
-	if d := v.captionEdit; d != nil {
+		tool(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, toolSolid, func() { v.Choose(ExportSubtitles) })
+	}, layout.Middle(), layout.Gap(5))
+	for i, line := range p.Captions {
+		ui.Row(c, func() {
+			ui.Text(c, line.Text).Size(11.5).Ellipsis().Layout(layout.Grow(1), layout.MinW(0))
+			tool(c, fmt.Sprintf("编辑字幕 %d", i+1), lucide.Pencil, false, toolGhost, func() { v.selectCaption(i, line) })
+			tool(c, fmt.Sprintf("删除字幕 %d", i+1), lucide.Trash2, false, toolGhost, func() {
+				e.replaceCaptions(slices.Delete(slices.Clone(p.Captions), i, i+1))
+			})
+		}, layout.Middle(), layout.Gap(3))
+	}
+}
+
+func (v *View) selectCaption(index int, line edit.Caption) {
+	v.Editor.Pause()
+	v.captionEdit = &captionEdit{index: index, original: line, caption: line}
+}
+
+func (v *View) captionFields(c *ui.Context, p edit.Project, d *captionEdit) {
+	e := v.Editor
+	ui.Column(c, func() {
+		section(c, "内容", func() { ui.Input(c, &d.caption.Text).A11yLabel("字幕正文").Changed() })
 		number(c, "开始帧", &d.caption.Start, 0, max(0, e.Length-1))
 		number(c, "结束帧", &d.caption.End, 1, max(1, e.Length))
-		ui.Input(c, &d.caption.Text).A11yLabel("字幕正文").Changed()
 		ui.Row(c, func() {
-			button(c, "保存字幕", lucide.Check, false, func() {
+			primary(c, "保存字幕", lucide.Check, false, func() {
+				if d.index >= 0 && d.caption == d.original {
+					v.captionEdit = nil
+					return
+				}
 				lines := slices.Clone(p.Captions)
 				if d.index < 0 {
 					lines = append(lines, d.caption)
@@ -150,21 +224,5 @@ func (v *View) captionControls(c *ui.Context) {
 			})
 			button(c, "取消编辑", lucide.X, false, func() { v.captionEdit = nil })
 		}, layout.Gap(8))
-		return
-	}
-	if len(p.Captions) == 0 {
-		return
-	}
-	ui.Scroll(c, func() {
-		for i, line := range p.Captions {
-			ui.Row(c, func() {
-				ui.Text(c, timecode(line.Start))
-				ui.Paragraph(c, line.Text).Layout(layout.Grow(1))
-				button(c, fmt.Sprintf("编辑字幕 %d", i+1), lucide.Pencil, false, func() { v.captionEdit = &captionEdit{i, line} })
-				button(c, fmt.Sprintf("删除字幕 %d", i+1), lucide.Trash2, false, func() {
-					e.replaceCaptions(slices.Delete(slices.Clone(p.Captions), i, i+1))
-				})
-			}, layout.Middle(), layout.Gap(6))
-		}
-	}, layout.MaxH(140))
+	}, layout.Gap(10))
 }

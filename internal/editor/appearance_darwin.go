@@ -5,9 +5,11 @@ package editor
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/geom"
+	"github.com/tangoui/tango/ui/icon/lucide"
 	"github.com/tangoui/tango/ui/input"
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
@@ -17,86 +19,53 @@ import (
 
 type appearanceDialog struct {
 	id                int
-	kind              edit.ItemKind
+	original          edit.Item
 	style             edit.Style
 	label             string
-	transition        bool
 	maxFrames, frames int
 }
 
-func (v *View) openAppearance(c edit.Item) {
-	v.Editor.Pause()
-	v.inspectorUI = appearanceDialog{id: c.ID, kind: c.Kind, style: c.Appearance(), label: c.Text}
+func (v *View) openDissolve(p edit.Project, id int) {
+	limit := p.TransitionLimit(id)
+	edge, ok := p.Transition(id)
+	if !ok {
+		edge.Frames = min(15, limit)
+	}
+	v.transitionUI = appearanceDialog{id: id, frames: edge.Frames, maxFrames: limit}
 }
 
 func number(c *ui.Context, label string, value *int, low, high int) {
 	ui.Row(c, func() {
-		ui.Text(c, label)
+		ui.Text(c, label).Size(12).Color(secondary)
 		ui.Spacer(c)
 		f := float64(*value)
-		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Width(96).A11yLabel(label).Changed() {
+		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(76).A11yLabel(label).Changed() {
 			*value = min(high, max(low, int(f)))
 		}
 	}, layout.Middle())
 }
 
-func (v *View) dialogs(c *ui.Context) {
-	d, e := &v.inspectorUI, v.Editor
-	if open := d.id != 0; open {
-		title := "片段属性"
-		if d.transition {
-			title = "叠化"
+func adjustment(c *ui.Context, label string, value *int, low, high int) {
+	ui.Row(c, func() {
+		ui.Text(c, label).Size(12).Color(secondary).Layout(layout.W(68))
+		f := float64(*value)
+		if ui.Slider(c, &f, float64(low), float64(high)).Step(1).A11yLabel(label+"滑块").Layout(layout.Grow(1), layout.MinW(20)).Changed() {
+			*value = int(f)
 		}
-		m := ui.Modal(c, &open, title).Width(550).Centered().OkText("应用").CancelText("取消").Body(func() {
-			ui.Column(c, func() {
-				if d.transition {
-					number(c, "叠化帧数", &d.frames, 0, d.maxFrames)
-					return
-				}
-				if d.kind == edit.TextItem {
-					ui.Input(c, &d.label).A11yLabel("文字内容").Changed()
-				}
-				if d.kind == edit.StickerItem {
-					label := map[string]string{"star": "星形", "heart": "心形"}[d.label]
-					if ui.Select(c, &label, ui.Opts("星形", "心形")).A11yLabel("贴纸形状").Changed() {
-						d.label = map[string]string{"星形": "star", "心形": "heart"}[label]
-					}
-				}
-				s := &d.style
-				ui.Row(c, func() {
-					if d.kind != edit.MusicItem {
-						ui.Column(c, func() {
-							number(c, "水平位置", &s.X, -200, 200)
-							number(c, "垂直位置", &s.Y, -200, 200)
-							number(c, "缩放 %", &s.Scale, 10, 400)
-							number(c, "透明度 %", &s.Opacity, 0, 100)
-						}, layout.Grow(1), layout.Gap(5))
-					}
-					ui.Column(c, func() {
-						if d.kind == "" {
-							number(c, "亮度", &s.Light, -100, 100)
-							number(c, "饱和度 %", &s.Saturation, 0, 200)
-							label := map[string]string{"": "原色", "mono": "黑白", "warm": "暖色"}[s.Filter]
-							if ui.Select(c, &label, ui.Opts("原色", "黑白", "暖色")).A11yLabel("滤镜").Changed() {
-								s.Filter = map[string]string{"原色": "", "黑白": "mono", "暖色": "warm"}[label]
-							}
-						}
-						if d.kind == "" || d.kind == edit.MusicItem {
-							number(c, "音量 %", &s.Gain, 0, 200)
-							number(c, "淡入帧数", &s.FadeIn, 0, 300)
-							number(c, "淡出帧数", &s.FadeOut, 0, 300)
-							ui.Checkbox(c, "静音", &s.Mute).Changed()
-						}
-					}, layout.Grow(1), layout.Gap(5))
-				}, layout.Gap(24))
-			}, layout.Gap(8))
+		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(65).A11yLabel(label).Changed() {
+			*value = int(f)
+		}
+	}, layout.Middle(), layout.Gap(6))
+}
+
+func (v *View) dialogs(c *ui.Context) {
+	d, e := &v.transitionUI, v.Editor
+	if open := d.id != 0; open {
+		m := ui.Modal(c, &open, "叠化").Width(460).Centered().OkText("应用").CancelText("取消").Body(func() {
+			adjustment(c, "叠化帧数", &d.frames, 0, d.maxFrames)
 		})
 		if m.Ok() {
-			if d.transition {
-				e.Dissolve(d.id, d.frames)
-			} else {
-				e.Style(d.id, d.style, d.label)
-			}
+			e.Dissolve(d.id, d.frames)
 			d.id = 0
 		}
 		if !open {
@@ -104,22 +73,95 @@ func (v *View) dialogs(c *ui.Context) {
 		}
 	}
 	if v.exportOpen {
-		m := ui.Modal(c, &v.exportOpen, "导出 MP4").Width(420).Centered().OkText("选择保存位置").CancelText("取消").Body(func() {
-			label := fmt.Sprintf("%dp", v.exportShort)
-			if ui.Select(c, &label, ui.Opts("720p", "1080p")).A11yLabel("导出分辨率").Changed() {
-				v.exportShort = 1080
-				if label == "720p" {
-					v.exportShort = 720
-				}
-			}
-			w, h := e.Project().Ratio.Dimensions(v.exportShort)
-			ui.Text(c, fmt.Sprintf("%d × %d · 30 fps · H.264 / AAC", w, h))
+		m := ui.Modal(c, &v.exportOpen, "导出 MP4").Width(760).Centered().OkText("选择保存位置").CancelText("取消").Body(func() {
+			v.exportSettings(c)
 		})
 		if m.Ok() {
 			v.exportOpen = false
 			v.Choose(ExportVideo)
 		}
 	}
+	if e.Exporting() {
+		open := true
+		ui.Modal(c, &open, "正在导出 MP4").Width(560).Centered().NoFooter().Keyboard(false).Body(func() {
+			ui.Column(c, func() {
+				ui.Text(c, filepath.Base(e.job.path)).Ellipsis()
+				ui.Progress(c, float64(e.Progress())).Color(accent)
+				ui.Row(c, func() {
+					ui.Spacer(c)
+					button(c, "取消导出", lucide.X, false, e.CancelExport)
+				})
+			}, layout.Gap(14))
+		})
+	}
+	if v.keysOpen {
+		ui.Modal(c, &v.keysOpen, "快捷键").Width(620).Centered().NoFooter().Body(func() {
+			ui.Column(c, func() {
+				for _, entry := range [][2]string{
+					{"播放 / 暂停", "空格"}, {"分割", "⌘ B"}, {"删除播放头左侧", "Q"},
+					{"删除播放头右侧", "W"}, {"删除片段", "⌫"}, {"撤销", "⌘ Z"},
+					{"重做", "⇧ ⌘ Z"}, {"上一帧 / 下一帧", "← / →"}, {"保存草稿", "⌘ S"},
+				} {
+					keyValue(c, entry[0], entry[1])
+					rule(c)
+				}
+			}, layout.Gap(5))
+		})
+	}
+	v.matteDialog(c)
+}
+
+func (v *View) exportSettings(c *ui.Context) {
+	e, p := v.Editor, v.Editor.Project()
+	ui.Row(c, func() {
+		ui.Column(c, func() {
+			ui.Div(c, layout.H(136)).Bg(stageColor).Radius(8).Clip().Paint(func(l *paint.List, r geom.Rect) {
+				if e.Picture != nil {
+					l.DrawImage(e.Picture, fitRect(r, float32(e.Picture.Rect.Dx())/float32(e.Picture.Rect.Dy())), geom.Radii{})
+				}
+			})
+			ui.Row(c, func() {
+				ui.Icon(c, lucide.Check).Size(14).Color(success)
+				ui.Text(c, "无水印").Size(12).Color(secondary)
+			}, layout.Gap(6), layout.Middle())
+		}, layout.W(240), layout.Gap(9))
+		ui.Column(c, func() {
+			ui.Row(c, func() {
+				ui.Text(c, "作品名称").Size(12).Color(secondary).Layout(layout.W(76))
+				ui.Input(c, &v.exportName).Layout(layout.Grow(1), layout.MinW(0)).A11yLabel("作品名称").Changed()
+			}, layout.Middle(), layout.Gap(10))
+			keyValue(c, "保存位置", "在下一步选择")
+			rule(c)
+			section(c, "视频", func() {
+				ui.Row(c, func() {
+					ui.Text(c, "分辨率").Size(12).Color(secondary)
+					ui.Spacer(c)
+					label := fmt.Sprintf("%dp", v.exportShort)
+					if ui.Select(c, &label, ui.Opts("720p", "1080p")).Width(94).A11yLabel("导出分辨率").Changed() {
+						v.exportShort = 1080
+						if label == "720p" {
+							v.exportShort = 720
+						}
+					}
+				}, layout.Middle())
+				w, h := p.Ratio.Dimensions(v.exportShort)
+				keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", w, h))
+				keyValue(c, "帧率", "30 fps")
+				keyValue(c, "格式", "MP4 · H.264 / AAC")
+			})
+			rule(c)
+			section(c, "其他", func() {
+				keyValue(c, "音频", "AAC")
+			})
+			rule(c)
+			keyValue(c, "时长", timecode(e.Length))
+		}, layout.Grow(1), layout.MinW(0), layout.Gap(8))
+	}, layout.Gap(20))
+}
+
+func fitRect(r geom.Rect, ratio float32) geom.Rect {
+	w, h := min(r.W, r.H*ratio), min(r.H, r.W/ratio)
+	return geom.R(r.X+(r.W-w)/2, r.Y+(r.H-h)/2, w, h)
 }
 
 type canvasGesture struct {
@@ -133,21 +175,32 @@ type canvasGesture struct {
 
 func (v *View) canvas(c *ui.Context) {
 	e := v.Editor
-	box := ui.Div(c, layout.Grow(1)).Label("画布").Bg(stageColor).Clip()
+	box := ui.Div(c, layout.Grow(1), layout.MinH(0)).Label("画布").Bg(stageColor).Clip()
 	box.Interact(input.CursorPointer)
 	for _, p := range c.PointerEvents() {
 		if v.canvasPointer(p) {
 			c.Invalidate()
 		}
 	}
+	if e.Picture == nil {
+		box.Style(layout.Center()).Body(func() {
+			ui.Text(c, "还没有画面").Size(12).Color(muted)
+			ui.Text(c, "从左侧添加素材").Size(12).Color(muted)
+		})
+	}
 	box.Paint(func(list *paint.List, r geom.Rect) {
+		r = geom.R(r.X+14, r.Y+14, max(0, r.W-28), max(0, r.H-28))
 		if e.Picture == nil {
 			v.Stage, v.canvasBox = geom.Rect{}, geom.Rect{}
+			w, h := e.Project().Ratio.Dimensions(1080)
+			empty := fitRect(r, float32(w)/float32(h))
+			list.Fill(empty, geom.Radii{}, uiColor(0))
+			list.Stroke(empty, geom.Radii{}, 1, line)
 			return
 		}
 		ratio := float32(e.Picture.Rect.Dx()) / float32(e.Picture.Rect.Dy())
-		w, h := min(r.W, r.H*ratio), min(r.H, r.W/ratio)
-		v.Stage = geom.R(r.X+(r.W-w)/2, r.Y+(r.H-h)/2, w, h)
+		v.Stage = fitRect(r, ratio)
+		w, h := v.Stage.W, v.Stage.H
 		if s := e.PictureSurface; s != nil {
 			list.External(s.Texture(v.Stage, e.PictureSeq))
 		} else {
@@ -176,9 +229,9 @@ func (v *View) canvas(c *ui.Context) {
 		b := v.canvasBox
 		clipped := geom.R(b.X+1, b.Y+1, max(0, b.W-2), max(0, b.H-2))
 		if !clipped.Empty() {
-			list.Stroke(clipped, geom.Radii{}, 1, accent)
+			list.Stroke(clipped, geom.Radii{}, 1.5, foreground)
 			for _, pt := range []geom.Point{geom.Pt(b.X+3, b.Y+3), geom.Pt(b.Right()-3, b.Bottom()-3)} {
-				list.Fill(geom.R(pt.X-3, pt.Y-3, 6, 6), geom.Radii{}, accent)
+				list.Fill(geom.R(pt.X-3, pt.Y-3, 6, 6), geom.Rad(1), foreground)
 			}
 		}
 	})

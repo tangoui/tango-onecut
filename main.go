@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/tangoui/tango"
@@ -52,7 +53,7 @@ func pickFile(app *tango.App, surface *tango.Surface, view *editor.View, action 
 		}
 	case editor.ExportVideo:
 		opts.Title = "导出 MP4"
-		opts.Filename = view.Editor.Project().Name + ".mp4"
+		opts.Filename = view.ExportFilename()
 		opts.CanCreateDirs = true
 		opts.Filters = []dialog.FileFilter{{Name: "MP4", Patterns: []string{"*.mp4"}}}
 		path, err = dialog.Save(app, opts)
@@ -121,6 +122,9 @@ func main() {
 	defer controller.Close()
 	app.OnReady(func() {
 		view := &editor.View{Editor: controller}
+		if dir, err := os.UserConfigDir(); err == nil {
+			view.RecentPath = filepath.Join(dir, appID, "recent-drafts.json")
+		}
 		runner, surface, err := uihost.Open(app, uihost.Options{Surface: tango.SurfaceOptions{
 			Title: appName, Width: 1160, Height: 760, MinWidth: 850, MinHeight: 560,
 			Resizable: true, Centered: true,

@@ -192,6 +192,7 @@ func (c *Controller) OpenDraft(path string) error {
 func (c *Controller) open(path string, p edit.Project) {
 	c.stopAI()
 	c.pauseReview = nil
+	c.aiStatus, c.aiLast = "", ""
 	c.detach()
 	c.history, c.path = edit.NewHistory(p), path
 	c.Head, c.Selected, c.SelectedID = 0, -1, 0
@@ -345,14 +346,35 @@ func (c *Controller) Relink(asset int, path string) error {
 }
 
 func (c *Controller) Undo() {
-	if c.CanUndo() && c.history.Undo() {
+	if !c.CanUndo() {
+		return
+	}
+	before := c.Project().Captions
+	if c.history.Undo() {
 		c.edited()
+		c.updateCaptionStatus(before)
 	}
 }
 
 func (c *Controller) Redo() {
-	if c.CanRedo() && c.history.Redo() {
+	if !c.CanRedo() {
+		return
+	}
+	before := c.Project().Captions
+	if c.history.Redo() {
 		c.edited()
+		c.updateCaptionStatus(before)
+	}
+}
+
+func (c *Controller) updateCaptionStatus(before []edit.Caption) {
+	after := c.Project().Captions
+	if c.aiJob != nil || slices.Equal(before, after) {
+		return
+	}
+	c.aiStatus = "当前草稿无字幕"
+	if len(after) > 0 {
+		c.aiStatus = fmt.Sprintf("当前草稿有 %d 条字幕", len(after))
 	}
 }
 

@@ -136,8 +136,8 @@ func TestNativeDraftWorkflow(t *testing.T) {
 	if !ok {
 		t.Fatal("no draggable playhead")
 	}
-	start := geom.Pt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
-	end := geom.Pt(start.X+360, start.Y)
+	start := geom.Pt(v.timelineUI.x(0)+1, n.Bounds.Y+10)
+	end := geom.Pt(v.timelineUI.x(90), start.Y)
 	d.Drag(start, end)
 	if editor.Head < 50 || editor.Head > 125 {
 		t.Fatalf("drag did not move playhead: %d", editor.Head)
@@ -157,6 +157,7 @@ func TestNativeDraftWorkflow(t *testing.T) {
 	}
 	click(t, d, "重做")
 	click(t, d, "保存")
+	click(t, d, "首页")
 	click(t, d, "打开草稿")
 	if editor.Length != 210 || len(editor.Project().Clips) != 2 {
 		t.Fatalf("reopen: %+v", editor.Project())

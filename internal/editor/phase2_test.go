@@ -212,6 +212,7 @@ func TestPhase2NativeEditing(t *testing.T) {
 	if _, _, ok := p.Sample(100); ok {
 		t.Fatal("gap resolved to media")
 	}
+	click(t, d, "首页")
 	click(t, d, "打开草稿")
 	if e.Length != 285 || len(e.Project().Assets) != 2 {
 		t.Fatalf("reopen %+v", e.Project())
