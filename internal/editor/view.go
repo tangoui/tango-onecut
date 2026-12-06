@@ -34,6 +34,7 @@ const (
 	ImportGradeLUT
 	ImportBackgroundImage
 	ImportCoverImage
+	SaveDraftAs
 )
 
 type View struct {
@@ -110,11 +111,17 @@ func (v *View) chooseAfter(action FileAction, after func()) {
 	if v.picking {
 		return
 	}
+	if action == SaveDraftAs && (e.DraftPath() == "" || e.Exporting()) {
+		return
+	}
 	e.Pause()
 	if v.PickAsync != nil {
 		v.picking = true
 		filename := ""
 		switch action {
+		case SaveDraftAs:
+			base := filepath.Base(e.DraftPath())
+			filename = strings.TrimSuffix(base, filepath.Ext(base)) + edit.DraftExtension
 		case ExportVideo:
 			filename = v.ExportFilename()
 		case ExportSubtitles:
@@ -170,6 +177,11 @@ func (v *View) applyFile(action FileAction, path string, after func()) {
 	case OpenDraft:
 		v.openRecent(path)
 		return
+	case SaveDraftAs:
+		err = e.saveDraftAs(path)
+		if err == nil {
+			v.openedDraft()
+		}
 	case ImportVideo:
 		err = e.Import(path)
 	case ExportVideo:
@@ -257,7 +269,7 @@ func (v *View) Page(c *ui.Context) {
 			}
 		}, layout.Fill(), layout.PadVH(12, 16)).Bg(backdrop)
 	}).Layout(layout.Fill()).A11yLabel("文件拖放区").Highlight(home)
-	if drop, ok := zone.TakeDrop(); ok && !v.exportOpen && !v.keysOpen && !e.Exporting() {
+	if drop, ok := zone.TakeDrop(); ok && !v.exportOpen && !v.keysOpen && !e.Exporting() && !v.picking {
 		v.filesDropped(drop, home)
 		c.Invalidate()
 	}

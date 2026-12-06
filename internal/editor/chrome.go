@@ -204,6 +204,7 @@ func (v *View) toolbar(c *ui.Context, p edit.Project) {
 				layout.PadVH(3, 9), layout.Middle()).Bg(accentSoft).Radius(12)
 		}
 		tool(c, "保存", lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
+		tool(c, "另存为", lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
 		actionBox(c, "快捷键", false, toolGhost, func(ink color.NRGBA) {
 			ui.Icon(c, lucide.Keyboard).Size(15).Color(ink)
 			ui.Text(c, "快捷键").Size(12).Strong().Color(ink)

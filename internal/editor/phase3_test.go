@@ -154,11 +154,11 @@ func TestPhase3NativeComposition(t *testing.T) {
 			click(t, d, "文本")
 			click(t, d, "文字")
 			title := e.SelectedID
-			act(t, d, a11y.RoleTextbox, "文字内容", a11y.SetValue, "一剪 / YIJIAN")
+			act(t, d, a11y.RoleTextbox, "文字内容", a11y.SetValue, "本地剪辑 / OneCut")
 			act(t, d, a11y.RoleSpinButton, "透明度 %", a11y.SetValue, "65")
 			click(t, d, "应用")
 			textItem, _ := e.Project().Item(title)
-			if textItem.Text != "一剪 / YIJIAN" || textItem.Appearance().Opacity != 65 {
+			if textItem.Text != "本地剪辑 / OneCut" || textItem.Appearance().Opacity != 65 {
 				t.Fatalf("title: %+v", textItem)
 			}
 			click(t, d, "贴纸分类")

@@ -18,7 +18,7 @@ import (
 func microphonePermission(ctx context.Context) error {
 	status := C.yijian_microphone_status()
 	if status < 0 {
-		return errors.New("请从带麦克风用途说明的「一剪.app」启动后录音")
+		return errors.New("请从带麦克风用途说明的「OneCut.app」启动后录音")
 	}
 	if status == 0 {
 		C.yijian_request_microphone()

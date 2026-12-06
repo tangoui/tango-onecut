@@ -25,7 +25,7 @@ func TestExportReadbackFiles(t *testing.T) {
 	if err := h.Import(source, 60); err != nil {
 		t.Fatal(err)
 	}
-	if !h.ReplaceCaptions([]edit.Caption{{Start: 0, End: 30, Text: "一剪 · 导出读回"}}) {
+	if !h.ReplaceCaptions([]edit.Caption{{Start: 0, End: 30, Text: "OneCut · 导出读回"}}) {
 		t.Fatal("could not add captions")
 	}
 	p := h.Project()

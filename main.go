@@ -16,13 +16,34 @@ import (
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/uihost"
 
+	"yijian/internal/edit"
 	"yijian/internal/editor"
 )
 
 const (
-	appName = "一剪"
-	appID   = "local.yijian.dev"
+	appName = editor.AppName
+	appID   = "com.onecut.desktop"
 )
+
+func draftFileOptions(parent *tango.Surface, action editor.FileAction, filename string) dialog.FileOptions {
+	opts := dialog.FileOptions{Parent: parent}
+	filter := dialog.FileFilter{Name: appName + " 草稿", Patterns: []string{"*" + edit.DraftExtension}}
+	switch action {
+	case editor.NewDraft:
+		opts.Title = "新建 " + filter.Name
+		opts.Filename = edit.DefaultDraftFilename
+		opts.CanCreateDirs = true
+	case editor.SaveDraftAs:
+		opts.Title = "另存为 " + filter.Name
+		opts.Filename = filename
+		opts.CanCreateDirs = true
+	default:
+		opts.Title = "打开 " + filter.Name
+		filter.Patterns = append(filter.Patterns, "*"+edit.LegacyDraftExtension)
+	}
+	opts.Filters = []dialog.FileFilter{filter}
+	return opts
+}
 
 func mediaOpenResult(paths []string, err error) ([]string, error) {
 	if errors.Is(err, dialog.ErrCanceled) {
@@ -39,19 +60,16 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 	var path string
 	var err error
 	switch action {
-	case editor.NewDraft:
-		opts.Title = "新建草稿"
-		opts.Filename = "未命名.yijian"
-		opts.CanCreateDirs = true
-		opts.Filters = []dialog.FileFilter{{Name: "一剪草稿", Patterns: []string{"*.yijian"}}}
+	case editor.NewDraft, editor.SaveDraftAs:
+		opts = draftFileOptions(surface, action, filename)
 		path, err = dialog.Save(app, opts)
-		if path != "" && !strings.HasSuffix(strings.ToLower(path), ".yijian") {
-			path += ".yijian"
+		if path != "" && !strings.EqualFold(filepath.Ext(path), edit.DraftExtension) {
+			path += edit.DraftExtension
 		}
 	case editor.OpenDraft, editor.ImportVideo, editor.RelinkVideo:
-		opts.Title = "打开草稿"
-		opts.Filters = []dialog.FileFilter{{Name: "一剪草稿", Patterns: []string{"*.yijian"}}}
-		if action == editor.ImportVideo || action == editor.RelinkVideo {
+		if action == editor.OpenDraft {
+			opts = draftFileOptions(surface, action, filename)
+		} else {
 			opts.Title = "导入带声音的视频"
 			if action == editor.RelinkVideo {
 				opts.Title = "重定位素材"
@@ -179,6 +197,7 @@ func main() {
 		// Prefer Tango's desktop GPU renderer.
 		_ = os.Setenv("TANGO_RENDERER", "gpu")
 	}
+	recentPath := prepareDraftStorage()
 	quit := true
 	app := tango.New(tango.Options{Name: appName, ID: appID, QuitOnLastClose: &quit})
 	controller := editor.NewController()
@@ -186,10 +205,7 @@ func main() {
 	controller.EnableWindowPreview()
 	defer controller.Close()
 	app.OnReady(func() {
-		view := &editor.View{Editor: controller, RevealDraft: func(path string) error { return shell.RevealPath(app, path) }}
-		if dir, err := os.UserConfigDir(); err == nil {
-			view.RecentPath = filepath.Join(dir, appID, "recent-drafts.json")
-		}
+		view := &editor.View{Editor: controller, RecentPath: recentPath, RevealDraft: func(path string) error { return shell.RevealPath(app, path) }}
 		runner, surface, err := uihost.Open(app, uihost.Options{Surface: tango.SurfaceOptions{
 			Title: appName, Width: 1160, Height: 760, MinWidth: 850, MinHeight: 560,
 			Resizable: true, Centered: true, AcceptFiles: true,

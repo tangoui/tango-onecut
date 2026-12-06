@@ -22,7 +22,7 @@ func TestPhase11EditorControls(t *testing.T) {
 	}
 	e := NewController()
 	defer e.Close()
-	if err := e.NewDraft(filepath.Join(t.TempDir(), "一剪外观.yijian")); err != nil {
+	if err := e.NewDraft(filepath.Join(t.TempDir(), "OneCut 外观.onecut")); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Import(src); err != nil {

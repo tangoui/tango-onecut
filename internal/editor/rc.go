@@ -59,7 +59,7 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 			return err
 		}
 	}
-	draft := filepath.Join(work, "candidate.yijian")
+	draft := filepath.Join(work, "candidate"+edit.DraftExtension)
 	output := filepath.Join(work, "candidate.mp4")
 	e := NewController()
 	defer e.Close()

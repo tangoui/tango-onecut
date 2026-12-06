@@ -73,7 +73,7 @@ func TestDraftCardsAndExportPanel(t *testing.T) {
 	activate(a11y.RoleButton, "草稿菜单 周末海边")
 	capture("draft-menu")
 	clickMenu("创建副本")
-	if _, err := os.Stat(filepath.Join(dir, "周末海边 副本.yijian")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "周末海边 副本.onecut")); err != nil {
 		t.Fatal(err)
 	}
 	activate(a11y.RoleButton, "草稿菜单 周末海边")

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=一剪
-Name[en]=Yijian
-Exec=yijian
-Icon=yijian
+Name=OneCut
+Name[en]=OneCut
+Exec=onecut
+Icon=onecut
 Terminal=false
 Categories=AudioVideo;Video;

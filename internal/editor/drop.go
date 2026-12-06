@@ -159,6 +159,16 @@ func (c *Controller) DropAssets(assets []edit.Asset, track, at int) error {
 
 func (v *View) filesDropped(drop ui.FileDrop, home bool) {
 	e := v.Editor
+	for _, path := range drop.Paths {
+		if edit.IsDraftPath(path) {
+			if len(drop.Paths) != 1 {
+				e.SetError(errors.New("一次只能拖入一个 OneCut 草稿"))
+				return
+			}
+			v.openRecent(path)
+			return
+		}
+	}
 	lane, at, timeline := v.timelineUI.dropTarget(e.Project(), drop.Position)
 	if !home && !timeline && !v.libraryRect.Contains(drop.Position) && !v.canvasRect.Contains(drop.Position) {
 		e.SetError(errors.New("请把文件拖到素材区、画布或时间线轨道"))
@@ -190,7 +200,7 @@ func (v *View) filesDropped(drop ui.FileDrop, home bool) {
 
 func (v *View) createDroppedDraft(assets []edit.Asset) error {
 	if v.RecentPath == "" {
-		return errors.New("无法确定一剪草稿目录")
+		return errors.New("无法确定 OneCut 草稿目录")
 	}
 	h := edit.NewHistory(edit.New("未命名"))
 	ids, issue := h.DropAssets(assets, edit.AutoTrack, 0)
@@ -205,7 +215,7 @@ func (v *View) createDroppedDraft(assets []edit.Asset) error {
 	if err != nil {
 		return errors.Join(issue, err)
 	}
-	path := filepath.Join(dir, "未命名.yijian")
+	path := filepath.Join(dir, edit.DefaultDraftFilename)
 	if err := edit.Create(path, h.Project()); err != nil {
 		_ = os.Remove(dir)
 		return errors.Join(issue, err)

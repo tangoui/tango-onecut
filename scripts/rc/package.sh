@@ -7,7 +7,7 @@ out=${3:?absolute RC output}
 test "$(uname -m)" = arm64
 prefix="$ff/prefix/usr/local"
 mkdir -p "$out"
-app="$out/一剪.app"
+app="$out/OneCut.app"
 test ! -e "$app"
 contents="$app/Contents"
 mac="$contents/MacOS"
@@ -40,33 +40,33 @@ export MACOSX_DEPLOYMENT_TARGET=26.0 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH=
 export PKG_CONFIG_SYSROOT_DIR="$ff/prefix"
 export CGO_LDFLAGS="-Wl,-rpath,@executable_path/../Frameworks"
-go -C "$repo" build -trimpath -buildvcs=false -o "$mac/yijian" .
+go -C "$repo" build -tags tango_release -trimpath -buildvcs=false -o "$mac/onecut" .
 
 plist="$contents/Info.plist"
 plutil -create xml1 "$plist"
-plutil -insert CFBundleName -string 一剪 "$plist"
-plutil -insert CFBundleDisplayName -string 一剪 "$plist"
-plutil -insert CFBundleIdentifier -string local.yijian.dev "$plist"
-plutil -insert CFBundleExecutable -string yijian "$plist"
+plutil -insert CFBundleName -string OneCut "$plist"
+plutil -insert CFBundleDisplayName -string OneCut "$plist"
+plutil -insert CFBundleIdentifier -string com.onecut.desktop "$plist"
+plutil -insert CFBundleExecutable -string onecut "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 plutil -insert CFBundleShortVersionString -string 0.1.0 "$plist"
 plutil -insert CFBundleVersion -string 1 "$plist"
 plutil -insert LSMinimumSystemVersion -string 26.0 "$plist"
 plutil -insert LSArchitecturePriority -json '["arm64"]' "$plist"
 plutil -insert NSHighResolutionCapable -bool YES "$plist"
-plutil -insert NSMicrophoneUsageDescription -string '一剪使用麦克风，在时间线上录制旁白。' "$plist"
+plutil -insert NSMicrophoneUsageDescription -string 'OneCut 使用麦克风，在时间线上录制旁白。' "$plist"
 if [ -f "$repo/icon.png" ]; then
-    iconset="$out/Yijian.iconset"
+    iconset="$out/OneCut.iconset"
     mkdir -p "$iconset"
     for size in 16 32 128 256 512; do
         sips -z "$size" "$size" "$repo/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
         sips -z "$((2*size))" "$((2*size))" "$repo/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
     done
-    iconutil -c icns -o "$res/Yijian.icns" "$iconset"
-    plutil -insert CFBundleIconFile -string Yijian.icns "$plist"
+    iconutil -c icns -o "$res/OneCut.icns" "$iconset"
+    plutil -insert CFBundleIconFile -string OneCut.icns "$plist"
 fi
 plutil -lint "$plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
-hdiutil create -fs HFS+ -format UDZO -volname '一剪 RC 本地候选' -srcfolder "$app" "$out/Yijian-macOS-arm64-local-RC.dmg"
-shasum -a 256 "$out/Yijian-macOS-arm64-local-RC.dmg" "$mac/yijian"
+hdiutil create -fs HFS+ -format UDZO -volname 'OneCut RC 本地候选' -srcfolder "$app" "$out/OneCut-macOS-arm64-local-RC.dmg"
+shasum -a 256 "$out/OneCut-macOS-arm64-local-RC.dmg" "$mac/onecut"

@@ -1,6 +1,6 @@
-# 一剪 · 桌面开发版
+# OneCut · 桌面开发版
 
-新建或打开 `.yijian` 草稿，可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。
+新建 `.onecut` 草稿，或打开已有的 `.onecut` 和 `.yijian` 草稿。旧草稿原地保存时沿用原扩展名，另存为和创建副本默认使用 `.onecut`。可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。
 
 主轨和副轨按轨道顺序合成。可把副轨视频缩小为画中画，再在画布上拖动图层或拖动角点缩放。片段属性支持透明度、亮度、饱和度、原色/黑白/暖色、文字和星形/心形贴纸。相邻主轨片段可添加叠化，时长取决于上一段的源素材余量。独立配乐支持 WAV、MP3、M4A、AAC，视频原声和配乐可调音量、静音和淡入淡出。主轨空隙显示仍在该时刻的副轨，整帧无图层时为黑。
 
@@ -26,10 +26,10 @@ xcrun swiftc -O tools/local-speech/main.swift -o build/yijian-local-speech
 go work init . /path/to/pinned-tango
 CGO_ENABLED=1 go vet ./...
 CGO_ENABLED=1 go test ./...
-CGO_ENABLED=1 go build -o build/yijian .
+CGO_ENABLED=1 go build -o build/onecut .
 ```
 
-使用 Homebrew FFmpeg 的构建仅供本机开发。应用标识 `local.yijian.dev` 仅用于开发构建。项目倾向 MIT，版权主体及分发许可证等发布决策待确认。
+使用 Homebrew FFmpeg 的构建仅供本机开发。应用标识为 `com.onecut.desktop`。项目倾向 MIT，版权主体及分发许可证等发布决策待确认。
 
 Windows x64 和 Ubuntu 24.04 ARM64 的本地候选包使用 `scripts/rc/build-ffmpeg-desktop.sh`、`build-desktop.sh` 和 `package-desktop.sh`。Windows 交叉构建需 MinGW-w64 和 NASM。Linux 构建需 libva 与 OpenH264 开发包。新增编辑功能须在 macOS、Windows 和 Linux 共用实现并通过离屏回归。平台差异留在媒体、显示、音频和推理后端。 [安装与恢复说明](docs/rc/desktop.md)
 

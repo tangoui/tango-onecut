@@ -136,7 +136,7 @@ func copyRecentDraft(d recentDraft) (string, error) {
 		if i > 1 {
 			suffix += fmt.Sprintf(" %d", i)
 		}
-		path := base + suffix + ext
+		path := base + suffix + edit.DraftExtension
 		if _, _, err := edit.LoadTrashedDraft(path); err == nil {
 			continue
 		}

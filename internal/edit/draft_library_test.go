@@ -35,6 +35,9 @@ func TestDraftLibraryRoundTrip(t *testing.T) {
 	if err := TrashDraft(path); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(filepath.Join(dir, ".onecut-trash", filepath.Base(path), "draft.onecut")); err != nil {
+		t.Fatal(err)
+	}
 	if err := TrashDraft(path); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +74,38 @@ func TestDraftLibraryRoundTrip(t *testing.T) {
 	}
 	if _, _, err := LoadTrashedDraft(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("trash still exists: %v", err)
+	}
+}
+
+func TestLegacyTrash(t *testing.T) {
+	for _, purge := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "旧草稿.yijian")
+		bundle := filepath.Join(filepath.Dir(path), ".yijian-trash", filepath.Base(path))
+		if err := os.MkdirAll(bundle, 0700); err != nil {
+			t.Fatal(err)
+		}
+		stored := filepath.Join(bundle, "draft.yijian")
+		if err := Create(stored, New("旧草稿")); err != nil {
+			t.Fatal(err)
+		}
+		if p, _, err := LoadTrashedDraft(path); err != nil || p.Name != "旧草稿" {
+			t.Fatalf("legacy trash = %q, %v", p.Name, err)
+		}
+		if purge {
+			if err := PurgeDraft(path); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if err := RestoreDraft(path); err != nil {
+				t.Fatal(err)
+			}
+			if p, _, err := Load(path); err != nil || p.Name != "旧草稿" {
+				t.Fatalf("restored = %q, %v", p.Name, err)
+			}
+		}
+		if _, err := os.Stat(bundle); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("legacy archive cleanup: %v", err)
+		}
 	}
 }
 

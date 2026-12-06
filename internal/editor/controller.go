@@ -275,6 +275,22 @@ func (c *Controller) Save() error {
 	return nil
 }
 
+func (c *Controller) saveDraftAs(path string) error {
+	if c.history == nil {
+		return errors.New("没有打开的草稿")
+	}
+	if _, err := os.Lstat(path + ".bak"); err == nil {
+		return os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := edit.Create(path, c.Project()); err != nil {
+		return err
+	}
+	c.path, c.Status = path, "已保存"
+	return nil
+}
+
 func (c *Controller) Seek(frame int) {
 	c.Pause()
 	c.refreshSources(c.Project())

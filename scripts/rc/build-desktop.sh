@@ -15,14 +15,14 @@ case "$target" in
         GOOS=windows GOARCH=amd64
         CC=${CC:-x86_64-w64-mingw32-gcc}
         CXX=${CXX:-x86_64-w64-mingw32-g++}
-        engine=whisper-cli.exe executable=yijian.exe runtime=onnxruntime.dll
+        engine=whisper-cli.exe executable=onecut.exe runtime=onnxruntime.dll
         ort_sha=4cb41e89b8bf30578e1dd95e9c40292d61974a4bfcd666409302c4f0c5aa8ce0
         ;;
     linux-arm64|linux-amd64)
         GOOS=linux GOARCH=${target#linux-}
         CC=${CC:-gcc}
         CXX=${CXX:-g++}
-        engine=whisper-cli executable=yijian runtime=libonnxruntime.so
+        engine=whisper-cli executable=onecut runtime=libonnxruntime.so
         case "$GOARCH" in
             arm64) ort_sha=f8407a59e7e4c4dddf3b6e01198a24444aa66ac4ad93b4b4284b6e98d1f938b1 ;;
             amd64) ort_sha=a5faaf78a37590d3fe640f887620e74f6022d34550172b91ad2131bf0ad77d64 ;;
@@ -47,7 +47,7 @@ install -m 755 "$helper" "$out/Helpers/$engine"
 install -m 644 "$weights" "$out/Resources/Models/ggml-tiny.bin"
 install -m 644 "$person" "$out/Resources/Models/person.onnx"
 install -m 644 "$ort" "$out/Resources/Models/$runtime"
-go -C "$repo" build -trimpath -buildvcs=false -ldflags "$ld" -o "$out/$executable" .
+go -C "$repo" build -tags tango_release -trimpath -buildvcs=false -ldflags "$ld" -o "$out/$executable" .
 
 if [ "$GOOS" = windows ]; then
     for lib in avcodec-62 avformat-62 avutil-60 swscale-9 swresample-6; do

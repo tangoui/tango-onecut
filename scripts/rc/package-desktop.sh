@@ -28,28 +28,28 @@ install -m 644 "$(go env GOMODCACHE)/github.com/yalue/onnxruntime_go@v1.17.0/LIC
 mkdir "$kit/ffmpeg-source"
 install -m 644 "$ff" "$kit/ffmpeg-source/ffmpeg-8.1.4.tar.xz"
 install -m 644 "$repo/scripts/rc/build-ffmpeg-desktop.sh" "$kit/ffmpeg-source/build-ffmpeg-desktop.sh"
-tar -czf "$out/Yijian-$target-FFmpeg-sources.tar.gz" -C "$kit" ffmpeg-source
+tar -czf "$out/OneCut-$target-FFmpeg-sources.tar.gz" -C "$kit" ffmpeg-source
 case "$target" in
     windows-amd64)
-        mkdir "$kit/Yijian"
-        cp -R "$app/." "$kit/Yijian/"
-        mv "$docs" "$kit/Yijian/Documentation"
+        mkdir "$kit/OneCut"
+        cp -R "$app/." "$kit/OneCut/"
+        mv "$docs" "$kit/OneCut/Documentation"
         cd "$kit"
-        zip -qr "$out/Yijian-Windows-x64.zip" Yijian
+        zip -qr "$out/OneCut-Windows-x64.zip" OneCut
         ;;
     linux-arm64|linux-amd64)
         arch=${target#linux-}
         root="$kit/deb"
-        mkdir -p "$root/DEBIAN" "$root/usr/lib/yijian" "$root/usr/bin" \
+        mkdir -p "$root/DEBIAN" "$root/usr/lib/onecut" "$root/usr/bin" \
             "$root/usr/share/doc" "$root/usr/share/applications" "$root/usr/share/pixmaps"
-        cp -R "$app/." "$root/usr/lib/yijian/"
-        mv "$docs" "$root/usr/share/doc/yijian"
-        cp "$root/usr/share/doc/yijian/FFmpeg-COPYING.LGPLv2.1" "$root/usr/share/doc/yijian/copyright"
-        install -m 755 "$repo/scripts/rc/yijian-linux" "$root/usr/bin/yijian"
-        install -m 644 "$repo/scripts/rc/yijian.desktop" "$root/usr/share/applications/yijian.desktop"
-        install -m 644 "$repo/icon.png" "$root/usr/share/pixmaps/yijian.png"
+        cp -R "$app/." "$root/usr/lib/onecut/"
+        mv "$docs" "$root/usr/share/doc/onecut"
+        cp "$root/usr/share/doc/onecut/FFmpeg-COPYING.LGPLv2.1" "$root/usr/share/doc/onecut/copyright"
+        install -m 755 "$repo/scripts/rc/yijian-linux" "$root/usr/bin/onecut"
+        install -m 644 "$repo/scripts/rc/yijian.desktop" "$root/usr/share/applications/onecut.desktop"
+        install -m 644 "$repo/icon.png" "$root/usr/share/pixmaps/onecut.png"
         sed "s/@ARCH@/$arch/" "$repo/scripts/rc/yijian-deb-control" >"$root/DEBIAN/control"
-        dpkg-deb --root-owner-group -b "$root" "$out/yijian_0.1.0_$arch.deb"
+        dpkg-deb --root-owner-group -b "$root" "$out/onecut_0.1.0_$arch.deb"
         ;;
     *) exit 2 ;;
 esac

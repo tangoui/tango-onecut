@@ -30,6 +30,8 @@ var homeReelPNG []byte
 
 var homeReel, _ = png.Decode(bytes.NewReader(homeReelPNG))
 
+const AppName = "OneCut"
+
 func (v *View) loadRecent() {
 	if v.recentLoaded {
 		return
@@ -131,7 +133,7 @@ func (v *View) home(c *ui.Context) {
 			ui.Row(c, func() {
 				brandMark(c, 30)
 				ui.Column(c, func() {
-					ui.Text(c, "一剪").FontFamily(displayFont).Size(20).Strong()
+					ui.Text(c, AppName).FontFamily(displayFont).Size(20).Strong()
 					ui.Text(c, "本地视频剪辑").Size(11).Color(muted)
 				})
 			}, layout.PadVH(0, 6), layout.Gap(10), layout.Middle())
@@ -193,7 +195,7 @@ func (v *View) homeHero(c *ui.Context, drafts []recentDraft) {
 		ui.Column(c, func() {
 			ui.Spacer(c)
 			ui.Text(c, "开始创作").Size(30).FontFamily(displayFont).Strong()
-			ui.Text(c, "新建草稿，或打开已有的一剪草稿。").Color(secondary).Size(12)
+			ui.Text(c, "新建草稿，或打开已有的 "+AppName+" 草稿。").Color(secondary).Size(12)
 			ui.Row(c, func() {
 				primary(c, "新建草稿", lucide.Plus, false, func() { v.Choose(NewDraft) })
 				button(c, "导入素材", lucide.Import, false, func() {

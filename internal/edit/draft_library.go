@@ -12,6 +12,17 @@ import (
 
 var draftLibraryMu sync.Mutex
 
+const (
+	DraftExtension       = ".onecut"
+	LegacyDraftExtension = ".yijian"
+	DefaultDraftFilename = "未命名" + DraftExtension
+)
+
+func IsDraftPath(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == DraftExtension || ext == LegacyDraftExtension
+}
+
 func RenameDraft(path, name string) error {
 	draftLibraryMu.Lock()
 	defer draftLibraryMu.Unlock()
@@ -57,11 +68,32 @@ func draftName(name string) (string, error) {
 }
 
 func trashedDraftPath(path string) string {
-	return filepath.Join(filepath.Dir(path), ".yijian-trash", filepath.Base(path), "draft.yijian")
+	return filepath.Join(filepath.Dir(path), ".onecut-trash", filepath.Base(path), "draft"+DraftExtension)
+}
+
+// Use an existing archive for lookup and interrupted operations. New archives
+// go into the OneCut directory regardless of the original file extension.
+func locateDraftArchive(path string) (string, error) {
+	stored := trashedDraftPath(path)
+	if _, err := os.Lstat(filepath.Dir(stored)); !errors.Is(err, os.ErrNotExist) {
+		return stored, err
+	}
+	legacy := filepath.Join(filepath.Dir(path), ".yijian-trash", filepath.Base(path), "draft"+LegacyDraftExtension)
+	if _, err := os.Lstat(filepath.Dir(legacy)); !errors.Is(err, os.ErrNotExist) {
+		return legacy, err
+	}
+	return stored, os.ErrNotExist
 }
 
 func LoadTrashedDraft(path string) (Project, os.FileInfo, error) {
-	stored := trashedDraftPath(path)
+	stored, err := locateDraftArchive(path)
+	if err != nil {
+		return Project{}, nil, err
+	}
+	return loadDraftArchive(path, stored)
+}
+
+func loadDraftArchive(path, stored string) (Project, os.FileInfo, error) {
 	for _, name := range []string{stored, stored + ".bak"} {
 		info, err := regularDraft(name)
 		if err != nil {
@@ -86,13 +118,12 @@ func regularDraft(path string) (os.FileInfo, error) {
 func TrashDraft(path string) error {
 	draftLibraryMu.Lock()
 	defer draftLibraryMu.Unlock()
-	stored := trashedDraftPath(path)
-	bundle := filepath.Dir(stored)
-	if _, err := os.Lstat(bundle); errors.Is(err, os.ErrNotExist) {
+	stored, err := locateDraftArchive(path)
+	if errors.Is(err, os.ErrNotExist) {
 		if _, _, err := Load(path); err != nil {
 			return err
 		}
-		if err := archiveDraft(path, bundle); err != nil {
+		if err := archiveDraft(path, stored); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -118,7 +149,8 @@ func TrashDraft(path string) error {
 	return syncDraftDirectory(filepath.Dir(path))
 }
 
-func archiveDraft(path, bundle string) error {
+func archiveDraft(path, stored string) error {
+	bundle := filepath.Dir(stored)
 	parent := filepath.Dir(bundle)
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return err
@@ -134,7 +166,7 @@ func archiveDraft(path, bundle string) error {
 		} else if err != nil {
 			return err
 		}
-		if err := os.Link(path+suffix, filepath.Join(stage, "draft.yijian"+suffix)); err != nil {
+		if err := os.Link(path+suffix, filepath.Join(stage, filepath.Base(stored)+suffix)); err != nil {
 			return err
 		}
 	}
@@ -167,8 +199,11 @@ func matchDraftEntry(active, stored string) (bool, error) {
 func RestoreDraft(path string) error {
 	draftLibraryMu.Lock()
 	defer draftLibraryMu.Unlock()
-	stored := trashedDraftPath(path)
-	if _, _, err := LoadTrashedDraft(path); err != nil {
+	stored, err := locateDraftArchive(path)
+	if err != nil {
+		return err
+	}
+	if _, _, err := loadDraftArchive(path, stored); err != nil {
 		return err
 	}
 	for _, suffix := range []string{"", ".bak"} {
@@ -199,7 +234,11 @@ func RestoreDraft(path string) error {
 func PurgeDraft(path string) error {
 	draftLibraryMu.Lock()
 	defer draftLibraryMu.Unlock()
-	return removeDraftArchive(filepath.Dir(trashedDraftPath(path)))
+	stored, err := locateDraftArchive(path)
+	if err != nil {
+		return err
+	}
+	return removeDraftArchive(filepath.Dir(stored))
 }
 
 func removeDraftArchive(bundle string) error {
