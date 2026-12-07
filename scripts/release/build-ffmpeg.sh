@@ -13,7 +13,13 @@ export PKG_CONFIG_PATH=
 case "$target" in
     darwin-*)
         export PKG_CONFIG_LIBDIR=/var/empty
-        options=(--install-name-dir=@rpath '--extra-ldflags=-Wl,-rpath,@loader_path'
+        case "$target" in
+            darwin-amd64) arch=x86_64 ;;
+            darwin-arm64) arch=arm64 ;;
+            *) exit 2 ;;
+        esac
+        options=("--arch=$arch" --cc=/usr/bin/clang "--extra-cflags=-arch $arch"
+            --install-name-dir=@rpath "--extra-ldflags=-arch $arch -Wl,-rpath,@loader_path"
             --enable-videotoolbox --enable-audiotoolbox
             '--enable-encoder=h264_videotoolbox,hevc_videotoolbox')
         ;;

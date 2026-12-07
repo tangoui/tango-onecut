@@ -143,6 +143,8 @@ prefix="$work/ffmpeg/prefix/usr/local"
 export GOOS="$os" GOARCH="$arch"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH=
 export PKG_CONFIG_SYSROOT_DIR="$work/ffmpeg/prefix"
+# Go's build cache does not key on the pkg-config environment.
+export CGO_CPPFLAGS="-I$prefix/include"
 case "$os" in
     darwin) export CGO_LDFLAGS="-Wl,-rpath,@executable_path/../Frameworks" ;;
     linux) export CGO_LDFLAGS="-Wl,-rpath,\$ORIGIN/lib -Wl,-rpath-link,$prefix/lib" ;;
