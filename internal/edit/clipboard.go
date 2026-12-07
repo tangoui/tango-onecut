@@ -1,8 +1,9 @@
 package edit
 
 import (
-	"errors"
 	"path/filepath"
+
+	"onecut/internal/apptext"
 )
 
 type ClipClipboard struct {
@@ -34,12 +35,12 @@ func (p Project) CopyClip(id int, draftDir string) (ClipClipboard, bool) {
 
 func (h *History) PasteClip(clip ClipClipboard, draftDir string, at int) (int, error) {
 	if !clip.Ready() {
-		return 0, errors.New("没有可粘贴的片段")
+		return 0, apptext.Error("没有可粘贴的片段")
 	}
 	p := h.Project()
 	item := clip.item
 	if at < 0 || at > MaxFrames-item.Duration || len(p.Items) >= MaxItems {
-		return 0, errors.New("片段超出时间线上限")
+		return 0, apptext.Error("片段超出时间线上限")
 	}
 	canUse := func(track int) bool {
 		return !p.Track(track).Locked && p.compatibleTrack(track, item.Kind) &&
@@ -56,7 +57,7 @@ func (h *History) PasteClip(clip ClipClipboard, draftDir string, at int) (int, e
 		}
 	}
 	if track < 0 {
-		return 0, errors.New("播放头位置没有可用的轨道")
+		return 0, apptext.Error("播放头位置没有可用的轨道")
 	}
 	if item.Asset != 0 {
 		asset := clip.asset
@@ -79,7 +80,7 @@ func (h *History) PasteClip(clip ClipClipboard, draftDir string, at int) (int, e
 		}
 		if asset.ID == 0 {
 			if len(p.Assets) >= MaxAssets {
-				return 0, errors.New("素材数量已达上限")
+				return 0, apptext.Error("素材数量已达上限")
 			}
 			asset.ID = p.id()
 			p.Assets = append(p.Assets, asset)

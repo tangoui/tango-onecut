@@ -11,6 +11,8 @@ import (
 	"os"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 func stretchClipFile(ctx context.Context, path, dir string, item edit.Item, offset, frames int) (string, error) {
@@ -86,11 +88,11 @@ func (m *sampleMixer) stretch(ctx context.Context, from int) error {
 		}
 		src := m.source(c)
 		if src == nil {
-			return errors.New("变速缺少片段原声")
+			return apptext.Error("变速缺少片段原声")
 		}
 		need := int64(n) * frameSamples * 4
 		if need > remaining {
-			return errors.New("变速原声缓存超过 640 MiB")
+			return apptext.Error("变速原声缓存超过 640 MiB")
 		}
 		remaining -= need
 		f, err := os.CreateTemp("", ".onecut-stretch-*.pcm")

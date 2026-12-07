@@ -15,6 +15,8 @@ import (
 	"github.com/tangoui/tango/ui/layout"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 type draftCardAction struct {
@@ -37,8 +39,8 @@ func (v *View) draftCardMenu(c *ui.Context, d recentDraft) {
 			{Key: "purge", Label: "永久删除", Icon: lucide.Trash2, Danger: true},
 		}
 	}
-	menu := ui.Dropdown(c, items).Trigger(ui.TriggerClick).MinWidth(180).Body(func() {
-		ui.Button(c, "").Icon(lucide.Ellipsis).Size(ui.Small).A11yLabel("草稿菜单 " + d.Name).Clicked()
+	menu := ui.Dropdown(c, localizeMenu(items)).Trigger(ui.TriggerClick).MinWidth(180).Body(func() {
+		ui.Button(c, "").Icon(lucide.Ellipsis).Size(ui.Small).A11yLabel(tr("草稿菜单 ") + d.Name).Clicked()
 	})
 	switch menu.Clicked() {
 	case "open":
@@ -59,12 +61,12 @@ func (v *View) draftCardDialog(c *ui.Context) {
 	var modal *ui.ModalW
 	switch a.kind {
 	case "rename":
-		modal = ui.Modal(c, &open, "重命名草稿").Width(400).Centered().OkText("保存名称").CancelText("取消").Body(func() {
-			ui.Input(c, &a.name).MaxLength(120).Layout(layout.Fill()).A11yLabel("草稿新名称").Changed()
+		modal = ui.Modal(c, &open, tr("重命名草稿")).Width(400).Centered().OkText(tr("保存名称")).CancelText(tr("取消")).Body(func() {
+			ui.Input(c, &a.name).MaxLength(120).Layout(layout.Fill()).A11yLabel(tr("草稿新名称")).Changed()
 		})
 	case "purge":
-		modal = ui.Modal(c, &open, "永久删除草稿？").Width(420).Centered().Danger().OkText("永久删除").CancelText("取消").Body(func() {
-			ui.Paragraph(c, "将永久删除草稿「"+a.draft.Name+"」及其备份，保留素材文件。")
+		modal = ui.Modal(c, &open, tr("永久删除草稿？")).Width(420).Centered().Danger().OkText(tr("永久删除")).CancelText(tr("取消")).Body(func() {
+			ui.Paragraph(c, fmt.Sprintf(tr("将永久删除草稿「%s」及其备份，保留素材文件。"), a.draft.Name))
 		})
 	case "restore":
 		v.performDraftAction(*a)
@@ -132,7 +134,7 @@ func copyRecentDraft(d recentDraft) (string, error) {
 	ext := filepath.Ext(d.path)
 	base := strings.TrimSuffix(d.path, ext)
 	for i := 1; i <= 1000; i++ {
-		suffix := " 副本"
+		suffix := tr(" 副本")
 		if i > 1 {
 			suffix += fmt.Sprintf(" %d", i)
 		}
@@ -146,5 +148,5 @@ func copyRecentDraft(d recentDraft) (string, error) {
 			return path, err
 		}
 	}
-	return "", errors.New("副本名称已被占用")
+	return "", apptext.Error("副本名称已被占用")
 }

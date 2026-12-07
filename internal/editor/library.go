@@ -15,6 +15,7 @@ import (
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
 
+	"onecut/internal/apptext"
 	"onecut/internal/edit"
 )
 
@@ -53,6 +54,18 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 		{"特效", "特效分类", lucide.WandSparkles},
 		{"AI 工具", "本地 AI", lucide.Sparkles},
 	}
+	railWidth, rowHeight, glyphSize := float32(60), float32(49), float32(19)
+	direction, verticalPadding := layout.Column, float32(8)
+	if c.Size().H < 880 {
+		railWidth, rowHeight, glyphSize = 76, 36, 15
+		direction, verticalPadding = layout.Row, 4
+		if c.Size().H < 680 {
+			rowHeight = 26
+		}
+	}
+	if apptext.IsEnglish() {
+		railWidth = 98
+	}
 	ui.Row(c, func() {
 		ui.Scroll(c, func() {
 			ui.Column(c, func() {
@@ -63,18 +76,18 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 						style = toolSelected
 					}
 					actionBox(c, cat.accessible, false, style, func(ink color.NRGBA) {
-						ui.Icon(c, cat.glyph).Size(19).Color(ink)
-						ui.Text(c, cat.label).Size(10.5).Strong().Color(ink)
-					}, func() { v.setLibrary(tab) }, layout.H(49), layout.Center(), layout.Gap(2))
+						ui.Icon(c, cat.glyph).Size(glyphSize).Color(ink)
+						ui.Text(c, tr(cat.label)).Ellipsis().Size(10.5).Strong().Color(ink)
+					}, func() { v.setLibrary(tab) }, layout.Dir(direction), layout.H(rowHeight), layout.Center(), layout.Gap(4))
 				}
-			}, layout.PadVH(8, 6), layout.Gap(2))
-		}, layout.W(60))
+			}, layout.PadVH(verticalPadding, 6), layout.Gap(2))
+		}, layout.W(railWidth))
 		ui.Div(c, layout.W(1)).Bg(line)
 		ui.Scroll(c, func() {
 			ui.Column(c, func() {
 				switch v.libraryTab {
 				case libraryMedia:
-					v.mediaLibrary(c, p, width-61)
+					v.mediaLibrary(c, p, width-railWidth-1)
 				case libraryAudio:
 					v.audioLibrary(c, p)
 				case libraryText:
@@ -97,7 +110,7 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 
 func libraryHeading(c *ui.Context, title string, actions func()) {
 	ui.Row(c, func() {
-		ui.Text(c, title).Strong()
+		ui.Text(c, tr(title)).Strong()
 		if actions != nil {
 			ui.Spacer(c)
 			actions()
@@ -106,10 +119,14 @@ func libraryHeading(c *ui.Context, title string, actions func()) {
 }
 
 func (v *View) mediaLibrary(c *ui.Context, p edit.Project, width float32) {
-	libraryHeading(c, "素材", func() {
-		primary(c, "导入视频", lucide.Import, false, func() { v.Choose(ImportVideo) })
+	libraryHeading(c, tr("素材"), func() {
+		if apptext.IsEnglish() && width < 198 {
+			tool(c, tr("导入视频"), lucide.Import, false, toolSolid, func() { v.Choose(ImportVideo) })
+			return
+		}
+		primary(c, tr("导入视频"), lucide.Import, false, func() { v.Choose(ImportVideo) })
 	})
-	ui.Row(c, func() { ui.Text(c, "本地素材").Size(12).Strong() }, layout.H(27), layout.PadVH(0, 10), layout.Middle()).
+	ui.Row(c, func() { ui.Text(c, tr("本地素材")).Size(12).Strong() }, layout.H(27), layout.PadVH(0, 10), layout.Middle()).
 		Bg(panelAlt).Radius(7)
 	var assets []edit.Asset
 	for _, a := range p.Assets {
@@ -120,7 +137,7 @@ func (v *View) mediaLibrary(c *ui.Context, p edit.Project, width float32) {
 	if len(assets) == 0 {
 		ui.Column(c, func() {
 			ui.Icon(c, lucide.Film).Size(18).Color(muted)
-			ui.Text(c, "暂无本地素材").Size(12).Color(muted)
+			ui.Text(c, tr("暂无本地素材")).Size(12).Color(muted)
 		}, layout.H(77), layout.Center(), layout.Gap(7)).DashedBorder(1, lineStrong).Radius(10)
 		return
 	}
@@ -143,7 +160,7 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 	ui.Column(c, func() {
 		ui.Column(c, func() {
 			if used {
-				ui.Row(c, func() { ui.Text(c, "已添加").Size(10) }, layout.Abs(5, 5, layout.Unset, layout.Unset), layout.PadVH(1, 5)).
+				ui.Row(c, func() { ui.Text(c, tr("已添加")).Size(10) }, layout.Abs(5, 5, layout.Unset, layout.Unset), layout.PadVH(1, 5)).
 					Bg(shade).Radius(4)
 			}
 			ui.Row(c, func() {
@@ -151,9 +168,9 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 			}, layout.Abs(layout.Unset, layout.Unset, 5, 4), layout.PadVH(1, 5)).Bg(shade).Radius(4)
 			ui.Column(c, func() {
 				if missing {
-					tool(c, "重定位", lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
+					tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
 				} else {
-					tool(c, "添加到主轨", lucide.Plus, false, toolSelected, func() { e.AddClip(a.ID) })
+					tool(c, tr("添加到主轨"), lucide.Plus, false, toolSelected, func() { e.AddClip(a.ID) })
 				}
 			}, layout.Abs(layout.Unset, 3, 3, layout.Unset))
 		}, layout.H(width*9/16)).Radius(7).Bg(panelAlt).Clip().Paint(func(l *paint.List, r geom.Rect) {
@@ -180,16 +197,16 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 
 func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 	e := v.Editor
-	libraryHeading(c, "本地音频", func() {
-		primary(c, "导入配乐", lucide.Import, false, func() { v.Choose(ImportMusic) })
+	libraryHeading(c, tr("本地音频"), func() {
+		primary(c, tr("导入配乐"), lucide.Import, false, func() { v.Choose(ImportMusic) })
 	})
 	if rec := e.voiceover; rec != nil {
 		ui.Row(c, func() {
-			button(c, "结束录音", lucide.Square, rec.stopping, func() { e.stopVoiceover(false) })
-			tool(c, "取消录音", lucide.X, false, toolGhost, func() { e.stopVoiceover(true) })
+			button(c, tr("结束录音"), lucide.Square, rec.stopping, func() { e.stopVoiceover(false) })
+			tool(c, tr("取消录音"), lucide.X, false, toolGhost, func() { e.stopVoiceover(true) })
 		}, layout.Middle(), layout.Gap(4))
 	} else {
-		button(c, "录制旁白", lucide.Mic, e.history == nil, func() { e.startVoiceover(startMicrophone) })
+		button(c, tr("录制旁白"), lucide.Mic, e.history == nil, func() { e.startVoiceover(startMicrophone) })
 	}
 	for _, a := range p.Assets {
 		if !a.Audio {
@@ -202,7 +219,7 @@ func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 				ui.Text(c, timecode(a.Frames)).Size(11).Color(muted)
 			}, layout.Grow(1), layout.MinW(0))
 			if a.Check() != nil {
-				tool(c, "重定位", lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
+				tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
 			}
 		}, layout.Middle(), layout.Pad(8), layout.Gap(8)).Bg(panelAlt).Radius(8).Paint(func(_ *paint.List, r geom.Rect) {
 			if a.Check() == nil {
@@ -213,7 +230,7 @@ func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 }
 
 func (v *View) transitionLibrary(c *ui.Context, p edit.Project) {
-	libraryHeading(c, "转场", nil)
+	libraryHeading(c, tr("转场"), nil)
 	id := v.Editor.SelectedID
 	item, _ := p.Item(id)
 	limit := p.TransitionLimit(id)
@@ -227,7 +244,7 @@ func (v *View) transitionLibrary(c *ui.Context, p edit.Project) {
 		message = "左侧余量不足时会定格补帧"
 	}
 	if message != "" {
-		ui.Paragraph(c, message).Size(11).Color(secondary)
+		ui.Paragraph(c, tr(message)).Size(11).Color(secondary)
 	}
 	presetLibrary(c, libraryTransition, edit.TransitionKinds, limit < 2 || p.Track(item.Track).Locked, func(kind string) {
 		v.openTransition(p, id, kind)
@@ -235,7 +252,7 @@ func (v *View) transitionLibrary(c *ui.Context, p edit.Project) {
 }
 
 func (v *View) filterLibrary(c *ui.Context, p edit.Project) {
-	libraryHeading(c, "滤镜", nil)
+	libraryHeading(c, tr("滤镜"), nil)
 	item, ok := p.Item(v.Editor.SelectedID)
 	disabled := !ok || item.Kind != "" || p.Track(item.Track).Locked
 	presetLibrary(c, libraryFilter, edit.Filters, disabled, func(kind string) {
@@ -250,14 +267,14 @@ func (v *View) filterLibrary(c *ui.Context, p edit.Project) {
 }
 
 func (v *View) effectLibrary(c *ui.Context, p edit.Project) {
-	libraryHeading(c, "特效", nil)
+	libraryHeading(c, tr("特效"), nil)
 	presetLibrary(c, libraryEffect, edit.Effects, p.Length() == 0, v.Editor.AddEffect)
 }
 
 func libraryTile(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
 	actionBox(c, name, disabled, toolSolid, func(ink color.NRGBA) {
 		ui.Icon(c, glyph).Size(21).Color(ink)
-		ui.Text(c, label).Size(11).Strong().Color(ink)
+		ui.Text(c, tr(label)).Size(11).Strong().Color(ink)
 	}, action, layout.H(64), layout.Grow(1), layout.Basis(0), layout.Center(), layout.Gap(5))
 }
 

@@ -2,8 +2,7 @@ package edit
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
+
 	"regexp"
 	"slices"
 	"strconv"
@@ -11,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
+
+	"onecut/internal/apptext"
 )
 
 const MaxSubtitleFile = 8 << 20
@@ -28,18 +29,18 @@ type subtitleCue struct {
 
 func ParseCaptions(data []byte, extension string, length int) ([]Caption, error) {
 	if len(data) > MaxSubtitleFile || length <= 0 || length > MaxFrames {
-		return nil, errors.New("字幕文件过大或时间线为空")
+		return nil, apptext.Error("字幕文件过大或时间线为空")
 	}
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	if !utf8.Valid(data) {
 		decoded, err := simplifiedchinese.GBK.NewDecoder().Bytes(data)
 		if err != nil || bytes.Contains(decoded, []byte("\ufffd")) {
-			return nil, errors.New("字幕编码无效，请使用 UTF-8 或 GBK")
+			return nil, apptext.Error("字幕编码无效，请使用 UTF-8 或 GBK")
 		}
 		data = decoded
 	}
 	if bytes.IndexByte(data, 0) >= 0 {
-		return nil, errors.New("字幕包含无效字符")
+		return nil, apptext.Error("字幕包含无效字符")
 	}
 	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(string(data)), "\n")
 	var cues []subtitleCue
@@ -50,7 +51,7 @@ func ParseCaptions(data []byte, extension string, length int) ([]Caption, error)
 	case ".lrc":
 		cues, err = parseLRC(lines, (length*1000+FPS-1)/FPS)
 	default:
-		return nil, errors.New("请选择 SRT 或 LRC 字幕文件")
+		return nil, apptext.Error("请选择 SRT 或 LRC 字幕文件")
 	}
 	if err != nil {
 		return nil, err
@@ -64,12 +65,12 @@ func ParseCaptions(data []byte, extension string, length int) ([]Caption, error)
 			continue
 		}
 		if len(cue.text) > 8192 || len(out) > 0 && start < out[len(out)-1].End {
-			return nil, errors.New("字幕时间重叠或字幕文字无效")
+			return nil, apptext.Error("字幕时间重叠或字幕文字无效")
 		}
 		out = append(out, Caption{Start: start, End: end, Text: cue.text})
 	}
 	if len(out) == 0 {
-		return nil, errors.New("时间线内没有字幕")
+		return nil, apptext.Error("时间线内没有字幕")
 	}
 	return out, nil
 }
@@ -101,7 +102,7 @@ func parseSRT(lines []string) ([]subtitleCue, error) {
 			i++
 		}
 		if !valid || i == first || len(cues) == MaxItems {
-			return nil, fmt.Errorf("SRT 第 %d 行的字幕无效", line)
+			return nil, apptext.Errorf("SRT 第 %d 行的字幕无效", line)
 		}
 		cues = append(cues, subtitleCue{start, end, strings.TrimSpace(strings.Join(lines[first:i], "\n"))})
 	}
@@ -120,7 +121,7 @@ func parseLRC(lines []string, length int) ([]subtitleCue, error) {
 			if strings.EqualFold(tag[1], "offset") {
 				n, err := strconv.ParseInt(strings.TrimSpace(tag[2]), 10, 32)
 				if err != nil || n < -43_200_000 || n > 43_200_000 {
-					return nil, fmt.Errorf("LRC 第 %d 行的偏移量无效", i+1)
+					return nil, apptext.Errorf("LRC 第 %d 行的偏移量无效", i+1)
 				}
 				offset = int(n)
 			}
@@ -130,14 +131,14 @@ func parseLRC(lines []string, length int) ([]subtitleCue, error) {
 		for stamp := lrcClock.FindStringSubmatch(line); stamp != nil; stamp = lrcClock.FindStringSubmatch(line) {
 			at := subtitleMS(stamp)
 			if len(cues) == MaxItems || at < 0 {
-				return nil, fmt.Errorf("LRC 第 %d 行的时间或字幕条数无效", i+1)
+				return nil, apptext.Errorf("LRC 第 %d 行的时间或字幕条数无效", i+1)
 			}
 			cues = append(cues, subtitleCue{start: at})
 			line = line[len(stamp[0]):]
 		}
 		line = strings.TrimSpace(line)
 		if len(cues) == first || strings.HasPrefix(line, "[") && len(line) > 1 && line[1] >= '0' && line[1] <= '9' {
-			return nil, fmt.Errorf("LRC 第 %d 行的时间无效", i+1)
+			return nil, apptext.Errorf("LRC 第 %d 行的时间无效", i+1)
 		}
 		for j := first; j < len(cues); j++ {
 			cues[j].text = line
@@ -151,7 +152,7 @@ func parseLRC(lines []string, length int) ([]subtitleCue, error) {
 			if cue.text != "" && cue.text != merged[n-1].text {
 				merged[n-1].text = strings.TrimSpace(merged[n-1].text + "\n" + cue.text)
 				if len(merged[n-1].text) > 8192 {
-					return nil, errors.New("LRC 同一时间的歌词过长")
+					return nil, apptext.Error("LRC 同一时间的歌词过长")
 				}
 			}
 			continue

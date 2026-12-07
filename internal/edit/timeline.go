@@ -1,10 +1,11 @@
 package edit
 
 import (
-	"errors"
 	"path/filepath"
 	"slices"
 	"sort"
+
+	"onecut/internal/apptext"
 )
 
 const MaxLanes = 8
@@ -145,11 +146,11 @@ func (p *Project) sort() {
 func (p Project) validate() error {
 	if p.Version != Version || p.Name == "" || p.NextID < 1 || p.Lanes < 1 || p.Lanes > MaxLanes ||
 		len(p.Assets) > MaxAssets || len(p.Items) > MaxItems {
-		return errors.New("草稿版本或容量无效")
+		return apptext.Error("草稿版本或容量无效")
 	}
 	for track, state := range p.Tracks {
 		if !p.validTrack(track) || track < 0 && state.Muted {
-			return errors.New("草稿含有无效轨道状态")
+			return apptext.Error("草稿含有无效轨道状态")
 		}
 	}
 	ids := make(map[int]bool)
@@ -160,7 +161,7 @@ func (p Project) validate() error {
 	for _, a := range p.Assets {
 		if a.ID <= 0 || a.ID >= p.NextID || ids[a.ID] || a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames ||
 			a.Sticker && (a.Audio || !a.Silent || a.Frames != 1) {
-			return errors.New("草稿含有无效素材")
+			return apptext.Error("草稿含有无效素材")
 		}
 		ids[a.ID], assets[a.ID] = true, a
 	}
@@ -168,18 +169,18 @@ func (p Project) validate() error {
 	for _, c := range p.Items {
 		if c.Track < prevTrack || c.Track >= p.Lanes || c.ID <= 0 || c.ID >= p.NextID || ids[c.ID] ||
 			c.Start < 0 || c.Start > MaxFrames || c.Duration <= 0 || c.Duration > MaxFrames-c.Start || !c.valid(assets[c.Asset]) {
-			return errors.New("草稿含有无效片段")
+			return apptext.Error("草稿含有无效片段")
 		}
 		if c.Track != prevTrack {
 			prevEnd = 0
 		}
 		if laneUsed[c.Track] && (laneKinds[c.Track] == EffectItem) != (c.Kind == EffectItem) {
-			return errors.New("特效轨包含其他片段")
+			return apptext.Error("特效轨包含其他片段")
 		}
 		laneKinds[c.Track], laneUsed[c.Track] = c.Kind, true
 		if c.Start < prevEnd || (c.Track == 0 && (c.Anchor != 0 || (p.Magnet && c.Start != prevEnd))) ||
 			(c.Anchor != 0 && !main[c.Anchor]) {
-			return errors.New("片段重叠或绑定已失效")
+			return apptext.Error("片段重叠或绑定已失效")
 		}
 		if c.Track == 0 {
 			main[c.ID] = true
@@ -194,7 +195,7 @@ func (p Project) validate() error {
 		return err
 	}
 	if !p.Cover.valid(p.Length()) {
-		return errors.New("草稿封面无效")
+		return apptext.Error("草稿封面无效")
 	}
 	return p.validateCaptions()
 }

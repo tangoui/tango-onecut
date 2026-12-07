@@ -18,6 +18,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 const maxCanvasImage = 32 << 20
@@ -54,14 +56,14 @@ func loadCanvasImage(path string) (*image.RGBA, []byte, string, error) {
 		return nil, nil, "", err
 	}
 	if len(data) > maxCanvasImage {
-		return nil, nil, "", errors.New("图片超过 32 MiB")
+		return nil, nil, "", apptext.Error("图片超过 32 MiB")
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || format != "jpeg" && format != "png" {
-		return nil, nil, "", errors.New("请选择有效的 JPG 或 PNG 图片")
+		return nil, nil, "", apptext.Error("请选择有效的 JPG 或 PNG 图片")
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 || int64(cfg.Width)*int64(cfg.Height) > 24_000_000 {
-		return nil, nil, "", errors.New("图片尺寸超出上限")
+		return nil, nil, "", apptext.Error("图片尺寸超出上限")
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -90,7 +92,7 @@ func importCanvasImage(path, draft string) (string, error) {
 		}
 		_, existing, _, err := loadCanvasImage(name)
 		if err != nil || sha256.Sum256(existing) != sum {
-			return "", errors.New("草稿中的同名图片已损坏")
+			return "", apptext.Error("草稿中的同名图片已损坏")
 		}
 	}
 	return name, nil
@@ -109,7 +111,7 @@ func (r *sceneRenderer) backgroundLayers(bg edit.CanvasBackground, shot picture,
 		if r.backgroundPath != bg.Image {
 			img, _, _, err := loadCanvasImage(bg.Image)
 			if err != nil {
-				return nil, fmt.Errorf("读取画布背景: %w", err)
+				return nil, apptext.Errorf("读取画布背景: %w", err)
 			}
 			r.backgroundPath, r.backgroundImage = bg.Image, img
 		}

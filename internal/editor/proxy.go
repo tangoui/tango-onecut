@@ -15,6 +15,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 const maxProxy = 192 << 20
@@ -94,7 +96,7 @@ func encodeProxy(ctx context.Context, source, dir string, budget, start, end int
 			continue
 		}
 		if prior >= pts {
-			return nil, errors.New("素材的显示时间戳不连续，继续使用原片预览")
+			return nil, apptext.Error("素材的显示时间戳不连续，继续使用原片预览")
 		}
 		prior = pts
 		packed.Reset()
@@ -107,7 +109,7 @@ func encodeProxy(ctx context.Context, source, dir string, budget, start, end int
 		}
 		n := int64(packed.Len())
 		if offset+n > budget || len(p.frames) >= maxProxyFrames {
-			return nil, errors.New("素材超过代理缓存上限，继续使用原片预览")
+			return nil, apptext.Error("素材超过代理缓存上限，继续使用原片预览")
 		}
 		if _, err := f.Write(packed.Bytes()); err != nil {
 			return nil, err
@@ -120,7 +122,7 @@ func encodeProxy(ctx context.Context, source, dir string, budget, start, end int
 		}
 	}
 	if len(p.frames) == 0 {
-		return nil, errors.New("代理没有可用视频帧")
+		return nil, apptext.Error("代理没有可用视频帧")
 	}
 	success = true
 	return p, nil
@@ -167,7 +169,7 @@ func makeReverseProxy(ctx context.Context, a edit.Asset, item edit.Item, progres
 func (p *proxy) read(target int64, buf []byte) (int64, error) {
 	index := sort.Search(len(p.frames), func(i int) bool { return p.frames[i].pts > target })
 	if index == 0 || p.end > 0 && target >= p.end {
-		return 0, errors.New("代理找不到覆盖目标的帧")
+		return 0, apptext.Error("代理找不到覆盖目标的帧")
 	}
 	f := p.frames[index-1]
 	reader := flate.NewReader(io.NewSectionReader(p.file, f.offset, f.size))

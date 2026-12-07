@@ -7,8 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
+
 	"io"
 	"math"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"strings"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 type modelFile struct {
@@ -39,14 +40,14 @@ func (m modelFile) verify(ctx context.Context) error {
 		return err
 	}
 	if !info.Mode().IsRegular() || m.Bytes <= 0 || m.Bytes != info.Size() {
-		return errors.New("本地模型文件大小不匹配")
+		return apptext.Error("本地模型文件大小不匹配")
 	}
 	sum, err := fileDigest(ctx, m.Path)
 	if err != nil {
 		return err
 	}
 	if !strings.EqualFold(m.SHA256, hex.EncodeToString(sum[:])) {
-		return errors.New("本地模型 SHA-256 不匹配")
+		return apptext.Error("本地模型 SHA-256 不匹配")
 	}
 	return nil
 }
@@ -57,7 +58,7 @@ func loadSpeechModel(ctx context.Context, path string) (*speechModel, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 8192 {
-		return nil, errors.New("清单必须是大小正常的普通文件")
+		return nil, apptext.Error("清单必须是大小正常的普通文件")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -83,7 +84,7 @@ func loadSpeechModel(ctx context.Context, path string) (*speechModel, error) {
 
 func decodeSpeechManifest(data []byte) (*speechModel, error) {
 	if len(data) > 8192 {
-		return nil, errors.New("语音清单过大")
+		return nil, apptext.Error("语音清单过大")
 	}
 	var m speechModel
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -92,11 +93,11 @@ func decodeSpeechManifest(data []byte) (*speechModel, error) {
 		return nil, err
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("语音清单包含额外数据")
+		return nil, apptext.Error("语音清单包含额外数据")
 	}
 	if m.Weights.Path == "" || strings.ContainsRune(m.Weights.Path, 0) ||
 		m.Weights.Bytes != speechWeightsBytes || m.Weights.SHA256 != speechWeightsSHA {
-		return nil, errors.New("此版本仅接受已核实的 Whisper tiny 多语权重")
+		return nil, apptext.Error("此版本仅接受已核实的 Whisper tiny 多语权重")
 	}
 	return &m, nil
 }
@@ -105,10 +106,10 @@ func trustedEngine(ctx context.Context, contents string) (string, error) {
 	path := filepath.Join(contents, "Helpers", speechEngineName)
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || real != path {
-		return "", errors.New("应用内字幕引擎缺失或位置无效")
+		return "", apptext.Error("应用内字幕引擎缺失或位置无效")
 	}
 	if err := (modelFile{Path: path, Bytes: speechEngineSize(), SHA256: speechEngineSHA}).verify(ctx); err != nil {
-		return "", fmt.Errorf("应用内字幕引擎校验失败: %w", err)
+		return "", apptext.Errorf("应用内字幕引擎校验失败: %w", err)
 	}
 	return path, nil
 }
@@ -146,7 +147,7 @@ func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, wo
 		m = defaultSpeechModel()
 	}
 	if m == nil || m.Weights.Bytes != speechWeightsBytes || m.Weights.SHA256 != speechWeightsSHA {
-		return nil, nil, errors.New("缺少已核实的本地语音权重")
+		return nil, nil, apptext.Error("缺少已核实的本地语音权重")
 	}
 	if err := m.Weights.verify(ctx); err != nil {
 		return nil, nil, err
@@ -154,7 +155,7 @@ func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, wo
 	prefix := filepath.Join(filepath.Dir(wav), "speech-result")
 	language := strings.Split(locale, "-")[0]
 	if language != "en" && language != "zh" {
-		return nil, nil, errors.New("当前识别仅支持中文和英文")
+		return nil, nil, apptext.Error("当前识别仅支持中文和英文")
 	}
 	dir := filepath.Dir(wav)
 	weights, input, result, err := speechArguments(ctx, m.Weights, wav, prefix)
@@ -179,7 +180,7 @@ func recognizeSpeech(ctx context.Context, wav, locale string, m *speechModel, wo
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("Whisper 失败: %w (%s)", err, lastOutput(output))
+		return nil, nil, apptext.Errorf("Whisper 失败: %w (%s)", err, lastOutput(output))
 	}
 	data, err := os.ReadFile(prefix + ".json")
 	if err != nil {

@@ -20,9 +20,9 @@ import (
 )
 
 type encoderProbe struct {
-	settings engine.ExportSettings
+	settings [2]engine.ExportSettings
 	done     chan struct{}
-	err      error
+	errs     [2]error
 }
 
 type exportThumbnail struct {
@@ -77,7 +77,7 @@ func (v *View) thumbnail(c *ui.Context, p edit.Project, o exportOptions) {
 		message = "正在生成预览…"
 	}
 	if message != "" {
-		box.Body(func() { ui.Text(c, message).Size(11).Color(muted) })
+		box.Body(func() { ui.Text(c, tr(message)).Size(11).Color(muted) })
 	}
 	if img != nil {
 		box.Paint(func(l *paint.List, r geom.Rect) {
@@ -93,42 +93,35 @@ func (v *View) currentExportOptions() exportOptions {
 	return v.exportOptions
 }
 
-func (v *View) hevcAvailability(p edit.Project) (bool, string) {
-	o := v.exportOptions
-	o.HEVC = true
-	s, err := o.settings(p.Ratio)
-	if err != nil {
-		return false, err.Error()
-	}
+func (v *View) probeVideoCodecs(settings [2]engine.ExportSettings) *encoderProbe {
 	if probe := v.exportEncoderProbe; probe != nil {
 		select {
 		case <-probe.done:
-			if probe.settings == s {
-				if probe.err != nil {
-					return false, videoEncoderError(true, probe.err).Error()
-				}
-				return true, ""
+			if probe.settings == settings {
+				return probe
 			}
 		default:
-			return false, "正在检测 HEVC 编码器…"
+			return nil
 		}
 	}
-	probe := &encoderProbe{settings: s, done: make(chan struct{})}
+	probe := &encoderProbe{settings: settings, done: make(chan struct{})}
 	v.exportEncoderProbe = probe
 	wake := v.Editor.wake
 	go func() {
-		_, probe.err = engine.ProbeVideoEncoder(probe.settings)
+		for i, s := range probe.settings {
+			_, probe.errs[i] = engine.ProbeVideoEncoder(s)
+		}
 		close(probe.done)
 		wake()
 	}()
-	return false, "正在检测 HEVC 编码器…"
+	return nil
 }
 
 func exportSelect(c *ui.Context, label string, value *string, opts []ui.Option) {
 	ui.Row(c, func() {
-		ui.Text(c, label).Size(12).Color(secondary)
+		ui.Text(c, tr(label)).Size(12).Color(secondary)
 		ui.Spacer(c)
-		ui.Select(c, value, opts).Width(166).Size(ui.Small).A11yLabel("导出" + label).Changed()
+		selectControl(c, value, opts).Width(166).Size(ui.Small).A11yLabel(exportFieldLabel(label)).Changed()
 	}, layout.Middle(), layout.Gap(8))
 }
 
@@ -145,13 +138,13 @@ func (v *View) exportSettings(c *ui.Context) {
 	v.exportOptions = v.currentExportOptions()
 	o := &v.exportOptions
 	canExport := true
-	ui.Modal(c, &v.exportOpen, "导出").Width(670).Centered().Footer(func() {
+	ui.Modal(c, &v.exportOpen, tr("导出")).Width(670).Centered().Footer(func() {
 		ui.Row(c, func() {
 			size := o.estimatedBytes(p.Ratio, p.Length(), p.Captions)
-			ui.Text(c, "预计大小 "+exportSizeLabel(size)).Size(12).Color(secondary)
+			ui.Text(c, tr("预计大小 ")+exportSizeLabel(size)).Size(12).Color(secondary)
 			ui.Spacer(c)
-			button(c, "取消", lucide.X, false, func() { v.exportOpen = false })
-			primary(c, "选择保存位置", lucide.FolderOpen, !canExport || v.picking, func() {
+			button(c, tr("取消"), lucide.X, false, func() { v.exportOpen = false })
+			primary(c, tr("选择保存位置"), lucide.FolderOpen, !canExport || v.picking, func() {
 				v.exportOpen = false
 				v.Choose(ExportVideo)
 			})
@@ -160,18 +153,19 @@ func (v *View) exportSettings(c *ui.Context) {
 		ui.Row(c, func() {
 			ui.Column(c, func() {
 				v.thumbnail(c, p, *o)
-				keyValue(c, "时长", timecode(p.Length()))
+				keyValue(c, tr("时长"), timecode(p.Length()))
 				if o.Format == exportMP4 {
 					v.coverSettings(c, p)
 				}
 			}, layout.W(197), layout.Gap(9))
 			ui.Column(c, func() {
 				ui.Row(c, func() {
-					ui.Text(c, "作品名称").Size(12).Color(secondary)
-					ui.Input(c, &v.exportName).Size(ui.Small).Layout(layout.Grow(1), layout.MinW(0)).A11yLabel("作品名称").Changed()
+					ui.Text(c, tr("作品名称")).Size(12).Color(secondary)
+					ui.Input(c, &v.exportName).Size(ui.Small).Layout(layout.Grow(1), layout.MinW(0)).A11yLabel(tr("作品名称")).Changed()
 				}, layout.Middle(), layout.Gap(10))
+				v.platformExportPreset(c)
 				format := string(o.Format)
-				exportSelect(c, "格式", &format, []ui.Option{
+				exportSelect(c, tr("格式"), &format, []ui.Option{
 					{Label: "视频 · MP4", Value: "mp4"}, {Label: "视频 · MOV", Value: "mov"},
 					{Label: "仅音频 · AAC (M4A)", Value: "m4a"}, {Label: "仅音频 · WAV", Value: "wav"},
 					{Label: "仅字幕 · SRT", Value: "srt", Disabled: len(p.Captions) == 0},
@@ -186,29 +180,61 @@ func (v *View) exportSettings(c *ui.Context) {
 	})
 }
 
+func (v *View) platformExportPreset(c *ui.Context) {
+	presets := []struct {
+		option              ui.Option
+		short, fps, quality int
+	}{
+		{ui.Option{Label: "抖音 · 1080p30", Value: "douyin"}, 1080, 30, 0},
+		{ui.Option{Label: "B 站 · 1080p60", Value: "bilibili"}, 1080, 60, 1},
+		{ui.Option{Label: "YouTube · 4K30", Value: "youtube"}, 2160, 30, 1},
+	}
+	o := &v.exportOptions
+	current := "custom"
+	options := []ui.Option{{Label: "自定义", Value: current}}
+	for _, p := range presets {
+		options = append(options, p.option)
+		if !v.exportCustomBitrate && o.Format == exportMP4 && o.Short == p.short && o.FPS == p.fps && o.Quality == p.quality {
+			current = p.option.Value
+		}
+	}
+	selected := current
+	exportSelect(c, tr("预设"), &selected, options)
+	if selected == current {
+		return
+	}
+	for _, p := range presets {
+		if selected == p.option.Value {
+			o.Format, o.Short, o.FPS, o.Quality = exportMP4, p.short, p.fps, p.quality
+			o.Kbps, o.HEVC, v.exportCustomBitrate = 0, false, false
+			return
+		}
+	}
+}
+
 func (v *View) coverSettings(c *ui.Context, p edit.Project) {
 	e := v.Editor
 	ui.Column(c, func() {
 		switch p.Cover.Kind {
 		case edit.CoverFrame:
-			keyValue(c, "封面帧", timecode(p.Cover.Frame))
-			button(c, "定位到封面帧", lucide.Locate, false, func() { e.Seek(p.Cover.Frame) })
+			keyValue(c, tr("封面帧"), timecode(p.Cover.Frame))
+			button(c, tr("定位到封面帧"), lucide.Locate, false, func() { e.Seek(p.Cover.Frame) })
 		case edit.CoverImage:
-			keyValue(c, "封面", "本地图片")
+			keyValue(c, tr("封面"), "本地图片")
 		}
-		button(c, "用当前帧作封面", lucide.Frame, p.Length() == 0, func() {
+		button(c, tr("用当前帧作封面"), lucide.Frame, p.Length() == 0, func() {
 			e.setCover(edit.Cover{Kind: edit.CoverFrame, Frame: e.Head})
 		})
-		button(c, "导入封面图片", lucide.Image, v.picking, func() { v.Choose(ImportCoverImage) })
+		button(c, tr("导入封面图片"), lucide.Image, v.picking, func() { v.Choose(ImportCoverImage) })
 		if p.Cover.Kind != "" {
-			button(c, "移除封面", lucide.X, false, func() { e.setCover(edit.Cover{}) })
+			button(c, tr("移除封面"), lucide.X, false, func() { e.setCover(edit.Cover{}) })
 		}
 	}, layout.Gap(4))
 }
 
 func (v *View) videoExportSettings(c *ui.Context, p edit.Project) bool {
 	o := &v.exportOptions
-	exportIntSelect(c, "分辨率", &o.Short, []ui.Option{
+	exportIntSelect(c, tr("分辨率"), &o.Short, []ui.Option{
 		{Label: "跟随草稿", Value: "0"}, {Label: "480p", Value: "480"}, {Label: "720p", Value: "720"},
 		{Label: "1080p", Value: "1080"}, {Label: "2K", Value: "1440"}, {Label: "4K", Value: "2160"},
 	})
@@ -217,12 +243,12 @@ func (v *View) videoExportSettings(c *ui.Context, p edit.Project) bool {
 		value := strconv.Itoa(fps)
 		frameRates = append(frameRates, ui.Option{Label: value + " fps", Value: value})
 	}
-	exportIntSelect(c, "帧率", &o.FPS, frameRates)
+	exportIntSelect(c, tr("帧率"), &o.FPS, frameRates)
 	quality := strconv.Itoa(o.Quality)
 	if v.exportCustomBitrate {
 		quality = "custom"
 	}
-	exportSelect(c, "码率", &quality, []ui.Option{
+	exportSelect(c, tr("码率"), &quality, []ui.Option{
 		{Label: "低", Value: "-1"}, {Label: "推荐", Value: "0"}, {Label: "高", Value: "1"}, {Label: "自定义", Value: "custom"},
 	})
 	v.exportCustomBitrate = quality == "custom"
@@ -231,29 +257,54 @@ func (v *View) videoExportSettings(c *ui.Context, p edit.Project) bool {
 			settings, _ := o.settings(p.Ratio)
 			o.Kbps = int(settings.Bitrate / 1000)
 		}
-		number(c, "视频码率 (kbps)", &o.Kbps, minExportKbps, maxExportKbps)
+		number(c, tr("视频码率 (kbps)"), &o.Kbps, minExportKbps, maxExportKbps)
 	} else {
 		o.Quality, _ = strconv.Atoi(quality)
 		o.Kbps = 0
 	}
-	supported, reason := v.hevcAvailability(p)
-	codec := "h264"
-	if o.HEVC {
+	canExport := v.videoCodecSelect(c, p.Ratio)
+	w, h := exportDimensions(p.Ratio, o.shortSide())
+	keyValue(c, tr("画面尺寸"), fmt.Sprintf("%d×%d", w, h))
+	if len(p.Captions) != 0 {
+		ui.Checkbox(c, tr("将字幕烧录到画面"), &o.BurnCaptions).Changed()
+	}
+	return canExport
+}
+
+func (v *View) videoCodecSelect(c *ui.Context, ratio edit.Ratio) bool {
+	o := v.exportOptions
+	var settings [2]engine.ExportSettings
+	for i := range settings {
+		o.HEVC = i == 1
+		s, err := o.settings(ratio)
+		if err != nil {
+			keyValue(c, tr("编码"), err.Error())
+			return false
+		}
+		settings[i] = s
+	}
+	probe := v.probeVideoCodecs(settings)
+	if probe == nil {
+		keyValue(c, tr("编码"), tr("正在检测…"))
+		return false
+	}
+	var available []ui.Option
+	for i, opt := range []ui.Option{{Label: "H.264", Value: "h264"}, {Label: "HEVC (H.265)", Value: "hevc"}} {
+		if probe.errs[i] == nil {
+			available = append(available, opt)
+		}
+	}
+	if len(available) == 0 {
+		ui.Paragraph(c, tr("当前设置无可用编码器")).Size(12).Color(secondary)
+		return false
+	}
+	codec := available[0].Value
+	if v.exportOptions.HEVC && probe.errs[1] == nil {
 		codec = "hevc"
 	}
-	exportSelect(c, "编码", &codec, []ui.Option{
-		{Label: "H.264", Value: "h264"}, {Label: "HEVC (H.265)", Value: "hevc", Disabled: !supported},
-	})
-	o.HEVC = codec == "hevc"
-	if reason != "" {
-		ui.Paragraph(c, reason).Size(11).Color(secondary)
-	}
-	s, err := o.settings(p.Ratio)
-	keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", s.Width, s.Height))
-	if len(p.Captions) != 0 {
-		ui.Checkbox(c, "将字幕烧录到画面", &o.BurnCaptions).Changed()
-	}
-	return err == nil && (!o.HEVC || supported)
+	exportSelect(c, tr("编码"), &codec, available)
+	v.exportOptions.HEVC = codec == "hevc"
+	return true
 }
 
 func exportSizeLabel(size int64) string {
@@ -272,7 +323,7 @@ func exportSizeLabel(size int64) string {
 func (v *View) exportProgress(c *ui.Context) {
 	e := v.Editor
 	open := true
-	ui.Modal(c, &open, "正在导出").Width(560).Centered().NoFooter().Keyboard(false).Closable(false).MaskClosable(false).Body(func() {
+	ui.Modal(c, &open, tr("正在导出")).Width(560).Centered().NoFooter().Keyboard(false).Closable(false).MaskClosable(false).Body(func() {
 		progress := e.Progress()
 		ui.Column(c, func() {
 			ui.Text(c, filepath.Base(e.job.path)).Ellipsis()
@@ -280,14 +331,14 @@ func (v *View) exportProgress(c *ui.Context) {
 			status := "正在准备素材…"
 			if progress > 0 && progress < 99 {
 				remaining := time.Since(e.job.started) * time.Duration(100-progress) / time.Duration(progress)
-				status = "预计剩余 " + remaining.Round(time.Second).String()
+				status = tr("预计剩余 ") + remaining.Round(time.Second).String()
 			} else if progress >= 99 {
 				status = "正在写入文件…"
 			}
 			ui.Row(c, func() {
-				ui.Text(c, status).Size(12).Color(secondary)
+				ui.Text(c, tr(status)).Size(12).Color(secondary)
 				ui.Spacer(c)
-				button(c, "取消导出", lucide.X, false, e.CancelExport)
+				button(c, tr("取消导出"), lucide.X, false, e.CancelExport)
 			}, layout.Gap(8), layout.Middle())
 		}, layout.Gap(14))
 	})

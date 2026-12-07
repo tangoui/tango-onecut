@@ -82,7 +82,7 @@ const (
 )
 
 func tool(c *ui.Context, name string, glyph *icon.Icon, disabled bool, style toolStyle, action func()) {
-	ui.Tooltip(c, name, func() {
+	ui.Tooltip(c, tr(name), func() {
 		size := float32(30)
 		if style == toolPlay {
 			size = 34
@@ -94,7 +94,7 @@ func tool(c *ui.Context, name string, glyph *icon.Icon, disabled bool, style too
 }
 
 func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body func(color.NRGBA), action func(), opts ...layout.Option) *ui.Box {
-	b := ui.Div(c, opts...).Label(name).Semantics(a11y.RoleButton, name).Radius(7)
+	b := ui.Div(c, opts...).Label(tr(name)).Semantics(a11y.RoleButton, tr(name)).Radius(7)
 	ink := secondary
 	if disabled {
 		b.A11yState(a11y.Disabled)
@@ -137,16 +137,14 @@ func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body 
 }
 
 func primary(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {
-	if ui.Button(c, name).AutoInsertSpace(false).Primary().Icon(glyph).Disabled(disabled).Clicked() {
+	if ui.Button(c, tr(name)).AutoInsertSpace(false).Primary().Icon(glyph).Disabled(disabled).Clicked() {
 		action()
 		c.Invalidate()
 	}
 }
 
 func brandMark(c *ui.Context, size float32) {
-	ui.Column(c, func() {
-		ui.Icon(c, lucide.Scissors).Size(size * .6).Color(accentInk)
-	}, layout.Size(size, size), layout.Center()).Bg(accent).Radius(size * .25).A11yHidden()
+	ui.Image(c, brandImage).Size(size, size)
 }
 
 func rule(c *ui.Context) {
@@ -161,8 +159,10 @@ func (v *View) workspace(c *ui.Context, p edit.Project) {
 		libW, inspW = max(224, w*.25), max(240, w*.28)
 	}
 	ui.Column(c, func() {
-		v.toolbar(c, p)
-		rule(c)
+		if !v.CustomCaption {
+			v.toolbar(c, p)
+			rule(c)
+		}
 		ui.Row(c, func() {
 			v.library(c, p, libW)
 			ui.Div(c, layout.W(1)).Bg(line)
@@ -177,44 +177,77 @@ func (v *View) workspace(c *ui.Context, p edit.Project) {
 }
 
 func (v *View) toolbar(c *ui.Context, p edit.Project) {
-	e := v.Editor
 	ui.Row(c, func() {
-		actionBox(c, "首页", e.Exporting(), toolGhost, func(ink color.NRGBA) {
-			ui.Icon(c, lucide.ChevronLeft).Size(16).Color(ink)
-			ui.Text(c, "首页").Color(ink).Strong()
-		}, func() {
-			e.Pause()
-			e.stopAudition()
-			v.rememberCover(p)
-			v.homeOpen = true
-		}, layout.Dir(layout.Row), layout.Size(64, 30), layout.Center(), layout.Gap(4))
-		brandMark(c, 24)
-		v.nameField(c, p, true)
-		saved := e.Status == "已保存" || e.Status == "已从上一版草稿恢复"
-		if saved {
-			ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(success)
-			ui.Text(c, "已保存到本地").Size(12).Color(muted)
-		} else if e.Status != "" {
-			ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(accent)
-			ui.Text(c, e.Status).Size(12).Color(secondary).Ellipsis().Layout(layout.MaxW(180))
-		}
+		v.toolbarProject(c, p)
 		ui.Spacer(c)
-		if c.Size().W >= 1000 {
-			ui.Row(c, func() { ui.Text(c, "导出无水印 · AI 本地运行").Size(11).Strong().Color(accent) },
-				layout.PadVH(3, 9), layout.Middle()).Bg(accentSoft).Radius(12)
-		}
-		tool(c, "保存", lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
-		tool(c, "另存为", lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
-		actionBox(c, "快捷键", false, toolGhost, func(ink color.NRGBA) {
-			ui.Icon(c, lucide.Keyboard).Size(15).Color(ink)
-			ui.Text(c, "快捷键").Size(12).Strong().Color(ink)
-		}, func() { v.keysOpen = true }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
-		primary(c, "导出", lucide.Upload, e.Length == 0 || e.Exporting(), func() {
-			e.Pause()
-			v.exportName = p.Name
-			v.exportOpen = true
-		})
+		v.toolbarActions(c, p, c.Size().W)
 	}, layout.H(45), layout.Middle(), layout.PadVH(0, 10), layout.Gap(8))
+}
+
+func (v *View) caption(c *ui.Context, home bool) {
+	tk := c.Theme.Components.TitleBar
+	tk.Height, tk.Bg, tk.BorderColor, tk.PaddingInline = 45, panel, line, 8
+	ui.ConfigProvider(c).Components(theme.Components{TitleBar: tk}).Body(func() {
+		bar := ui.TitleBar(c).Controls(ui.WindowControlsCaption).Layout(layout.Shrink(0))
+		if home {
+			bar.Menu(func() { brandMark(c, 24); ui.Text(c, AppName).Strong() })
+			return
+		}
+		p := v.Editor.Project()
+		bar.Menu(func() { v.toolbarProject(c, p) }).Tools(func() {
+			v.toolbarActions(c, p, c.Size().W-150)
+		})
+	})
+}
+
+func (v *View) toolbarProject(c *ui.Context, p edit.Project) {
+	e := v.Editor
+	actionBox(c, tr("首页"), e.Exporting(), toolGhost, func(ink color.NRGBA) {
+		ui.Icon(c, lucide.ChevronLeft).Size(16).Color(ink)
+		ui.Text(c, tr("首页")).Color(ink).Strong()
+	}, func() {
+		e.Pause()
+		e.stopAudition()
+		v.rememberCover(p)
+		v.homeOpen = true
+	}, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 8), layout.Center(), layout.Gap(4))
+	brandMark(c, 24)
+	v.nameField(c, p, true)
+	saved := e.Status == "已保存" || e.Status == "已从上一版草稿恢复"
+	if v.CustomCaption && c.Size().W < 1040 {
+		return
+	}
+	if saved {
+		ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(success)
+		ui.Text(c, tr("已保存到本地")).Size(12).Color(muted)
+	} else if e.Status != "" {
+		ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(accent)
+		ui.Text(c, tr(e.Status)).Size(12).Color(secondary).Ellipsis().Layout(layout.MaxW(180))
+	}
+}
+
+func (v *View) toolbarActions(c *ui.Context, p edit.Project, available float32) {
+	e := v.Editor
+	v.languageSelect(c, 106)
+	if available >= 1100 {
+		ui.Row(c, func() { ui.Text(c, tr("导出无水印 · AI 本地运行")).Size(11).Strong().Color(accent) },
+			layout.PadVH(3, 9), layout.Middle()).Bg(accentSoft).Radius(12)
+	}
+	tool(c, tr("保存"), lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
+	tool(c, tr("另存为"), lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
+	if available < 960 {
+		tool(c, tr("快捷键"), lucide.Keyboard, false, toolGhost, func() { v.keysOpen = true })
+	} else {
+		actionBox(c, tr("快捷键"), false, toolGhost, func(ink color.NRGBA) {
+			ui.Icon(c, lucide.Keyboard).Size(15).Color(ink)
+			ui.Text(c, tr("快捷键")).Size(12).Strong().Color(ink)
+		}, func() { v.keysOpen = true }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
+	}
+	primary(c, tr("导出"), lucide.Upload, e.Length == 0 || e.Exporting(), func() {
+		e.Pause()
+		v.exportName = p.Name
+		v.exportOpen = true
+	})
 }
 
 func ratioLabel(p edit.Project) string {
@@ -228,12 +261,12 @@ func (v *View) player(c *ui.Context, p edit.Project) {
 	e := v.Editor
 	ui.Column(c, func() {
 		ui.Row(c, func() {
-			ui.Text(c, "播放器").Size(12).Strong().Color(secondary)
+			ui.Text(c, tr("播放器")).Size(12).Strong().Color(secondary)
 			w, h := p.Ratio.Dimensions(1080)
 			ui.Text(c, fmt.Sprintf("%d×%d · 30 fps", w, h)).Size(11).Color(muted)
 			ui.Spacer(c)
 			ratio := ratioLabel(p)
-			if ui.Select(c, &ratio, ui.Opts("16:9", "9:16", "1:1", "4:3")).Size(ui.Small).Width(76).A11yLabel("画幅").Changed() {
+			if selectControl(c, &ratio, ui.Opts("16:9", "9:16", "1:1", "4:3")).Size(ui.Small).Width(76).A11yLabel(tr("画幅")).Changed() {
 				e.Ratio(edit.Ratio(ratio))
 			}
 		}, layout.H(33), layout.Middle(), layout.PadVH(0, 10), layout.Gap(8))
@@ -245,19 +278,19 @@ func (v *View) player(c *ui.Context, p edit.Project) {
 				ui.Text(c, timecode(e.Head)).Size(11).FontFamily("JetBrains Mono, Menlo").Color(accent)
 				ui.Text(c, " / "+timecode(e.Length)).Size(11).FontFamily("JetBrains Mono, Menlo").Color(muted)
 			}, layout.Grow(1), layout.Basis(0), layout.Middle())
-			tool(c, "上一帧", lucide.SkipBack, e.Length == 0, toolGhost, func() { e.Seek(e.Head - 1) })
+			tool(c, tr("上一帧"), lucide.SkipBack, e.Length == 0, toolGhost, func() { e.Seek(e.Head - 1) })
 			label, glyph := "播放", lucide.Play
 			if e.Playing() {
 				label, glyph = "暂停", lucide.Pause
 			}
 			tool(c, label, glyph, !e.ReadyToPlay(), toolPlay, e.PlayPause)
-			tool(c, "下一帧", lucide.SkipForward, e.Length == 0, toolGhost, func() { e.Seek(e.Head + 1) })
+			tool(c, tr("下一帧"), lucide.SkipForward, e.Length == 0, toolGhost, func() { e.Seek(e.Head + 1) })
 			ui.Row(c, func() {
 				quality := "流畅"
 				if e.PreviewShort == 1080 {
 					quality = "全画质"
 				}
-				if ui.Select(c, &quality, ui.Opts("流畅", "全画质")).Size(ui.Small).Width(80).A11yLabel("预览画质").Changed() {
+				if selectControl(c, &quality, ui.Opts("流畅", "全画质")).Size(ui.Small).Width(96).A11yLabel(tr("预览画质")).Changed() {
 					short := 360
 					if quality == "全画质" {
 						short = 1080
@@ -277,7 +310,7 @@ func (v *View) status(c *ui.Context) {
 	if !e.Exporting() && e.Status != "" && e.Status != "已保存" && c.Now().Before(v.statusUntil) {
 		c.WakeAt(v.statusUntil)
 		ui.Row(c, func() {
-			ui.Text(c, e.Status).Size(12).Ellipsis()
+			ui.Text(c, tr(e.Status)).Size(12).Ellipsis()
 		}, layout.Abs(12, layout.Unset, 12, 10), layout.Center(), layout.H(28)).Bg(raisedHigh).Radius(8)
 	}
 }

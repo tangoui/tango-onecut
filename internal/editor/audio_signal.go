@@ -10,6 +10,8 @@ import (
 	"math"
 	"math/cmplx"
 	"slices"
+
+	"onecut/internal/apptext"
 )
 
 func detectBeats(ctx context.Context, input io.Reader) ([]int, error) {
@@ -27,7 +29,7 @@ func detectBeats(ctx context.Context, input io.Reader) ([]int, error) {
 			return nil, err
 		}
 		if n%4 != 0 {
-			return nil, errors.New("音频 PCM 帧不完整")
+			return nil, apptext.Error("音频 PCM 帧不完整")
 		}
 		var energy float64
 		for i := 0; i < n; i += 2 {
@@ -52,7 +54,7 @@ const noiseHop = noiseWindow / 2
 
 func denoisePCM(ctx context.Context, input io.Reader, output io.Writer, strength int) error {
 	if strength < 0 || strength > 100 {
-		return errors.New("降噪强度无效")
+		return apptext.Error("降噪强度无效")
 	}
 	var window [noiseWindow]float64
 	for i := range window {
@@ -72,7 +74,7 @@ func denoisePCM(ctx context.Context, input io.Reader, output io.Writer, strength
 			return err
 		}
 		if n%4 != 0 {
-			return errors.New("音频 PCM 帧不完整")
+			return apptext.Error("音频 PCM 帧不完整")
 		}
 		if n == 0 && previousBytes == 0 {
 			return nil

@@ -1,8 +1,9 @@
 package edit
 
 import (
-	"errors"
 	"slices"
+
+	"onecut/internal/apptext"
 )
 
 // CaptionTrack is a draft key. The subtitle row is drawn after the media lanes.
@@ -19,7 +20,7 @@ type TrackState struct {
 	Muted  bool `json:"muted,omitempty"`
 }
 
-var ErrTrackLocked = errors.New("轨道已锁定，请先解锁")
+var ErrTrackLocked = apptext.Error("轨道已锁定，请先解锁")
 
 func (p Project) Track(track int) TrackState { return p.Tracks[track] }
 

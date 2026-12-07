@@ -3,7 +3,6 @@
 package editor
 
 import (
-	"errors"
 	"path/filepath"
 	"runtime"
 
@@ -11,6 +10,8 @@ import (
 	"github.com/tangoui/tango/ui/icon/lucide"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 func (v *View) CopyClip() { v.storeClip(false) }
@@ -32,7 +33,7 @@ func (v *View) storeClip(cut bool) {
 	}
 	if cut {
 		if !e.history.Remove(e.SelectedID) {
-			e.SetError(errors.New("无法剪切所选片段，请检查轨道锁定"))
+			e.SetError(apptext.Error("无法剪切所选片段，请检查轨道锁定"))
 			return
 		}
 		e.edited()
@@ -74,7 +75,7 @@ func (v *View) pasteProperties() {
 	if e.history.PasteProperties(e.SelectedID, e.propertyClipboard) {
 		e.edited()
 	} else {
-		e.SetError(errors.New("所选片段的属性相同、类型不兼容或轨道已锁定"))
+		e.SetError(apptext.Error("所选片段的属性相同、类型不兼容或轨道已锁定"))
 	}
 }
 
@@ -93,8 +94,8 @@ func (v *View) timelineClipboard(c *ui.Context, item edit.Item, selected bool) {
 		{Key: "copy-properties", Label: "复制属性", Icon: lucide.Copy, Disabled: !properties},
 		{Key: "paste-properties", Label: "粘贴属性", Icon: lucide.Clipboard, Disabled: !properties || e.propertyClipboard.ID == 0},
 	}
-	menu := ui.Dropdown(c, items).Trigger(ui.TriggerClick).MinWidth(175).Body(func() {
-		ui.Button(c, "").Icon(lucide.Clipboard).Size(ui.Small).A11yLabel("剪贴板").Clicked()
+	menu := ui.Dropdown(c, localizeMenu(items)).Trigger(ui.TriggerClick).MinWidth(175).Body(func() {
+		ui.Button(c, "").Icon(lucide.Clipboard).Size(ui.Small).A11yLabel(tr("剪贴板")).Clicked()
 	})
 	switch menu.Clicked() {
 	case "copy":

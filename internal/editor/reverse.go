@@ -4,10 +4,12 @@ package editor
 
 import (
 	"context"
-	"errors"
+
 	"sync/atomic"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 type reverseJob struct {
@@ -44,7 +46,7 @@ func (c *Controller) reverse(item edit.Item) {
 		c.Status = "正在生成倒放代理"
 	default:
 		cancel()
-		c.SetError(errors.New("上一项倒放代理正在结束，请重试"))
+		c.SetError(apptext.Error("上一项倒放代理正在结束，请重试"))
 	}
 }
 
@@ -69,7 +71,7 @@ func (c *Controller) finishReverse(r *reverseResult) {
 	defer r.job.cancel()
 	c.reversing = nil
 	if r.err != nil {
-		c.Status = "倒放代理失败 · " + r.err.Error()
+		c.Status = tr("倒放代理失败 · ") + r.err.Error()
 		return
 	}
 	p := c.Project()

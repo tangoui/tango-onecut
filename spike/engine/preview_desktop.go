@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"fmt"
 	"image"
 	"strings"
 	"sync"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
+
+	"onecut/internal/apptext"
 )
 
 type PreviewSurface struct {
@@ -59,7 +60,7 @@ func (p *WindowPreview) Surface(size image.Point, layers []VideoLayer, fallback 
 		Source: &p.source,
 		Draw: func(session paint.WindowVideoSession, target paint.WindowVideoTarget) error {
 			if len(layers) > MaxVideoLayers {
-				return fmt.Errorf("预览图层超出上限 %d", MaxVideoLayers)
+				return apptext.Errorf("预览图层超出上限 %d", MaxVideoLayers)
 			}
 			if err := session.(windowComposition).draw(target, layers); err != nil {
 				return err

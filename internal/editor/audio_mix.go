@@ -14,6 +14,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 func probeMusic(path string) (edit.Asset, error) {
@@ -23,7 +25,7 @@ func probeMusic(path string) (edit.Asset, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".wav", ".mp3", ".m4a", ".aac":
 	default:
-		return edit.Asset{}, errors.New("不支持的文件格式，请选择 WAV、MP3、M4A 或 AAC")
+		return edit.Asset{}, apptext.Error("不支持的文件格式，请选择 WAV、MP3、M4A 或 AAC")
 	}
 	a, err := engine.OpenAudio(path)
 	if err != nil {
@@ -143,7 +145,7 @@ func (m *sampleMixer) take(dst []int16) error {
 			}
 			src := m.source(c)
 			if src == nil {
-				return errors.New("混音缺少轨道原声")
+				return apptext.Error("混音缺少轨道原声")
 			}
 			var file io.ReaderAt = src
 			position := int64(c.SourceStart())*frameSamples/100 + int64(frame-c.Start)*frameSamples
@@ -196,7 +198,7 @@ func clampUnit(n float64) float64 { return max(0, min(1, n)) }
 func prepareMix(ctx context.Context, p edit.Project, paths map[int]string, from int) (string, error) {
 	samples := (p.Length() - from) * frameSamples
 	if int64(samples)*4 > maxPCM {
-		return "", errors.New("播放混音暂存超过 640 MiB")
+		return "", apptext.Error("播放混音暂存超过 640 MiB")
 	}
 	m, err := newSampleMixer(ctx, p, paths, from)
 	if err != nil {

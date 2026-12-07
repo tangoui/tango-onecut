@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+
+	"onecut/internal/apptext"
 )
 
 const (
@@ -14,8 +16,8 @@ const (
 )
 
 var (
-	ErrTrackIncompatible = errors.New("素材与目标轨道类型不兼容")
-	ErrDropOverlap       = errors.New("落点与同轨片段重叠")
+	ErrTrackIncompatible = apptext.Error("素材与目标轨道类型不兼容")
+	ErrDropOverlap       = apptext.Error("落点与同轨片段重叠")
 )
 
 type Placement struct{ Track, Start int }
@@ -60,12 +62,12 @@ func (p Project) DropPosition(a Asset, track, at int) (Placement, error) {
 		if a.Audio {
 			track = p.availableLane(kind, at, a.Frames)
 			if track == 0 {
-				return Placement{}, errors.New("没有可用的音频轨道")
+				return Placement{}, apptext.Error("没有可用的音频轨道")
 			}
 		}
 	}
 	if track >= MaxLanes {
-		return Placement{}, errors.New("轨道数量已达上限")
+		return Placement{}, apptext.Error("轨道数量已达上限")
 	}
 	if p.Track(track).Locked {
 		return Placement{}, ErrTrackLocked
@@ -91,14 +93,14 @@ func (p Project) DropPosition(a Asset, track, at int) (Placement, error) {
 			}
 		}
 		if a.Frames > MaxFrames-p.MainLength() {
-			return Placement{}, errors.New("片段超出时间线上限")
+			return Placement{}, apptext.Error("片段超出时间线上限")
 		}
 		at = boundary
 	} else if p.overlaps(track, at, at+min(a.Frames, MaxFrames)) {
 		return Placement{}, ErrDropOverlap
 	}
 	if a.Frames <= 0 || a.Frames > MaxFrames-at {
-		return Placement{}, errors.New("片段超出时间线上限")
+		return Placement{}, apptext.Error("片段超出时间线上限")
 	}
 	return Placement{Track: track, Start: at}, nil
 }
@@ -139,7 +141,7 @@ func (h *History) DropAssets(assets []Asset, track, at int) ([]int, error) {
 func (h *History) stageDrop(asset Asset, track, at int) (int, Placement, error) {
 	p := h.Project()
 	if asset.Path == "" || asset.Frames <= 0 || asset.Frames > MaxFrames {
-		return 0, Placement{}, errors.New("素材时长无效或超出上限")
+		return 0, Placement{}, apptext.Error("素材时长无效或超出上限")
 	}
 	path, err := filepath.Abs(asset.Path)
 	if err != nil {
@@ -154,12 +156,12 @@ func (h *History) stageDrop(asset Asset, track, at int) (int, Placement, error) 
 	}
 	if asset.ID == 0 {
 		if len(p.Assets) >= MaxAssets {
-			return 0, Placement{}, errors.New("素材数量已达上限")
+			return 0, Placement{}, apptext.Error("素材数量已达上限")
 		}
 		asset.ID = p.id()
 		p.Assets = append(p.Assets, asset)
 	} else if track == LibraryOnly {
-		return 0, Placement{}, errors.New("素材已在草稿中")
+		return 0, Placement{}, apptext.Error("素材已在草稿中")
 	}
 	if track == LibraryOnly {
 		h.current = p

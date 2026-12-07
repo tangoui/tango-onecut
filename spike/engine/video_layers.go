@@ -3,8 +3,9 @@
 package engine
 
 import (
-	"errors"
 	"image"
+
+	"onecut/internal/apptext"
 )
 
 const MaxVideoLayers = 8
@@ -145,7 +146,7 @@ func (c *CPUComposition) Compose(layers []VideoLayer, dst []byte) error {
 	}
 	size := image.Pt(c.width, c.height)
 	if len(dst) != c.width*c.height*4 {
-		return errors.New("无效的合成输出")
+		return apptext.Error("无效的合成输出")
 	}
 	var previous *image.RGBA
 	for i, pass := range passes {

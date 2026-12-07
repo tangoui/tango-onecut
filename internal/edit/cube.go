@@ -2,12 +2,13 @@ package edit
 
 import (
 	"bufio"
-	"errors"
-	"fmt"
+
 	"io"
 	"math"
 	"strconv"
 	"strings"
+
+	"onecut/internal/apptext"
 )
 
 const MaxCubeFile = 24 << 20
@@ -42,7 +43,7 @@ func ParseCube(r io.Reader) (*Cube, error) {
 		if len(fields) == 0 {
 			continue
 		}
-		invalid := fmt.Errorf("LUT 第 %d 行格式无效", line)
+		invalid := apptext.Errorf("LUT 第 %d 行格式无效", line)
 		directive := fields[0]
 		switch directive {
 		case "TITLE", "LUT_3D_SIZE", "DOMAIN_MIN", "DOMAIN_MAX", "LUT_3D_INPUT_RANGE":
@@ -61,7 +62,7 @@ func ParseCube(r io.Reader) (*Cube, error) {
 				}
 			case "LUT_3D_SIZE":
 				if len(fields) != 2 || fields[1] != "17" && fields[1] != "33" && fields[1] != "65" {
-					return nil, errors.New("LUT 仅支持 17、33、65 点的 3D .cube")
+					return nil, apptext.Error("LUT 仅支持 17、33、65 点的 3D .cube")
 				}
 				lut.size, _ = strconv.Atoi(fields[1])
 				lut.values = make([][3]float32, 0, lut.size*lut.size*lut.size)
@@ -95,14 +96,14 @@ func ParseCube(r io.Reader) (*Cube, error) {
 		}
 	}
 	if err := s.Err(); err != nil {
-		return nil, fmt.Errorf("读取 LUT: %w", err)
+		return nil, apptext.Errorf("读取 LUT: %w", err)
 	}
 	if limited.N <= 0 || lut.size == 0 || len(lut.values) != cap(lut.values) {
-		return nil, errors.New("LUT 数据量与指定点数不符，或文件过大")
+		return nil, apptext.Error("LUT 数据量与指定点数不符，或文件过大")
 	}
 	for i := range lut.low {
 		if lut.high[i] <= lut.low[i] {
-			return nil, errors.New("LUT 输入范围无效")
+			return nil, apptext.Error("LUT 输入范围无效")
 		}
 	}
 	return lut, nil

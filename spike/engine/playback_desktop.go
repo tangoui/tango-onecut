@@ -4,7 +4,7 @@ package engine
 
 import (
 	"errors"
-	"fmt"
+
 	"math"
 	"os"
 	"sync"
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gen2brain/malgo"
+
+	"onecut/internal/apptext"
 )
 
 const sampleBytes = 4
@@ -75,7 +77,7 @@ func StartPlaybackSpans(spans []PlaybackSpan) (result *Playback, err error) {
 	}
 	p.context, err = malgo.InitContext(audioBackends, malgo.ContextConfig{}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("无法打开系统音频: %w", err)
+		return nil, apptext.Errorf("无法打开系统音频: %w", err)
 	}
 	config := malgo.DefaultDeviceConfig(malgo.Playback)
 	config.Playback.Format = malgo.FormatS16
@@ -84,10 +86,10 @@ func StartPlaybackSpans(spans []PlaybackSpan) (result *Playback, err error) {
 	config.PeriodSizeInFrames = 480
 	p.device, err = malgo.InitDevice(p.context.Context, config, malgo.DeviceCallbacks{Data: p.fill})
 	if err != nil {
-		return nil, fmt.Errorf("无法打开音频设备: %w", err)
+		return nil, apptext.Errorf("无法打开音频设备: %w", err)
 	}
 	if err := p.device.Start(); err != nil {
-		return nil, fmt.Errorf("无法开始播放: %w", err)
+		return nil, apptext.Errorf("无法开始播放: %w", err)
 	}
 	return p, nil
 }

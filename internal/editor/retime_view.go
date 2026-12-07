@@ -57,7 +57,7 @@ func (v *View) retimeSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 	if curve.tab == "常规" {
 		speedSettings(c, item, d)
 		if item.Curve != nil {
-			button(c, "使用常规变速", lucide.Check, locked, func() {
+			button(c, tr("使用常规变速"), lucide.Check, locked, func() {
 				if e.history.SetSpeed(item.ID, d.speed) {
 					e.edited()
 				}
@@ -66,10 +66,10 @@ func (v *View) retimeSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 	} else {
 		v.curveSettings(c, item, locked)
 	}
-	section(c, "播放方向", func() {
+	section(c, tr("播放方向"), func() {
 		if job := e.reversing; job != nil {
-			keyValue(c, "生成倒放代理", fmt.Sprintf("%d%%", job.progress.Load()))
-			button(c, "取消倒放代理", lucide.X, false, e.cancelReverse)
+			keyValue(c, tr("生成倒放代理"), fmt.Sprintf("%d%%", job.progress.Load()))
+			button(c, tr("取消倒放代理"), lucide.X, false, e.cancelReverse)
 			return
 		}
 		label := "倒放"
@@ -83,14 +83,14 @@ func (v *View) retimeSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 func (v *View) curveSettings(c *ui.Context, item edit.Item, locked bool) {
 	d := &v.curveUI
 	before := d.preset
-	selectPreset(c, "曲线预设", &d.preset, curvePresets)
+	selectPreset(c, tr("曲线预设"), &d.preset, curvePresets)
 	if rates := presetRates[d.preset]; before != d.preset && len(rates) > 0 {
 		d.points = make([]edit.SpeedPoint, len(rates))
 		for i, rate := range rates {
 			d.points[i] = edit.SpeedPoint{At: float64(i) / float64(len(rates)-1), Rate: rate}
 		}
 	}
-	ui.Div(c, layout.H(84), layout.Fill()).Bg(panelAlt).Radius(5).Label("速度曲线").Paint(func(l *paint.List, r geom.Rect) {
+	ui.Div(c, layout.H(84), layout.Fill()).Bg(panelAlt).Radius(5).Label(tr("速度曲线")).Paint(func(l *paint.List, r geom.Rect) {
 		r = geom.R(r.X+10, r.Y+9, r.W-20, r.H-18)
 		point := func(p edit.SpeedPoint) geom.Point {
 			return geom.Pt(r.X+r.W*float32(p.At), r.Bottom()-r.H*float32(math.Log(float64(p.Rate)/10)/math.Log(100)))
@@ -107,7 +107,7 @@ func (v *View) curveSettings(c *ui.Context, item edit.Item, locked bool) {
 	})
 	for i := range d.points {
 		p := &d.points[i]
-		label := fmt.Sprintf("控制点 %d", i+1)
+		label := fmt.Sprintf(tr("控制点 %d"), i+1)
 		section(c, label, func() {
 			if i > 0 && i < len(d.points)-1 {
 				at := p.At * 100
@@ -140,13 +140,13 @@ func (v *View) curveSettings(c *ui.Context, item edit.Item, locked bool) {
 			widest = i - 1
 		}
 	}
-	button(c, "添加速度控制点", lucide.Plus, locked || len(d.points) >= 32, func() {
+	button(c, tr("添加速度控制点"), lucide.Plus, locked || len(d.points) >= 32, func() {
 		a, b := d.points[widest], d.points[widest+1]
 		d.points = slices.Insert(d.points, widest+1, edit.SpeedPoint{At: (a.At + b.At) / 2, Rate: (a.Rate + b.Rate) / 2})
 		d.preset = "custom"
 	})
-	keyValue(c, "片段时长", timecode(int(math.Ceil(float64(item.SourceSpan())/area))))
-	primary(c, "应用速度曲线", lucide.Check, locked, func() {
+	keyValue(c, tr("片段时长"), timecode(int(math.Ceil(float64(item.SourceSpan())/area))))
+	primary(c, tr("应用速度曲线"), lucide.Check, locked, func() {
 		if v.Editor.history.SetSpeedCurve(item.ID, d.points) {
 			v.Editor.edited()
 		} else {

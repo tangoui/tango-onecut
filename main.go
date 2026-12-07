@@ -11,11 +11,13 @@ import (
 	"strings"
 
 	"github.com/tangoui/tango"
+	"github.com/tangoui/tango/i18n"
 	"github.com/tangoui/tango/sys/dialog"
 	"github.com/tangoui/tango/sys/shell"
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/uihost"
 
+	"onecut/internal/apptext"
 	"onecut/internal/edit"
 	"onecut/internal/editor"
 )
@@ -27,18 +29,18 @@ const (
 
 func draftFileOptions(parent *tango.Surface, action editor.FileAction, filename string) dialog.FileOptions {
 	opts := dialog.FileOptions{Parent: parent}
-	filter := dialog.FileFilter{Name: appName + " 草稿", Patterns: []string{"*" + edit.DraftExtension}}
+	filter := dialog.FileFilter{Name: appName + apptext.Text(" 草稿"), Patterns: []string{"*" + edit.DraftExtension}}
 	switch action {
 	case editor.NewDraft:
-		opts.Title = "新建 " + filter.Name
-		opts.Filename = edit.DefaultDraftFilename
+		opts.Title = apptext.Text("新建 ") + filter.Name
+		opts.Filename = apptext.Text("未命名") + edit.DraftExtension
 		opts.CanCreateDirs = true
 	case editor.SaveDraftAs:
-		opts.Title = "另存为 " + filter.Name
+		opts.Title = apptext.Text("另存为 ") + filter.Name
 		opts.Filename = filename
 		opts.CanCreateDirs = true
 	default:
-		opts.Title = "打开 " + filter.Name
+		opts.Title = apptext.Text("打开 ") + filter.Name
 		filter.Patterns = append(filter.Patterns, "*"+edit.LegacyDraftExtension)
 	}
 	opts.Filters = []dialog.FileFilter{filter}
@@ -50,7 +52,7 @@ func mediaOpenResult(paths []string, err error) ([]string, error) {
 		return nil, nil
 	}
 	if err == nil && len(paths) == 0 {
-		err = errors.New("未收到文件，请打开文件夹并选择要导入的文件")
+		err = apptext.Error("未收到文件，请打开文件夹并选择要导入的文件")
 	}
 	return paths, err
 }
@@ -70,9 +72,9 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 		if action == editor.OpenDraft {
 			opts = draftFileOptions(surface, action, filename)
 		} else {
-			opts.Title = "导入带声音的视频"
+			opts.Title = apptext.Text("导入带声音的视频")
 			if action == editor.RelinkVideo {
-				opts.Title = "重定位素材"
+				opts.Title = apptext.Text("重定位素材")
 			}
 			opts.Filters = []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}}
 		}
@@ -87,7 +89,7 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			extension = ".mp4"
 		}
 		label := strings.ToUpper(extension[1:])
-		opts.Title = "导出 " + label
+		opts.Title = apptext.Text("导出 ") + label
 		opts.Filename = filename
 		opts.CanCreateDirs = true
 		opts.Filters = []dialog.FileFilter{{Name: label, Patterns: []string{"*" + extension}}}
@@ -96,9 +98,9 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path += extension
 		}
 	case editor.ImportSticker, editor.RelinkSticker:
-		opts.Title = "导入贴纸"
+		opts.Title = apptext.Text("导入贴纸")
 		if action == editor.RelinkSticker {
-			opts.Title = "重定位贴纸"
+			opts.Title = apptext.Text("重定位贴纸")
 		}
 		opts.Filters = []dialog.FileFilter{{Name: "图片与动图", Patterns: []string{"*.png", "*.gif", "*.apng", "*.webp"}}}
 		var paths []string
@@ -107,9 +109,9 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ImportBackgroundImage, editor.ImportCoverImage:
-		opts.Title = "导入背景图片"
+		opts.Title = apptext.Text("导入背景图片")
 		if action == editor.ImportCoverImage {
-			opts.Title = "导入封面图片"
+			opts.Title = apptext.Text("导入封面图片")
 		}
 		opts.Filters = []dialog.FileFilter{{Name: "图片", Patterns: []string{"*.jpg", "*.jpeg", "*.png"}}}
 		paths, openErr := dialog.Open(app, opts)
@@ -118,7 +120,7 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ImportMusic:
-		opts.Title = "导入配乐"
+		opts.Title = apptext.Text("导入配乐")
 		opts.Filters = []dialog.FileFilter{{Name: "音频", Patterns: []string{"*.wav", "*.mp3", "*.m4a", "*.aac"}}}
 		var paths []string
 		paths, err = dialog.Open(app, opts)
@@ -126,7 +128,7 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ImportGradeLUT:
-		opts.Title = "导入 3D LUT"
+		opts.Title = apptext.Text("导入 3D LUT")
 		opts.Filters = []dialog.FileFilter{{Name: "3D LUT", Patterns: []string{"*.cube"}}}
 		paths, openErr := dialog.Open(app, opts)
 		err = openErr
@@ -134,7 +136,7 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ImportSubtitles:
-		opts.Title = "导入字幕"
+		opts.Title = apptext.Text("导入字幕")
 		opts.Filters = []dialog.FileFilter{{Name: "字幕与歌词", Patterns: []string{"*.srt", "*.lrc"}}}
 		paths, openErr := dialog.Open(app, opts)
 		err = openErr
@@ -142,7 +144,7 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ImportSpeechModel:
-		opts.Title = "导入 Whisper 模型清单"
+		opts.Title = apptext.Text("导入 Whisper 模型清单")
 		opts.Filters = []dialog.FileFilter{{Name: "JSON 模型清单", Patterns: []string{"*.json"}}}
 		var paths []string
 		paths, err = dialog.Open(app, opts)
@@ -150,7 +152,7 @@ func pickFile(app *tango.App, surface *tango.Surface, filename string, action ed
 			path = paths[0]
 		}
 	case editor.ExportSubtitles:
-		opts.Title = "导出 SRT"
+		opts.Title = apptext.Text("导出 SRT")
 		opts.Filename = filename
 		opts.Filters = []dialog.FileFilter{{Name: "SubRip 字幕", Patterns: []string{"*.srt"}}}
 		path, err = dialog.Save(app, opts)
@@ -198,6 +200,7 @@ func main() {
 		_ = os.Setenv("TANGO_RENDERER", "gpu")
 	}
 	recentPath := prepareDraftStorage()
+	languagePath, language := prepareLanguage()
 	quit := true
 	app := tango.New(tango.Options{Name: appName, ID: appID, QuitOnLastClose: &quit})
 	controller := editor.NewController()
@@ -206,10 +209,17 @@ func main() {
 	controller.EnableWindowPreview()
 	defer controller.Close()
 	app.OnReady(func() {
-		view := &editor.View{Editor: controller, RecentPath: recentPath, RevealDraft: func(path string) error { return shell.RevealPath(app, path) }}
+		customCaption := runtime.GOOS == "windows" || runtime.GOOS == "linux"
+		var appearance tango.Appearance
+		if customCaption {
+			appearance.TitleBar = tango.TitleBarHidden
+		}
+		view := &editor.View{Editor: controller, CustomCaption: customCaption, RecentPath: recentPath, Language: language,
+			SaveLanguage: func(choice string) error { return apptext.SavePreference(languagePath, choice) },
+			RevealDraft:  func(path string) error { return shell.RevealPath(app, path) }}
 		runner, surface, err := uihost.Open(app, uihost.Options{Surface: tango.SurfaceOptions{
 			Title: appName, Width: 1160, Height: 760, MinWidth: 850, MinHeight: 560,
-			Resizable: true, Centered: true, AcceptFiles: true,
+			Resizable: true, Centered: true, AcceptFiles: true, Appearance: appearance,
 		}}, view.Page, ui.RunnerOptions{Theme: editor.Theme()})
 		if err != nil {
 			log.Print(err)
@@ -223,7 +233,7 @@ func main() {
 				var err error
 				if action == editor.ImportVideo {
 					paths, err = dialog.Open(app, dialog.FileOptions{
-						Parent: surface, Title: "导入带声音的视频", Multiple: true,
+						Parent: surface, Title: apptext.Text("导入带声音的视频"), Multiple: true,
 						Filters: []dialog.FileFilter{{Name: "视频", Patterns: []string{"*.mp4", "*.mov"}}},
 					})
 					paths, err = mediaOpenResult(paths, err)
@@ -238,6 +248,11 @@ func main() {
 			}()
 		}
 		controller.SetWake(runner.Invalidate)
+		stop := i18n.OnChange(func(string) { runner.Invalidate() })
+		surface.OnClosed(stop)
+		if runtime.GOOS == "linux" {
+			surface.OnFocused(i18n.Refresh)
+		}
 		for key, action := range map[string]func(){
 			"CmdOrCtrl+B":       controller.Split,
 			"CmdOrCtrl+C":       view.CopyClip,

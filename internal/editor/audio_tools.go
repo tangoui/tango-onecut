@@ -13,6 +13,8 @@ import (
 	"sort"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 type audioToolJob struct {
@@ -38,7 +40,7 @@ func (c *Controller) startAudioTool(item edit.Item, strength int) {
 	}
 	path := c.audio[item.Asset]
 	if path == "" {
-		c.SetError(errors.New("音频还在准备中"))
+		c.SetError(apptext.Error("音频还在准备中"))
 		return
 	}
 	asset, _ := c.Project().Asset(item.Asset)
@@ -101,7 +103,7 @@ func (c *Controller) pollAudioTool() {
 	item, _ := p.Item(job.item.ID)
 	asset, _ := p.Asset(job.asset.ID)
 	if c.history == nil || item != job.item || asset != job.asset {
-		c.SetError(errors.New("片段已改动，请重新处理音频"))
+		c.SetError(apptext.Error("片段已改动，请重新处理音频"))
 		return
 	}
 	if job.strength > 0 {

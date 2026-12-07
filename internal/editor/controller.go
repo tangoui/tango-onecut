@@ -17,6 +17,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 type request struct {
@@ -216,7 +218,7 @@ func (c *Controller) SetError(err error) {
 func (c *Controller) NewDraft(path string) error {
 	p := edit.New(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	if err := edit.Create(path, p); err != nil {
-		return fmt.Errorf("新建草稿: %w", err)
+		return apptext.Errorf("新建草稿: %w", err)
 	}
 	c.open(path, p)
 	return nil
@@ -261,7 +263,7 @@ func (c *Controller) ImportVideos(paths []string) error {
 		return nil
 	}
 	if c.history == nil {
-		return errors.New("请先新建草稿")
+		return apptext.Error("请先新建草稿")
 	}
 	assets := make([]edit.Asset, 0, len(paths))
 	for _, path := range paths {
@@ -281,7 +283,7 @@ func (c *Controller) ImportVideos(paths []string) error {
 
 func (c *Controller) Save() error {
 	if c.history == nil {
-		return errors.New("没有打开的草稿")
+		return apptext.Error("没有打开的草稿")
 	}
 	if err := edit.Save(c.path, c.Project()); err != nil {
 		return err
@@ -292,7 +294,7 @@ func (c *Controller) Save() error {
 
 func (c *Controller) saveDraftAs(path string) error {
 	if c.history == nil {
-		return errors.New("没有打开的草稿")
+		return apptext.Error("没有打开的草稿")
 	}
 	if _, err := os.Lstat(path + ".bak"); err == nil {
 		return os.ErrExist
@@ -445,7 +447,7 @@ func (c *Controller) Relink(asset int, path string) error {
 	p := c.Project()
 	old, ok := p.Asset(asset)
 	if !ok {
-		return errors.New("草稿中没有此素材")
+		return apptext.Error("草稿中没有此素材")
 	}
 	for _, item := range p.Items {
 		if item.Asset == asset && p.Track(item.Track).Locked {
@@ -466,7 +468,7 @@ func (c *Controller) Relink(asset int, path string) error {
 		replacement = assets[0]
 	}
 	if !c.history.RelinkAsset(old.ID, replacement) {
-		return errors.New("替换素材无法覆盖原有片段")
+		return apptext.Error("替换素材无法覆盖原有片段")
 	}
 	c.edited()
 	return nil
@@ -501,7 +503,7 @@ func (c *Controller) updateCaptionStatus(before []edit.Caption) {
 	}
 	c.aiStatus = "当前草稿无字幕"
 	if len(after) > 0 {
-		c.aiStatus = fmt.Sprintf("当前草稿有 %d 条字幕", len(after))
+		c.aiStatus = fmt.Sprintf(tr("当前草稿有 %d 条字幕"), len(after))
 	}
 }
 
@@ -818,7 +820,7 @@ func (c *Controller) Poll() {
 	}
 	if path := c.previewPath.Load(); path != nil && *path != c.shownPreviewPath {
 		c.shownPreviewPath = *path
-		c.Status = "预览渲染 · " + *path
+		c.Status = tr("预览渲染 · ") + *path
 	}
 	if pending := c.mixing; pending != nil {
 		select {
@@ -848,9 +850,9 @@ func (c *Controller) Poll() {
 			case errors.Is(job.err, context.Canceled):
 				c.Status = "导出已取消"
 			case job.err != nil:
-				c.Status = "导出失败 · " + job.err.Error()
+				c.Status = tr("导出失败 · ") + job.err.Error()
 			default:
-				c.Status = "已导出 " + filepath.Base(job.path)
+				c.Status = tr("已导出 ") + filepath.Base(job.path)
 			}
 		default:
 		}
@@ -906,7 +908,7 @@ func (c *Controller) setTypography(item edit.Item, style edit.Style, label strin
 	} else {
 		c.needPicture()
 		if speed != item.Speed() || look != item.Look || typography != item.Type || label != item.Text || style != item.Appearance() {
-			c.SetError(errors.New("不能应用此设置，请检查裁剪范围、片段重叠或轨道锁定"))
+			c.SetError(apptext.Error("不能应用此设置，请检查裁剪范围、片段重叠或轨道锁定"))
 		}
 	}
 }
@@ -936,7 +938,7 @@ func (c *Controller) AddEffect(kind string) {
 		c.Select(id)
 		c.edited()
 	} else {
-		c.SetError(errors.New("当前播放头位置没有可用的特效轨"))
+		c.SetError(apptext.Error("当前播放头位置没有可用的特效轨"))
 	}
 }
 
@@ -957,7 +959,7 @@ func (c *Controller) addStyledOverlay(kind edit.ItemKind, label string, typograp
 
 func (c *Controller) AddSticker(path string) error {
 	if c.history == nil {
-		return errors.New("请先新建草稿")
+		return apptext.Error("请先新建草稿")
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -968,7 +970,7 @@ func (c *Controller) AddSticker(path string) error {
 	}
 	id, ok := c.history.AddSticker(abs, c.Head)
 	if !ok {
-		return errors.New("当前位置没有可用的贴纸轨或素材数量已达上限")
+		return apptext.Error("当前位置没有可用的贴纸轨或素材数量已达上限")
 	}
 	c.Select(id)
 	c.edited()
@@ -981,11 +983,11 @@ func (c *Controller) AddMusic(path string) error {
 		return err
 	}
 	if c.history == nil {
-		return errors.New("请先新建草稿")
+		return apptext.Error("请先新建草稿")
 	}
 	id, ok := c.history.AddMusic(a, c.Head)
 	if !ok {
-		return errors.New("当前位置没有足够的副轨空间")
+		return apptext.Error("当前位置没有足够的副轨空间")
 	}
 	c.Select(id)
 	c.edited()

@@ -41,6 +41,41 @@ export MACOSX_DEPLOYMENT_TARGET=26.0 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH=
 export PKG_CONFIG_SYSROOT_DIR="$ff/prefix"
 export CGO_LDFLAGS="-Wl,-rpath,@executable_path/../Frameworks"
+
+# Check the staged libraries themselves. An older prefix can have the same
+# dylib versions but lack encoders and muxers enabled by build-ffmpeg.sh.
+verify_dir=$(mktemp -d)
+trap 'rm -rf "$verify_dir"' EXIT
+clang -I"$prefix/include" -x c - -x none \
+    "$contents/Frameworks/libavcodec.62.dylib" "$contents/Frameworks/libavformat.62.dylib" \
+    -Wl,-rpath,"$contents/Frameworks" -o "$verify_dir/verify-ffmpeg" <<'EOF'
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <stdio.h>
+
+int main(void) {
+    const char *encoders[] = {"h264_videotoolbox", "hevc_videotoolbox", "aac", "pcm_s16le"};
+    const char *muxers[] = {"mp4", "mov", "ipod", "wav"};
+    int missing = 0;
+    for (size_t i = 0; i < sizeof encoders / sizeof *encoders; i++) {
+        if (!avcodec_find_encoder_by_name(encoders[i])) {
+            fprintf(stderr, "Staged FFmpeg is missing encoder %s\n", encoders[i]);
+            missing = 1;
+        }
+    }
+    for (size_t i = 0; i < sizeof muxers / sizeof *muxers; i++) {
+        if (!av_guess_format(muxers[i], NULL, NULL)) {
+            fprintf(stderr, "Staged FFmpeg is missing muxer %s\n", muxers[i]);
+            missing = 1;
+        }
+    }
+    return missing;
+}
+EOF
+(unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES; "$verify_dir/verify-ffmpeg") || {
+    echo 'Rebuild the macOS FFmpeg prefix with scripts/rc/build-ffmpeg.sh.' >&2
+    exit 1
+}
 go -C "$repo" build -tags tango_release -trimpath -buildvcs=false -o "$mac/onecut" .
 
 plist="$contents/Info.plist"
