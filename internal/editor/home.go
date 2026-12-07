@@ -22,6 +22,7 @@ import (
 	"github.com/tangoui/tango/ui/layout"
 	"github.com/tangoui/tango/ui/paint"
 
+	"onecut/internal/appupdate"
 	"onecut/internal/edit"
 )
 
@@ -140,9 +141,10 @@ func (v *View) home(c *ui.Context) {
 			homeNav(c, tr("回收站"), lucide.Trash2, v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, true })
 			ui.Spacer(c)
 			v.languageSelect(c, 138)
+			button(c, tr("检查更新"), lucide.Download, false, func() { v.startUpdate(false) })
 			ui.Column(c, func() {
 				ui.Text(c, tr("导出不带水印")).Size(12).Strong()
-				ui.Text(c, tr("本地候选 0.1.0")).Size(11).Color(muted)
+				ui.Text(c, "OneCut "+appupdate.Version).Size(11).Color(muted)
 			}, layout.Pad(12), layout.Gap(5)).Bg(panelAlt).Radius(10)
 		}, layout.W(220), layout.PadVH(18, 12), layout.Gap(4)))
 		ui.Scroll(c, func() {

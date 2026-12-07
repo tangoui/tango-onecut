@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -214,14 +215,17 @@ func main() {
 		if customCaption {
 			appearance.TitleBar = tango.TitleBarHidden
 		}
-		view := &editor.View{Editor: controller, CustomCaption: customCaption, RecentPath: recentPath, Language: language,
-			SaveLanguage: func(choice string) error { return apptext.SavePreference(languagePath, choice) },
-			RevealDraft:  func(path string) error { return shell.RevealPath(app, path) }}
+		updateCtx, stopUpdates := context.WithCancel(context.Background())
+		view := &editor.View{UpdateContext: updateCtx, Editor: controller, CustomCaption: customCaption, RecentPath: recentPath, Language: language,
+			SaveLanguage:  func(choice string) error { return apptext.SavePreference(languagePath, choice) },
+			OpenInstaller: func(path string) error { return shell.OpenPath(app, path) },
+			RevealDraft:   func(path string) error { return shell.RevealPath(app, path) }}
 		runner, surface, err := uihost.Open(app, uihost.Options{Surface: tango.SurfaceOptions{
 			Title: appName, Width: 1160, Height: 760, MinWidth: 850, MinHeight: 560,
 			Resizable: true, Centered: true, AcceptFiles: true, Appearance: appearance,
 		}}, view.Page, ui.RunnerOptions{Theme: editor.Theme()})
 		if err != nil {
+			stopUpdates()
 			log.Print(err)
 			app.Quit()
 			return
@@ -250,6 +254,7 @@ func main() {
 		controller.SetWake(runner.Invalidate)
 		stop := i18n.OnChange(func(string) { runner.Invalidate() })
 		surface.OnClosed(stop)
+		surface.OnClosed(stopUpdates)
 		if runtime.GOOS == "linux" {
 			surface.OnFocused(i18n.Refresh)
 		}

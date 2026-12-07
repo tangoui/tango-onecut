@@ -3,6 +3,7 @@
 package editor
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"path/filepath"
@@ -39,6 +40,8 @@ const (
 )
 
 type View struct {
+	UpdateContext       context.Context
+	update              updateDialog
 	CustomCaption       bool
 	Editor              *Controller
 	Pick                func(FileAction) (string, error)
@@ -56,6 +59,7 @@ type View struct {
 	draftsOnly          bool
 	trashOnly           bool
 	draftAction         draftCardAction
+	OpenInstaller       func(string) error
 	RevealDraft         func(string) error
 	draftSearch         string
 	draftSort           string

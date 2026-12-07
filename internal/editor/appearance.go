@@ -65,6 +65,7 @@ func adjustment(c *ui.Context, label string, value *int, low, high int) {
 }
 
 func (v *View) dialogs(c *ui.Context) {
+	v.updateDialog(c)
 	v.captionShiftDialog(c)
 	v.fillerDialog(c)
 	d, e := &v.transitionUI, v.Editor

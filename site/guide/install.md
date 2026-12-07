@@ -35,6 +35,10 @@ sudo apt install ./onecut_0.1.0_amd64.deb
 
 APT 需要能找到 Ubuntu 24.04 的依赖。安装完成后，从应用菜单打开 OneCut，或在终端运行 `onecut`。
 
+## 检查更新 {#updates}
+
+在首页左侧点击「检查更新」即可查看 GitHub 上最新的正式版。找到新版本后，点击「下载更新」，OneCut 会按当前系统和处理器下载对应安装包，并核对文件大小及 SHA-256。保存草稿后点击「打开安装包」。macOS 在磁盘映像中替换应用，Windows 退出旧版后解压 ZIP，Ubuntu 使用软件安装器或 APT 安装 DEB。首次从早期候选版升级时，请从 GitHub Releases 手动安装带有此入口的版本。
+
 ## 卸载 {#uninstall}
 
 macOS 可以移除 `OneCut.app`，Windows 可以删除解压目录，Ubuntu 使用 `sudo apt remove onecut`。草稿和素材保存在你选的工作目录，搬迁方法见[常见问题](/faq)。

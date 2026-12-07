@@ -35,6 +35,10 @@ sudo apt install ./onecut_0.1.0_amd64.deb
 
 APT needs access to the Ubuntu 24.04 dependencies. Launch OneCut from the application menu or run `onecut` from a terminal.
 
+## Check for updates {#updates}
+
+Choose **Check for updates** on the home sidebar to look for the latest stable GitHub release. Select **Download update** to fetch the installer for your operating system and processor. OneCut verifies its size and SHA-256 digest. Save your draft, then select **Open installer**. On macOS, replace the app from the disk image. On Windows, close the old version and extract the ZIP. On Ubuntu, install the DEB with the package installer or APT. For the first upgrade from an older candidate, install a build containing this feature from GitHub Releases.
+
 ## Uninstall {#uninstall}
 
 Remove `OneCut.app` on macOS, delete the extracted folder on Windows, or run `sudo apt remove onecut` on Ubuntu. Drafts and media live in the working folder you chose. See the [FAQ](/en/faq#move-media) for moving them.
