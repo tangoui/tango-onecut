@@ -18,19 +18,29 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+
+LangString CheckFailed ${LANG_ENGLISH} "Unable to check whether OneCut is running."
+LangString CheckFailed ${LANG_SIMPCHINESE} "无法确认 OneCut 是否正在运行。"
+LangString CloseApp ${LANG_ENGLISH} "OneCut is running. Save your draft, close OneCut, then choose Retry."
+LangString CloseApp ${LANG_SIMPCHINESE} "OneCut 正在运行。请保存草稿并关闭 OneCut，然后选择“重试”。"
+LangString DesktopShortcut ${LANG_ENGLISH} "Desktop shortcut"
+LangString DesktopShortcut ${LANG_SIMPCHINESE} "桌面快捷方式"
 
 !macro RequireClosed prefix
 Function ${prefix}RequireClosed
+check:
     nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /FI "IMAGENAME eq OneCut.exe" /FO CSV /NH'
     Pop $0
     Pop $1
-    StrCmp $0 0 +4
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Unable to check whether OneCut is running." /SD IDOK
+    StrCmp $0 0 listed
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(CheckFailed)" /SD IDOK
     SetErrorLevel 2
     Abort
+listed:
     StrCpy $1 $1 12
     StrCmp $1 '"OneCut.exe"' 0 done
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Close OneCut before continuing. Then run this installer again." /SD IDOK
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseApp)" /SD IDCANCEL IDRETRY check
     SetErrorLevel 2
     Abort
 done:
@@ -74,7 +84,7 @@ Section "OneCut"
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 SectionEnd
 
-Section /o "Desktop shortcut"
+Section /o "$(DesktopShortcut)"
     CreateShortCut "$DESKTOP\OneCut.lnk" "$INSTDIR\onecut.exe"
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "DesktopShortcut" 1
 SectionEnd
