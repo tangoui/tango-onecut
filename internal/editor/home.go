@@ -135,14 +135,6 @@ func (v *View) home(c *ui.Context) {
 	drafts := v.recentDrafts()
 	ui.Row(c, func() {
 		lineRight(ui.Column(c, func() {
-			ui.Row(c, func() {
-				brandMark(c, 30)
-				ui.Column(c, func() {
-					ui.Text(c, AppName).FontFamily(displayFont).Size(20).Strong()
-					ui.Text(c, tr("本地视频剪辑")).Size(11).Color(muted)
-				})
-			}, layout.PadVH(0, 6), layout.Gap(10), layout.Middle())
-			ui.Div(c, layout.H(16))
 			homeNav(c, tr("首页"), lucide.House, !v.draftsOnly && !v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, false })
 			homeNav(c, tr("我的草稿"), lucide.FolderOpen, v.draftsOnly, func() { v.draftsOnly, v.trashOnly = true, false })
 			homeNav(c, tr("回收站"), lucide.Trash2, v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, true })
