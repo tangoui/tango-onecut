@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowDownToLine, ArrowRight, AudioLines, Clapperboard, ScanLine, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 import { useData, withBase } from 'vitepress'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 const { page, lang, theme } = useData()
 const english = computed(() => lang.value === 'en')
@@ -22,20 +22,21 @@ const comparison = [
   { zh: ['断网使用', '安装包和模型备齐后可离线剪辑、识别和导出', '依赖服务端的功能需要连网'], en: ['Offline use', 'Edit, transcribe, and export once the app and models are installed', 'Server-dependent features require a connection'] },
   { zh: ['成片', '导出不加水印', '水印规则取决于服务和套餐'], en: ['Exports', 'No added watermark', 'Watermark policies vary by service and plan'] },
 ]
+const views = [
+  { file: 'editor', zh: '剪辑', en: 'Timeline', altZh: '多轨草稿中的视频、音频与字幕', altEn: 'Video, audio and captions arranged on the editor timeline' },
+  { file: 'effects', zh: '画面效果', en: 'Effects', altZh: '编辑器中的画面效果及预览', altEn: 'Picture effects and the preview in the editor' },
+  { file: 'export', zh: '导出', en: 'Export', altZh: '带封面预览和编码设置的导出面板', altEn: 'Export panel with cover preview and encoder settings' },
+]
+const selected = ref(0)
+const current = computed(() => views[selected.value])
 const copy = computed(() => english.value ? {
-  positioning: 'Free, open-source, local video editing', download: 'Download OneCut', start: 'Get started',
-  openImage: 'View the full editor screenshot', imageTitle: 'OneCut editor', imageDetails: 'Media · Preview · Multitrack timeline',
-  alt: 'OneCut editor with imported media on the left, a person cutout and title in the preview, and video, audio, text, and caption tracks below.',
-  guides: 'Feature guides', why: 'Why choose OneCut?',
-  intro: 'Edit on macOS, Windows, or Ubuntu without signing in or adding a watermark. Captions, lyrics, and person cutouts run on your device. Once the models are installed, you can work offline.',
-  comparison: 'How OneCut compares with online editors', topic: 'Feature', online: 'Online editors',
+  headline: ['Your timeline.', 'Your machine.'], intro: 'An open-source video editor for multitrack cuts, color and captions. Your footage stays on your device.',
+  start: 'Make your first cut', install: 'Installation guide', preview: 'Explore the editor', guides: 'Editing guides',
+  privacy: 'Working offline', comparison: 'Compare with online editors', topic: 'Feature', online: 'Online editors',
 } : {
-  positioning: '开源、免费、本地的视频剪辑', download: '下载 OneCut', start: '开始使用',
-  openImage: '查看完整编辑器截图', imageTitle: 'OneCut 编辑器', imageDetails: '素材 · 预览 · 多轨时间线',
-  alt: 'OneCut 编辑器，左侧是素材区，中间是带有人像抠像和标题的播放器，下方是视频、音频、文字和字幕轨。',
-  guides: '功能指南', why: '为什么选择 OneCut',
-  intro: '在 macOS、Windows 或 Ubuntu 上剪辑。不用登录，成片没有水印。字幕、歌词和抠像等 AI 工作都留在本机，备齐模型后断网也能用。',
-  comparison: '和在线剪辑工具的区别', topic: '项目', online: '在线剪辑工具',
+  headline: ['从第一刀，', '到最后一帧。'], intro: 'OneCut 是一款开源视频剪辑软件。多轨剪辑、调色和字幕识别，都在你的电脑上完成。',
+  start: '剪出第一条视频', install: '安装指南', preview: '编辑器实景', guides: '剪辑指南',
+  privacy: '离线剪辑', comparison: '与在线剪辑工具对照', topic: '项目', online: '在线剪辑工具',
 })
 const language = computed(() => english.value ? 'en' : 'zh')
 </script>
@@ -43,25 +44,25 @@ const language = computed(() => english.value ? 'en' : 'zh')
 <template>
   <div class="onecut-home">
     <section class="onecut-hero" aria-labelledby="onecut-title">
-      <div class="onecut-shell">
+      <div class="onecut-shell hero-layout">
         <div class="onecut-hero-copy">
-          <h1 id="onecut-title">OneCut<span>.</span></h1>
-          <p class="onecut-positioning">{{ copy.positioning }}</p>
+          <div class="wordmark"><img :src="withBase('/icon.png')" width="34" height="34" alt="">OneCut</div>
+          <h1 id="onecut-title"><span v-for="line in copy.headline" :key="line">{{ line }}</span></h1>
+          <p class="onecut-intro">{{ copy.intro }}</p>
           <div class="onecut-actions">
-            <a class="onecut-button onecut-button-primary" :href="guide('install')">
-              <ArrowDownToLine :size="17" aria-hidden="true" /> {{ copy.download }}
-            </a>
-            <a class="onecut-button" :href="guide('first-video')">
-              {{ copy.start }} <ArrowRight :size="17" aria-hidden="true" />
-            </a>
+            <a class="onecut-button onecut-button-primary" :href="guide('first-video')">{{ copy.start }} <ArrowRight :size="17" /></a>
+            <a class="onecut-button" :href="guide('install')">{{ copy.install }}</a>
           </div>
-          <p class="onecut-platforms">macOS <span>·</span> Windows <span>·</span> Ubuntu</p>
+          <p class="onecut-platforms">macOS <span> / </span> Windows <span> / </span> Ubuntu</p>
         </div>
         <figure class="onecut-preview">
-          <a :href="withBase('/images/onecut-editor.webp')" :aria-label="copy.openImage">
-            <img :src="withBase('/images/onecut-editor.webp')" width="1160" height="700" fetchpriority="high" :alt="copy.alt">
+          <figcaption><span>{{ copy.preview }}</span><span class="frame-count">0{{ selected + 1 }} / 03</span></figcaption>
+          <a class="preview-image" :href="withBase(`/images/onecut-${current.file}.webp`)">
+            <img :src="withBase(`/images/onecut-${current.file}.webp`)" width="1160" height="700" fetchpriority="high" :alt="english ? current.altEn : current.altZh">
           </a>
-          <figcaption>{{ copy.imageTitle }} <span>{{ copy.imageDetails }}</span></figcaption>
+          <div class="preview-tabs" role="group" :aria-label="copy.preview">
+            <button v-for="(view, i) in views" :key="view.file" type="button" :aria-pressed="selected === i" @click="selected = i">{{ view[language] }}</button>
+          </div>
         </figure>
       </div>
     </section>
@@ -80,10 +81,10 @@ const language = computed(() => english.value ? 'en' : 'zh')
 
     <section class="onecut-local" aria-labelledby="onecut-why">
       <div class="onecut-section onecut-shell">
-        <h2 id="onecut-why">{{ copy.why }}</h2>
-        <p class="onecut-intro">{{ copy.intro }}</p>
+        <h2 id="onecut-why">{{ copy.privacy }}</h2>
+        <details><summary>{{ copy.comparison }}</summary>
         <table class="onecut-comparison">
-          <caption>{{ copy.comparison }}</caption>
+
           <thead><tr><th scope="col">{{ copy.topic }}</th><th scope="col">OneCut</th><th scope="col">{{ copy.online }}</th></tr></thead>
           <tbody>
             <tr v-for="row in comparison" :key="row.en[0]">
@@ -91,6 +92,7 @@ const language = computed(() => english.value ? 'en' : 'zh')
             </tr>
           </tbody>
         </table>
+        </details>
       </div>
     </section>
 

@@ -91,95 +91,42 @@
 
 .onecut-home { color: var(--vp-c-text-1); }
 .VPHome:has(.onecut-home) { margin-bottom: 0; }
-.onecut-shell { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
-.onecut-hero {
-  position: relative;
-  isolation: isolate;
-  background: var(--oc-hero);
-  border-bottom: 1px solid var(--vp-c-divider);
-  text-align: center;
-}
-.onecut-hero-copy { position: relative; padding-top: 35px; }
-.onecut-hero h1 {
-  font-size: 96px;
-  line-height: 1;
-  letter-spacing: 0;
-  font-weight: 800;
-}
-.onecut-hero h1 span { color: var(--oc-accent); }
-.onecut-positioning { margin-top: 17px; font-size: 27px; font-weight: 650; line-height: 1.4; }
-.onecut-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 11px; margin-top: 26px; }
-.onecut-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--vp-c-border);
-  border-radius: 7px;
-  background: var(--oc-card);
-  font-size: 14px;
-  font-weight: 650;
-  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
-}
-.onecut-button:hover { border-color: var(--oc-accent); transform: translateY(-2px); }
-.onecut-button-primary { color: #231b0d; background: var(--oc-action); border-color: #cf931c; }
-.onecut-button-primary:hover { color: #231b0d; background: var(--oc-action-hover); }
-.onecut-platforms { margin-top: 14px; color: var(--vp-c-text-2); font-size: 13px; font-weight: 550; }
-.onecut-platforms span { padding-inline: 3px; color: var(--oc-accent); }
-
-.onecut-preview {
-  width: min(100%, clamp(540px, calc(150svh - 630px), 810px));
-  margin: 26px auto 0;
-}
-.onecut-preview a {
-  display: block;
-  overflow: hidden;
-  border: 1px solid #42444a;
-  border-radius: 8px;
-  background: #111215;
-  box-shadow: 0 14px 36px var(--oc-shadow);
-}
-.onecut-preview img { display: block; width: 100%; height: auto; }
-.onecut-preview figcaption {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0 15px;
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  text-align: left;
-}
-.onecut-preview figcaption span { color: var(--vp-c-text-3); text-align: right; }
-
-.onecut-section { padding-block: 56px 64px; }
-.onecut-section h2 { margin-bottom: 25px; font-size: 33px; font-weight: 750; line-height: 1.3; }
-.onecut-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.onecut-feature {
-  position: relative;
-  display: block;
-  padding: 20px 22px 22px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--oc-card);
-  transition: border-color 160ms ease, transform 160ms ease;
-}
-.onecut-feature:hover { transform: translateY(-2px); border-color: var(--oc-accent); }
-.onecut-feature-icon { margin-bottom: 13px; color: var(--oc-accent); }
-.onecut-feature-arrow {
-  position: absolute;
-  inset: 23px 22px auto auto;
-  color: var(--vp-c-text-3);
-  transition: color 160ms ease, transform 160ms ease;
-}
-.onecut-feature:hover .onecut-feature-arrow { color: var(--oc-accent); transform: translateX(3px); }
-.onecut-feature h3 { font-size: 17px; font-weight: 720; }
-.onecut-feature p { margin-top: 5px; color: var(--vp-c-text-2); font-size: 14px; line-height: 1.7; }
-
-.onecut-local { background: var(--vp-c-bg-alt); border-block: 1px solid var(--vp-c-divider); }
-.onecut-local h2 { margin-bottom: 12px; }
-.onecut-intro { max-width: 49em; color: var(--vp-c-text-2); line-height: 1.8; }
+/* The preview is a screening surface in both site themes. */
+.onecut-shell { width: min(1240px, calc(100% - 72px)); margin-inline: auto; }
+.onecut-hero { background: #12151a; color: #faf9f5; }
+.hero-layout { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.4fr); align-items: center; gap: clamp(28px,4vw,70px); padding-block: clamp(48px,6vw,90px); }
+.wordmark { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 720; letter-spacing: -.045em; }
+.onecut-hero h1 { margin-block: 24px 18px; font-size: clamp(44px,4.85vw,74px); line-height: 1.14; font-weight: 780; letter-spacing: -.055em; }
+.onecut-hero h1 span { display: block; }
+.onecut-intro { max-width: 36em; line-height: 1.8; font-size: 16px; color: #c1c6cd; }
+.onecut-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+.onecut-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding-inline: 17px; border: 1px solid #52575e; border-radius: 8px; color: #f5f5f1; font-size: 14px; font-weight: 650; }
+.onecut-button:hover { background: #34383e; }
+.onecut-button-primary { color: #241a09; background: #ffc34d; border-color: transparent; }
+.onecut-button-primary:hover { background: #ffd580; }
+.onecut-platforms { margin-top: 18px; color: #b4bbc5; font: 12px/1.5 var(--vp-font-family-mono); }
+.onecut-platforms span { color: #777e89; padding-inline: 3px; }
+.onecut-preview { min-width: 0; overflow: hidden; border-radius: 14px; border: 1px solid #3a404a; background: #1c2026; box-shadow: 0 22px 55px #0005; }
+.onecut-preview figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; font-size: 12px; color: #dce0e5; }
+.frame-count { font: 11px/1.5 var(--vp-font-family-mono); color: #acb4be; }
+.preview-image { display: grid; place-items: center; aspect-ratio: 16 / 10; background: #0b0d10; }
+.preview-image img { display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.preview-tabs { display: flex; border-top: 1px solid #363c44; }
+.preview-tabs button { flex: 1; cursor: pointer; min-height: 43px; color: #c5cad2; font-size: 13px; border-top: 2px solid transparent; }
+.preview-tabs button:hover { background: #282d34; }
+.preview-tabs button[aria-pressed=true] { color: #ffcb66; border-color: #ffc34d; background: #25292e; }
+.onecut-section { padding-block: 48px; }
+.onecut-section h2 { font-size: clamp(26px,3vw,40px); font-weight: 740; line-height: 1.3; letter-spacing: -.035em; }
+.onecut-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 0 34px; margin-top: 26px; }
+.onecut-feature { position: relative; padding: 22px 24px 22px 0; border-top: 1px solid var(--vp-c-border); }
+.onecut-feature-icon { color: var(--oc-accent); margin-bottom: 12px; }
+.onecut-feature-arrow { position: absolute; top: 25px; right: 2px; color: var(--vp-c-text-3); }
+.onecut-feature:hover h3, .onecut-feature:hover .onecut-feature-arrow { color: var(--oc-accent); }
+.onecut-feature h3 { font-size: 19px; font-weight: 700; }
+.onecut-feature p { margin-top: 7px; line-height: 1.7; font-size: 14px; color: var(--vp-c-text-2); }
+.onecut-local { background: var(--vp-c-bg-soft); }
+.onecut-local summary { width: fit-content; margin-top: 14px; color: var(--vp-c-brand-1); cursor: pointer; }
+.preview-tabs button:focus-visible { outline: 2px solid #ffcb66; outline-offset: -4px; }
 .onecut-comparison { width: 100%; margin-top: 27px; border-collapse: collapse; text-align: left; font-size: 14px; }
 .onecut-comparison caption { padding-bottom: 12px; font-weight: 680; text-align: left; }
 .onecut-comparison th:first-child { width: 18%; min-width: 4em; }
@@ -192,29 +139,18 @@
 .onecut-home-meta a:hover { text-decoration: underline; }
 .onecut-home a:focus-visible { outline: 2px solid var(--oc-accent); outline-offset: 3px; }
 
-@media (max-width: 920px) {
-  .onecut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .hero-layout { grid-template-columns: 1fr; gap: 28px; }
+  .onecut-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
-
 @media (max-width: 560px) {
   .onecut-shell { width: calc(100% - 36px); }
-  .onecut-hero-copy { padding-top: 38px; }
-  .onecut-hero h1 { font-size: 69px; }
-  .onecut-positioning { margin-top: 13px; font-size: 20px; }
-  .onecut-actions { margin-top: 21px; }
-  .onecut-preview { margin-top: 25px; }
-  .onecut-preview figcaption { padding-block: 8px 12px; }
-  .onecut-section { padding-block: 33px 40px; }
-  .onecut-section h2 { margin-bottom: 18px; font-size: 26px; }
-  .onecut-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .onecut-feature { padding: 15px 16px; }
-  .onecut-feature-icon { margin-bottom: 7px; }
-  .onecut-feature-arrow { inset: 17px 16px auto auto; }
+  .hero-layout, .onecut-section { padding-block: 32px; }
+  .onecut-hero h1 { font-size: clamp(38px,10.5vw,54px); margin-block: 18px 12px; }
+  .onecut-grid { grid-template-columns: 1fr; margin-top: 16px; }
+  .onecut-feature { padding: 15px 24px 15px 38px; }
+  .onecut-feature-icon { position: absolute; top: 17px; left: 0; }
+  .onecut-feature-arrow { top: 19px; }
   .onecut-comparison { font-size: 13px; }
-  .onecut-comparison th, .onecut-comparison td { padding: 9px 8px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .onecut-home a, .onecut-feature-arrow { transition: none; }
-  .onecut-home a:hover, .onecut-feature:hover .onecut-feature-arrow { transform: none; }
+  .onecut-comparison th, .onecut-comparison td { padding: 9px 6px; }
 }
