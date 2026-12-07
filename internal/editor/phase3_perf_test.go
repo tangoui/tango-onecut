@@ -18,10 +18,19 @@ import (
 	"onecut/spike/engine"
 )
 
-type testPlayback struct{ samples int64 }
+type testPlayback struct {
+	samples int64
+	origin  time.Time
+}
 
 func (c *testPlayback) Position() int64 { return c.samples }
 func (c *testPlayback) Close()          {}
+func (c *testPlayback) TracePosition() (int64, time.Time) {
+	if c.origin.IsZero() {
+		return c.samples, time.Now()
+	}
+	return c.samples, c.origin.Add(time.Duration(c.samples) * time.Second / engine.SampleRate)
+}
 
 func performanceProject(t *testing.T, dir string) *edit.History {
 	t.Helper()
@@ -121,6 +130,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	phase11 := os.Getenv("YIJIAN_PHASE11_PERF") == "1"
 	e := NewController()
 	e.SurfacePreview = runtime.GOOS == "darwin"
+	e.EnablePlaybackTrace(os.Getenv("ONECUT_PLAYBACK_TRACE"))
 	defer e.Close()
 	clock := &testPlayback{}
 	e.startAudio = func(string, []int64) (playbackClock, error) { return clock, nil }
@@ -160,6 +170,8 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		t.Fatal("expected offscreen Tango Metal")
 	}
 	t.Logf("presentation backend: %s", backend)
+	readback := os.Getenv("ONECUT_OFFSCREEN_READBACK") != "0"
+	t.Logf("per-frame completion/readback: %t", readback)
 	if backend == "d3d11-video" || backend == "gl-video" {
 		e.EnableWindowPreview()
 	}
@@ -203,6 +215,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	const runs, frames = 3, 180
 	for run := range runs {
 		clock.samples = 0
+		clock.origin = time.Time{}
 		e.Seek(0)
 		waitFrame(t, d, func() bool { return e.PictureSeq == e.serial })
 		e.PlayPause()
@@ -211,6 +224,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 			t.Fatal(err)
 		}
 		cpu, start := processCPU(t), time.Now()
+		clock.origin = start
 		drops := 0
 		for frame := range frames {
 			target := start.Add(time.Duration(frame) * time.Second / 30)
@@ -237,11 +251,17 @@ func TestPhase3EditorPerformance(t *testing.T) {
 				render = e.PictureWork
 				present := time.Now()
 				d.Frame()
-				if err := fence(); err != nil {
-					t.Fatal(err)
+				if readback {
+					if err := fence(); err != nil {
+						t.Fatal(err)
+					}
 				}
 				tango = time.Since(present)
-				engine.PreviewDuration("present_readback", tango)
+				stage := "offscreen_render"
+				if readback {
+					stage = "present_readback"
+				}
+				engine.PreviewDuration(stage, tango)
 			}
 			late := !ready || time.Now().After(boundary)
 			if late {
@@ -255,6 +275,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 		used := processCPU(t) - cpu
 		missed += drops
 		t.Logf("run %d: dropped %d/%d, CPU %.2f%%, wall %.3fs", run+1, drops, frames, 100*float64(used)/float64(elapsed), elapsed.Seconds())
+		clock.samples = frames * frameSamples
 		e.Pause()
 	}
 	w.Flush()

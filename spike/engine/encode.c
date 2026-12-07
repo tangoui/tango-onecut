@@ -104,9 +104,10 @@ static int open_track(AVFormatContext *format, Track *t, const char *name, const
     t->stream->time_base = c->time_base;
     if (type->type == AVMEDIA_TYPE_VIDEO) {
         t->stream->avg_frame_rate = c->framerate;
-        if (opts->hevc) t->stream->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
     }
-    return avcodec_parameters_from_context(t->stream->codecpar, c);
+    rc = avcodec_parameters_from_context(t->stream->codecpar, c);
+    if (rc >= 0 && c->codec_id == AV_CODEC_ID_HEVC) t->stream->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
+    return rc;
 }
 
 static int try_video(Exporter *e, const ExportOptions *opts, const char *name, enum AVPixelFormat pixels,

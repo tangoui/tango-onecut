@@ -20,9 +20,9 @@ import (
 )
 
 type encoderProbe struct {
-	settings engine.ExportSettings
+	settings [2]engine.ExportSettings
 	done     chan struct{}
-	err      error
+	errs     [2]error
 }
 
 type exportThumbnail struct {
@@ -93,35 +93,28 @@ func (v *View) currentExportOptions() exportOptions {
 	return v.exportOptions
 }
 
-func (v *View) hevcAvailability(p edit.Project) (bool, string) {
-	o := v.exportOptions
-	o.HEVC = true
-	s, err := o.settings(p.Ratio)
-	if err != nil {
-		return false, err.Error()
-	}
+func (v *View) probeVideoCodecs(settings [2]engine.ExportSettings) *encoderProbe {
 	if probe := v.exportEncoderProbe; probe != nil {
 		select {
 		case <-probe.done:
-			if probe.settings == s {
-				if probe.err != nil {
-					return false, videoEncoderError(true, probe.err).Error()
-				}
-				return true, ""
+			if probe.settings == settings {
+				return probe
 			}
 		default:
-			return false, "正在检测 HEVC 编码器…"
+			return nil
 		}
 	}
-	probe := &encoderProbe{settings: s, done: make(chan struct{})}
+	probe := &encoderProbe{settings: settings, done: make(chan struct{})}
 	v.exportEncoderProbe = probe
 	wake := v.Editor.wake
 	go func() {
-		_, probe.err = engine.ProbeVideoEncoder(probe.settings)
+		for i, s := range probe.settings {
+			_, probe.errs[i] = engine.ProbeVideoEncoder(s)
+		}
 		close(probe.done)
 		wake()
 	}()
-	return false, "正在检测 HEVC 编码器…"
+	return nil
 }
 
 func exportSelect(c *ui.Context, label string, value *string, opts []ui.Option) {
@@ -170,6 +163,7 @@ func (v *View) exportSettings(c *ui.Context) {
 					ui.Text(c, "作品名称").Size(12).Color(secondary)
 					ui.Input(c, &v.exportName).Size(ui.Small).Layout(layout.Grow(1), layout.MinW(0)).A11yLabel("作品名称").Changed()
 				}, layout.Middle(), layout.Gap(10))
+				v.platformExportPreset(c)
 				format := string(o.Format)
 				exportSelect(c, "格式", &format, []ui.Option{
 					{Label: "视频 · MP4", Value: "mp4"}, {Label: "视频 · MOV", Value: "mov"},
@@ -184,6 +178,38 @@ func (v *View) exportSettings(c *ui.Context) {
 			}, layout.Grow(1), layout.MinW(0), layout.Gap(8))
 		}, layout.Gap(20))
 	})
+}
+
+func (v *View) platformExportPreset(c *ui.Context) {
+	presets := []struct {
+		option              ui.Option
+		short, fps, quality int
+	}{
+		{ui.Option{Label: "抖音 · 1080p30", Value: "douyin"}, 1080, 30, 0},
+		{ui.Option{Label: "B 站 · 1080p60", Value: "bilibili"}, 1080, 60, 1},
+		{ui.Option{Label: "YouTube · 4K30", Value: "youtube"}, 2160, 30, 1},
+	}
+	o := &v.exportOptions
+	current := "custom"
+	options := []ui.Option{{Label: "自定义", Value: current}}
+	for _, p := range presets {
+		options = append(options, p.option)
+		if !v.exportCustomBitrate && o.Format == exportMP4 && o.Short == p.short && o.FPS == p.fps && o.Quality == p.quality {
+			current = p.option.Value
+		}
+	}
+	selected := current
+	exportSelect(c, "预设", &selected, options)
+	if selected == current {
+		return
+	}
+	for _, p := range presets {
+		if selected == p.option.Value {
+			o.Format, o.Short, o.FPS, o.Quality = exportMP4, p.short, p.fps, p.quality
+			o.Kbps, o.HEVC, v.exportCustomBitrate = 0, false, false
+			return
+		}
+	}
 }
 
 func (v *View) coverSettings(c *ui.Context, p edit.Project) {
@@ -236,24 +262,49 @@ func (v *View) videoExportSettings(c *ui.Context, p edit.Project) bool {
 		o.Quality, _ = strconv.Atoi(quality)
 		o.Kbps = 0
 	}
-	supported, reason := v.hevcAvailability(p)
-	codec := "h264"
-	if o.HEVC {
-		codec = "hevc"
-	}
-	exportSelect(c, "编码", &codec, []ui.Option{
-		{Label: "H.264", Value: "h264"}, {Label: "HEVC (H.265)", Value: "hevc", Disabled: !supported},
-	})
-	o.HEVC = codec == "hevc"
-	if reason != "" {
-		ui.Paragraph(c, reason).Size(11).Color(secondary)
-	}
-	s, err := o.settings(p.Ratio)
-	keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", s.Width, s.Height))
+	canExport := v.videoCodecSelect(c, p.Ratio)
+	w, h := exportDimensions(p.Ratio, o.shortSide())
+	keyValue(c, "画面尺寸", fmt.Sprintf("%d×%d", w, h))
 	if len(p.Captions) != 0 {
 		ui.Checkbox(c, "将字幕烧录到画面", &o.BurnCaptions).Changed()
 	}
-	return err == nil && (!o.HEVC || supported)
+	return canExport
+}
+
+func (v *View) videoCodecSelect(c *ui.Context, ratio edit.Ratio) bool {
+	o := v.exportOptions
+	var settings [2]engine.ExportSettings
+	for i := range settings {
+		o.HEVC = i == 1
+		s, err := o.settings(ratio)
+		if err != nil {
+			keyValue(c, "编码", err.Error())
+			return false
+		}
+		settings[i] = s
+	}
+	probe := v.probeVideoCodecs(settings)
+	if probe == nil {
+		keyValue(c, "编码", "正在检测…")
+		return false
+	}
+	var available []ui.Option
+	for i, opt := range []ui.Option{{Label: "H.264", Value: "h264"}, {Label: "HEVC (H.265)", Value: "hevc"}} {
+		if probe.errs[i] == nil {
+			available = append(available, opt)
+		}
+	}
+	if len(available) == 0 {
+		keyValue(c, "编码", "当前设置无可用编码器")
+		return false
+	}
+	codec := available[0].Value
+	if v.exportOptions.HEVC && probe.errs[1] == nil {
+		codec = "hevc"
+	}
+	exportSelect(c, "编码", &codec, available)
+	v.exportOptions.HEVC = codec == "hevc"
+	return true
 }
 
 func exportSizeLabel(size int64) string {

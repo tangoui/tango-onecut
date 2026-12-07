@@ -53,6 +53,15 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 		{"特效", "特效分类", lucide.WandSparkles},
 		{"AI 工具", "本地 AI", lucide.Sparkles},
 	}
+	railWidth, rowHeight, glyphSize := float32(60), float32(49), float32(19)
+	direction, verticalPadding := layout.Column, float32(8)
+	if c.Size().H < 880 {
+		railWidth, rowHeight, glyphSize = 76, 36, 15
+		direction, verticalPadding = layout.Row, 4
+		if c.Size().H < 680 {
+			rowHeight = 26
+		}
+	}
 	ui.Row(c, func() {
 		ui.Scroll(c, func() {
 			ui.Column(c, func() {
@@ -63,18 +72,18 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 						style = toolSelected
 					}
 					actionBox(c, cat.accessible, false, style, func(ink color.NRGBA) {
-						ui.Icon(c, cat.glyph).Size(19).Color(ink)
+						ui.Icon(c, cat.glyph).Size(glyphSize).Color(ink)
 						ui.Text(c, cat.label).Size(10.5).Strong().Color(ink)
-					}, func() { v.setLibrary(tab) }, layout.H(49), layout.Center(), layout.Gap(2))
+					}, func() { v.setLibrary(tab) }, layout.Dir(direction), layout.H(rowHeight), layout.Center(), layout.Gap(4))
 				}
-			}, layout.PadVH(8, 6), layout.Gap(2))
-		}, layout.W(60))
+			}, layout.PadVH(verticalPadding, 6), layout.Gap(2))
+		}, layout.W(railWidth))
 		ui.Div(c, layout.W(1)).Bg(line)
 		ui.Scroll(c, func() {
 			ui.Column(c, func() {
 				switch v.libraryTab {
 				case libraryMedia:
-					v.mediaLibrary(c, p, width-61)
+					v.mediaLibrary(c, p, width-railWidth-1)
 				case libraryAudio:
 					v.audioLibrary(c, p)
 				case libraryText:

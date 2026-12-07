@@ -13,6 +13,22 @@ import (
 	"onecut/internal/edit"
 )
 
+func TestExportCodecWaitsForCapabilityProbe(t *testing.T) {
+	e := NewController()
+	defer e.Close()
+	if err := e.NewDraft(filepath.Join(t.TempDir(), "export.onecut")); err != nil {
+		t.Fatal(err)
+	}
+	e.AddOverlay(edit.TextItem, "Video")
+	v := &View{Editor: e, exportOpen: true, exportEncoderProbe: &encoderProbe{done: make(chan struct{})}}
+	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
+	defer d.Runner().Close()
+	d.Frame()
+	if _, ok := d.A11yFind(a11y.RoleCombobox, "导出编码"); ok {
+		t.Fatal("export panel listed a codec before checking the encoder")
+	}
+}
+
 func TestDraftCardsAndExportPanel(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "周末海边.yijian")

@@ -192,7 +192,7 @@ func (v *View) itemSettings(c *ui.Context, p edit.Project, item edit.Item) {
 		ui.Column(c, func() {
 			switch v.inspectorTab {
 			case "画面", "样式", "贴纸":
-				v.visualSettings(c, item, d)
+				v.visualSettings(c, p, item, d)
 			case "花字":
 				textPresetTiles(c, edit.WordArt, "花字", func(p edit.TextPreset) { d.typography = p.Style })
 			case "音频":
@@ -300,7 +300,7 @@ func (v *View) audioTools(c *ui.Context, p edit.Project, item edit.Item) {
 	})
 }
 
-func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
+func (v *View) visualSettings(c *ui.Context, p edit.Project, item edit.Item, d *appearanceDialog) {
 	if item.Matte.Key != "" {
 		section(c, "人像遮罩", func() {
 			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
@@ -319,6 +319,9 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		}
 	}
 	section(c, "位置与大小", func() {
+		if item.Kind == "" && item.Track > 0 {
+			pictureInPictureLayout(c, item, &d.style, p.Track(item.Track).Locked)
+		}
 		v.keyAdjustment(c, item, edit.KeyScale, "缩放 %", &d.style.Scale, 10, 400)
 		v.keyAdjustment(c, item, edit.KeyX, "水平位置", &d.style.X, -200, 200)
 		v.keyAdjustment(c, item, edit.KeyY, "垂直位置", &d.style.Y, -200, 200)
@@ -351,6 +354,40 @@ func (v *View) visualSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		v.keyAdjustment(c, item, edit.KeyOpacity, "透明度 %", &d.style.Opacity, 0, 100)
 		selectPreset(c, "混合模式", &d.look.Blend, edit.BlendModes)
 	})
+}
+
+func pictureInPictureLayout(c *ui.Context, item edit.Item, style *edit.Style, locked bool) {
+	if locked || len(item.KeyframesFor(edit.KeyX))+len(item.KeyframesFor(edit.KeyY))+len(item.KeyframesFor(edit.KeyScale)) > 0 {
+		return
+	}
+	layouts := []struct {
+		name        string
+		x, y, scale int
+	}{
+		{"左上角", -30, -30, 32}, {"右上角", 30, -30, 32},
+		{"左下角", -30, 30, 32}, {"右下角", 30, 30, 32},
+		{"居中", 0, 0, 50},
+	}
+	var names []string
+	selected := ""
+	for _, p := range layouts {
+		names = append(names, p.name)
+		if style.X == p.x && style.Y == p.y && style.Scale == p.scale {
+			selected = p.name
+		}
+	}
+	ui.Row(c, func() {
+		ui.Text(c, "画中画布局").Size(12).Color(secondary)
+		ui.Spacer(c)
+		ui.Select(c, &selected, ui.Opts(names...)).Size(ui.Small).Width(100).
+			Placeholder("自定义").A11yLabel("画中画布局").Changed()
+	}, layout.Middle(), layout.Gap(8))
+	for _, p := range layouts {
+		if selected == p.name {
+			style.X, style.Y, style.Scale = p.x, p.y, p.scale
+			break
+		}
+	}
 }
 
 func (v *View) effectSettings(c *ui.Context, p edit.Project, item edit.Item, d *appearanceDialog) {

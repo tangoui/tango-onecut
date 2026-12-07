@@ -203,6 +203,10 @@ func TestNativeDraftWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	click(t, d, "导出")
+	waitFrame(t, d, func() bool {
+		_, ok := d.A11yFind(a11y.RoleCombobox, "导出编码")
+		return ok
+	})
 	click(t, d, "选择保存位置")
 	waitFrame(t, d, func() bool { return !editor.Exporting() })
 	if !strings.HasPrefix(editor.Status, "已导出") {
