@@ -1,7 +1,7 @@
 """Check the architecture of every native component staged for distribution."""
 
-import pathlib
 import os
+import pathlib
 import struct
 import subprocess
 import sys
@@ -62,6 +62,9 @@ elif platform == "linux":
         if "not found" in links:
             sys.exit(f"{path.name} has unresolved dependencies:\n{links}")
 elif platform == "windows":
+    sections = subprocess.check_output(["llvm-objdump", "-h", exe], text=True)
+    if not any(".rsrc" in line.split() for line in sections.splitlines()):
+        sys.exit(f"{exe.name} has no Windows icon resources")
     bundled = {path.name.lower() for path in deps}
     # LLVM-MinGW's C++ runtime is linked into Whisper. ONNX Runtime uses the
     # Microsoft redistributable, documented with the Windows download.

@@ -143,7 +143,6 @@ prefix="$work/ffmpeg/prefix/usr/local"
 export GOOS="$os" GOARCH="$arch"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH=
 export PKG_CONFIG_SYSROOT_DIR="$work/ffmpeg/prefix"
-build_flags=()
 case "$os" in
     darwin) export CGO_LDFLAGS="-Wl,-rpath,@executable_path/../Frameworks" ;;
     linux) export CGO_LDFLAGS="-Wl,-rpath,\$ORIGIN/lib -Wl,-rpath-link,$prefix/lib" ;;
@@ -156,14 +155,11 @@ case "$os" in
         python3 "$scripts/windows-icon.py" "$work/icon.png" "$work/OneCut.ico"
         printf '1 ICON "OneCut.ico"\n' >"$work/icon.rc"
         (cd "$work" && "$triple-windres" -O coff -i icon.rc -o icon.syso)
-        python3 -c 'import json,sys; print(json.dumps({"Replace": {sys.argv[1]: sys.argv[2]}}))' \
-            "$repo/onecut_icon_windows_$arch.syso" "$work/icon.syso" >"$work/overlay.json"
-        build_flags=(-overlay "$work/overlay.json")
+        ld="$ld -linkmode=external -extldflags '$work/icon.syso'"
         install -m 644 "$work/OneCut.ico" "$app/OneCut.ico"
         ;;
 esac
-go -C "$repo" build -tags tango_release -trimpath -buildvcs=false \
-    ${build_flags[@]+"${build_flags[@]}"} -ldflags "$ld" -o "$bin/$exe" .
+go -C "$repo" build -tags tango_release -trimpath -buildvcs=false -ldflags "$ld" -o "$bin/$exe" .
 
 printf '%s\n' avcodec:62 avformat:62 avutil:60 swscale:9 swresample:6 |
     while IFS=: read -r lib abi; do
