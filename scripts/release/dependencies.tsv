@@ -2,6 +2,7 @@
 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
 870ba21409cdf66697dc4db15ebdb13bc67037d76c7cc63756c81471d8f1731a https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.8.3 whisper.cpp-1.8.3.tar.gz
 be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21 https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin
+b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d https://raw.githubusercontent.com/openai/whisper/31243bad24cc746f07d4c8bfdd2d974872cb1803/LICENSE OpenAI-Whisper-MIT-LICENSE
 552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24 https://media.githubusercontent.com/media/opencv/opencv_zoo/25f423d0e04c31a17254620e58febd7386da523b/models/human_segmentation_pphumanseg/human_segmentation_pphumanseg_2023mar.onnx person.onnx
 d9cf3b547fa4232fb9285f2db52e909f10f00781aaf64a6d0bb90c55149f1363 https://raw.githubusercontent.com/opencv/opencv_zoo/25f423d0e04c31a17254620e58febd7386da523b/models/human_segmentation_pphumanseg/LICENSE PP-HumanSeg-LICENSE
 9c32108e9a1c78b090a95c2a219f244dd5f067d4caf68fb0f967103f3f20839c https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.20.1/microsoft.ml.onnxruntime.1.20.1.nupkg

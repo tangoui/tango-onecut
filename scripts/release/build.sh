@@ -191,6 +191,7 @@ install -m 644 "$repo/LICENSE" "$docs/OneCut-LICENSE"
 install -m 644 "$work/ffmpeg/ffmpeg-8.1.4/COPYING.LGPLv2.1" "$docs/FFmpeg-COPYING.LGPLv2.1"
 install -m 644 "$work/ffmpeg/ffmpeg-8.1.4/LICENSE.md" "$docs/FFmpeg-LICENSE.md"
 install -m 644 "$work/whisper.cpp-1.8.3/LICENSE" "$docs/Whisper-MIT-LICENSE"
+install -m 644 "$(fetch OpenAI-Whisper-MIT-LICENSE)" "$docs/OpenAI-Whisper-MIT-LICENSE"
 install -m 644 "$repo"/internal/editor/fonts/*-OFL.txt "$docs/"
 install -m 644 "$repo/docs/rc/release.md" "$docs/Release-build.md"
 go -C "$repo" list -tags tango_release -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' . |

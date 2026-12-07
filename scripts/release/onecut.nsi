@@ -58,6 +58,7 @@ FunctionEnd
 
 Section "OneCut"
     SectionIn RO
+    Call RequireClosed
     SetOutPath "$INSTDIR"
     File /r "${STAGE}\*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -75,11 +76,17 @@ SectionEnd
 
 Section /o "Desktop shortcut"
     CreateShortCut "$DESKTOP\OneCut.lnk" "$INSTDIR\onecut.exe"
+    WriteRegDWORD HKCU "${UNINSTALL_KEY}" "DesktopShortcut" 1
 SectionEnd
 
 Section "Uninstall"
+    Call un.RequireClosed
+    SetOutPath "$TEMP"
     Delete "$SMPROGRAMS\OneCut.lnk"
-    Delete "$DESKTOP\OneCut.lnk"
+    ReadRegDWORD $0 HKCU "${UNINSTALL_KEY}" "DesktopShortcut"
+    ${If} $0 == 1
+        Delete "$DESKTOP\OneCut.lnk"
+    ${EndIf}
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
     Delete "$INSTDIR\onecut.exe"
     Delete "$INSTDIR\OneCut.ico"
