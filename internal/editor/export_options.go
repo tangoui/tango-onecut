@@ -3,13 +3,13 @@
 package editor
 
 import (
-	"errors"
-	"fmt"
 	"runtime"
 	"slices"
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 type exportFormat string
@@ -60,13 +60,13 @@ func (o exportOptions) settings(ratio edit.Ratio) (engine.ExportSettings, error)
 		return s, nil
 	case exportMP4, exportMOV:
 	default:
-		return s, errors.New("不支持此导出格式")
+		return s, apptext.Error("不支持此导出格式")
 	}
 	if !slices.Contains(exportShortSides, o.Short) || !slices.Contains(exportFrameRates, o.FPS) {
-		return s, errors.New("不支持此导出分辨率或帧率")
+		return s, apptext.Error("不支持此导出分辨率或帧率")
 	}
 	if o.Quality < -1 || o.Quality > 1 || o.Kbps < 0 || o.Kbps > maxExportKbps || o.Kbps > 0 && o.Kbps < minExportKbps {
-		return s, errors.New("导出码率无效")
+		return s, apptext.Error("导出码率无效")
 	}
 	s.Width, s.Height = exportDimensions(ratio, o.shortSide())
 	s.FPS, s.HEVC = o.FPS, o.HEVC
@@ -108,10 +108,10 @@ func videoEncoderError(hevc bool, err error) error {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		return fmt.Errorf("VideoToolbox 无法以当前设置编码 HEVC：%w", err)
+		return apptext.Errorf("VideoToolbox 无法以当前设置编码 HEVC：%w", err)
 	case "windows":
-		return fmt.Errorf("Media Foundation 无法以当前设置编码 HEVC，请检查系统 HEVC 扩展或硬件编码支持：%w", err)
+		return apptext.Errorf("Media Foundation 无法以当前设置编码 HEVC，请检查系统 HEVC 扩展或硬件编码支持：%w", err)
 	default:
-		return fmt.Errorf("当前设备或 VA-API 驱动不支持 HEVC 编码：%w", err)
+		return apptext.Errorf("当前设备或 VA-API 驱动不支持 HEVC 编码：%w", err)
 	}
 }

@@ -117,21 +117,21 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 	}
 	a, selected := p.Item(e.SelectedID)
 	ui.Row(c, func() {
-		tool(c, "撤销", lucide.Undo2, !e.CanUndo(), toolGhost, e.Undo)
-		tool(c, "重做", lucide.Redo2, !e.CanRedo(), toolGhost, e.Redo)
+		tool(c, tr("撤销"), lucide.Undo2, !e.CanUndo(), toolGhost, e.Undo)
+		tool(c, tr("重做"), lucide.Redo2, !e.CanRedo(), toolGhost, e.Redo)
 		toolRule(c)
-		tool(c, "分割", lucide.Scissors, !selected, toolGhost, e.Split)
-		tool(c, "删除播放头左侧", lucide.PanelLeftClose, !selected, toolGhost, func() { e.CutEdge(true) })
-		tool(c, "删除播放头右侧", lucide.PanelRightClose, !selected, toolGhost, func() { e.CutEdge(false) })
-		tool(c, "删除", lucide.Trash2, !selected, toolGhost, e.Delete)
+		tool(c, tr("分割"), lucide.Scissors, !selected, toolGhost, e.Split)
+		tool(c, tr("删除播放头左侧"), lucide.PanelLeftClose, !selected, toolGhost, func() { e.CutEdge(true) })
+		tool(c, tr("删除播放头右侧"), lucide.PanelRightClose, !selected, toolGhost, func() { e.CutEdge(false) })
+		tool(c, tr("删除"), lucide.Trash2, !selected, toolGhost, e.Delete)
 		v.timelineClipboard(c, a, selected)
-		tool(c, "定格", lucide.Snowflake, !selected || a.Frozen || a.Kind != "", toolGhost, e.Freeze)
-		tool(c, "叠化", lucide.Blend, !selected || p.TransitionLimit(a.ID) < 2, toolGhost, func() { v.openDissolve(p, a.ID) })
+		tool(c, tr("定格"), lucide.Snowflake, !selected || a.Frozen || a.Kind != "", toolGhost, e.Freeze)
+		tool(c, tr("叠化"), lucide.Blend, !selected || p.TransitionLimit(a.ID) < 2, toolGhost, func() { v.openDissolve(p, a.ID) })
 		toolRule(c)
 		canAI := selected && !a.Frozen && a.Kind == "" && e.aiJob == nil
 		aiTool(c, "时间线识别字幕", "识别字幕", lucide.Subtitles, !canAI, func() { v.startAI(aiSubtitle) })
 		aiTool(c, "去停顿", "去停顿", lucide.AudioLines, !canAI, func() { v.startAI(aiSilence) })
-		tool(c, "添加或删除播放头踩点", lucide.Flag, e.Length == 0, toolGhost, e.toggleBeat)
+		tool(c, tr("添加或删除播放头踩点"), lucide.Flag, e.Length == 0, toolGhost, e.toggleBeat)
 		ui.Spacer(c)
 		magnet, snap := toolGhost, toolGhost
 		if p.Magnet {
@@ -140,17 +140,17 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 		if !v.snapOff {
 			snap = toolSelected
 		}
-		tool(c, "主轨磁吸", lucide.Magnet, false, magnet, func() { e.SetMagnet(!p.Magnet) })
-		tool(c, "吸附", lucide.MoveHorizontal, false, snap, func() { v.snapOff = !v.snapOff })
-		tool(c, "增轨", lucide.Layers, p.Lanes >= edit.MaxLanes, toolGhost, e.AddLane)
+		tool(c, tr("主轨磁吸"), lucide.Magnet, false, magnet, func() { e.SetMagnet(!p.Magnet) })
+		tool(c, tr("吸附"), lucide.MoveHorizontal, false, snap, func() { v.snapOff = !v.snapOff })
+		tool(c, tr("增轨"), lucide.Layers, p.Lanes >= edit.MaxLanes, toolGhost, e.AddLane)
 		toolRule(c)
-		tool(c, "缩小", lucide.ZoomOut, false, toolGhost, func() { v.zoom(t.scale / 1.4) })
+		tool(c, tr("缩小"), lucide.ZoomOut, false, toolGhost, func() { v.zoom(t.scale / 1.4) })
 		value := math.Log(t.scale)
-		if ui.Slider(c, &value, math.Log(.025), math.Log(12)).Step(.025).A11yLabel("时间线缩放").Layout(layout.W(104)).Changed() {
+		if ui.Slider(c, &value, math.Log(.025), math.Log(12)).Step(.025).A11yLabel(tr("时间线缩放")).Layout(layout.W(104)).Changed() {
 			v.zoom(math.Exp(value))
 		}
-		tool(c, "放大", lucide.ZoomIn, false, toolGhost, func() { v.zoom(t.scale * 1.4) })
-		tool(c, "适应窗口", lucide.Expand, false, toolGhost, func() {
+		tool(c, tr("放大"), lucide.ZoomIn, false, toolGhost, func() { v.zoom(t.scale * 1.4) })
+		tool(c, tr("适应窗口"), lucide.Expand, false, toolGhost, func() {
 			t.scale = max(.025, min(12, float64(max(1, t.rect.W-laneLabel-24))/float64(max(150, e.Length))))
 			t.offset = 0
 		})
@@ -168,7 +168,7 @@ func aiTool(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, 
 			glyphColor = muted
 		}
 		ui.Icon(c, glyph).Size(15).Color(glyphColor)
-		ui.Text(c, label).Size(12).Strong().Color(ink)
+		ui.Text(c, tr(label)).Size(12).Strong().Color(ink)
 	}, action, layout.Dir(layout.Row), layout.H(28), layout.PadVH(0, 8), layout.Middle(), layout.Gap(5))
 }
 
@@ -192,7 +192,7 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 		content += newLaneHeight
 	}
 	b := ui.Div(c, layout.H(max(height, content))).Bg(panel).Clip().
-		Label("时间线").Semantics(a11y.RoleSlider, "播放头").A11y(func(node *a11y.Node) {
+		Label(tr("时间线")).Semantics(a11y.RoleSlider, tr("播放头")).A11y(func(node *a11y.Node) {
 		node.HasRange = true
 		node.ValueNow, node.ValueMax, node.Step = float64(e.Head), float64(max(0, e.Length-1)), 1
 		node.Actions |= a11y.SetValue | a11y.Increment | a11y.Decrement
@@ -269,9 +269,9 @@ func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
 	case "歌词":
 		name = "歌词轨"
 	case "画中画", "文本", "贴纸", "音频":
-		name = fmt.Sprintf("%s轨 %d", name, key)
+		name = fmt.Sprintf(tr("%s轨 %d"), tr(name), key)
 	case "特效轨":
-		name = fmt.Sprintf("%s %d", name, key)
+		name = fmt.Sprintf("%s %d", tr(name), key)
 	}
 	state := p.Track(key)
 	hide, mute := p.TrackEffects(key)
@@ -281,8 +281,8 @@ func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
 			if on {
 				label, glyph, style = onName, onIcon, toolSelected
 			}
-			ui.Tooltip(c, label+name, func() {
-				button := actionBox(c, label+name, false, style, func(ink color.NRGBA) {
+			ui.Tooltip(c, joinLabel(tr(label), tr(name)), func() {
+				button := actionBox(c, joinLabel(tr(label), tr(name)), false, style, func(ink color.NRGBA) {
 					ui.Icon(c, glyph).Size(13).Color(ink)
 				}, func() {
 					next := v.Editor.Project().Track(key)
@@ -484,7 +484,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 			height = 8
 			label := fmt.Sprintf("%02d:%02d", f/(edit.FPS*60), f/edit.FPS%60)
 			if major < edit.FPS {
-				label = fmt.Sprintf("%d:%02d帧", f/edit.FPS, f%edit.FPS)
+				label = fmt.Sprintf(tr("%d:%02d帧"), f/edit.FPS, f%edit.FPS)
 			}
 			if x+60 < r.Right() {
 				l.Glyphs(geom.Pt(x+4, r.Y+4), text.Shape(label, style, text.Options{}).Glyphs, muted)
@@ -515,7 +515,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		}
 		l.Fill(geom.R(base, y, max(0, r.Right()-base), laneHeight), geom.Radii{}, bg)
 		drawGlyph(l, glyph, r.X+10, y+19, 14, ink)
-		l.Glyphs(geom.Pt(r.X+32, y+18), text.Shape(label, headStyle, text.Options{}).Glyphs, ink)
+		l.Glyphs(geom.Pt(r.X+32, y+18), text.Shape(tr(label), headStyle, text.Options{}).Glyphs, ink)
 		l.Line(geom.Pt(r.X, y), geom.Pt(r.Right(), y), 1, line)
 	}
 	if p.Lanes < edit.MaxLanes {
@@ -523,7 +523,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		l.Line(geom.Pt(r.X, y), geom.Pt(r.Right(), y), 1, line)
 		l.StrokeDashed(geom.R(base+8, y+5, max(0, r.Right()-base-16), newLaneHeight-10), geom.Rad(5), 1, lineStrong, []float32{4, 4})
 		drawGlyph(l, lucide.Plus, base+18, y+9, 14, muted)
-		l.Glyphs(geom.Pt(base+38, y+8), text.Shape("拖到这里新建轨道", headStyle, text.Options{}).Glyphs, muted)
+		l.Glyphs(geom.Pt(base+38, y+8), text.Shape(tr("拖到这里新建轨道"), headStyle, text.Options{}).Glyphs, muted)
 	}
 	l.Line(geom.Pt(base, r.Y), geom.Pt(base, r.Bottom()), 1, line)
 	l.Clip(geom.R(base, r.Y+rulerHeight, max(0, r.Right()-base), r.H-rulerHeight), geom.Radii{})
@@ -531,7 +531,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		box := geom.R(base+8, r.Y+rulerHeight+float32(trackRow[0])*laneHeight+6, max(0, r.Right()-base-16), laneHeight-12)
 		l.StrokeDashed(box, geom.Rad(6), 1, lineStrong, []float32{4, 4})
 		drawGlyph(l, lucide.Plus, box.X+12, box.Y+12, 15, muted)
-		l.Glyphs(geom.Pt(box.X+34, box.Y+11), text.Shape("把视频拖到这里，开始剪辑", headStyle, text.Options{}).Glyphs, muted)
+		l.Glyphs(geom.Pt(box.X+34, box.Y+11), text.Shape(tr("把视频拖到这里，开始剪辑"), headStyle, text.Options{}).Glyphs, muted)
 	}
 	for _, clip := range p.Items {
 		if t.drag.moved && t.drag.err == nil && t.drag.item.ID == clip.ID {
@@ -640,7 +640,7 @@ func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {
 	for _, item := range p.Items {
 		if item.Track == index {
 			if found && item.Kind != kind {
-				return fmt.Sprintf("副轨 %d", index), lucide.Layers, secondary
+				return fmt.Sprintf(tr("副轨 %d"), index), lucide.Layers, secondary
 			}
 			kind, found = item.Kind, true
 		}
@@ -659,7 +659,7 @@ func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {
 			return "画中画", lucide.Film, secondary
 		}
 	}
-	return fmt.Sprintf("副轨 %d", index), lucide.Layers, muted
+	return fmt.Sprintf(tr("副轨 %d"), index), lucide.Layers, muted
 }
 
 func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item, row int, style text.Style) {
@@ -717,16 +717,16 @@ func (v *View) paintClip(l *paint.List, r geom.Rect, p edit.Project, c edit.Item
 		l.Fill(geom.R(x, y, w, 16), geom.Radii{}, shade)
 		label := itemName(p, c)
 		if c.Frozen {
-			label = "定格 · " + label
+			label = tr("定格 · ") + label
 		}
 		if c.Speed() != 100 {
 			label = fmt.Sprintf("%g× · %s", float64(c.Speed())/100, label)
 		}
 		if c.Curve != nil {
-			label = "曲线 · " + label
+			label = tr("曲线 · ") + label
 		}
 		if c.Reversed {
-			label = "倒放 · " + label
+			label = tr("倒放 · ") + label
 		}
 		labelWidth := w - 12
 		if w >= 128 {

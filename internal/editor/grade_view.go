@@ -49,25 +49,25 @@ func (v *View) advancedGrade(c *ui.Context, project edit.Project, item edit.Item
 		ui.Column(c, func() {
 			switch d.tab {
 			case "HSL":
-				selectPreset(c, "色相段", &d.band, gradeBands)
+				selectPreset(c, tr("色相段"), &d.band, gradeBands)
 				band := edit.PresetIndex(gradeBands, d.band)
 				for component, label := range []string{"色相", "饱和度", "亮度"} {
 					limit := 100
 					if component == 0 {
 						limit = 180
 					}
-					name := gradeBands[band].Name + "色" + label
+					name := joinLabel(tr(gradeBands[band].Name), tr(label))
 					v.keyAdjustment(c, item, edit.GradeHSLKey(band, component), name, &d.pending.HSL[band][component], -limit, limit)
 				}
 			case "曲线":
 				v.gradeCurve(c, item, at, locked)
 			case "LUT":
-				button(c, "导入 3D LUT", lucide.Import, locked, func() { d.lutItem = item.ID; v.Choose(ImportGradeLUT) })
+				button(c, tr("导入 3D LUT"), lucide.Import, locked, func() { d.lutItem = item.ID; v.Choose(ImportGradeLUT) })
 				if item.Grade.LUT != "" {
 					name := filepath.Base(item.Grade.LUT)
 					ui.Text(c, name).Size(12).Ellipsis().Layout(layout.MinW(0))
 					v.keyAdjustment(c, item, edit.KeyLUTStrength, "LUT 强度 %", &d.pending.Strength, 0, 100)
-					button(c, "移除 LUT", lucide.Trash2, locked, func() {
+					button(c, tr("移除 LUT"), lucide.Trash2, locked, func() {
 						d.pending.LUT, d.pending.Strength = "", 0
 						if e.history.SetGrade(item.ID, d.pending) {
 							e.edited()
@@ -90,8 +90,8 @@ func (v *View) advancedGrade(c *ui.Context, project edit.Project, item edit.Item
 	}
 	if d.pending != item.Grade && !locked {
 		ui.Row(c, func() {
-			button(c, "取消调色修改", lucide.X, false, func() { d.pending = item.Grade })
-			primary(c, "应用调色", lucide.Check, false, func() {
+			button(c, tr("取消调色修改"), lucide.X, false, func() { d.pending = item.Grade })
+			primary(c, tr("应用调色"), lucide.Check, false, func() {
 				if e.history.SetGrade(item.ID, d.pending) {
 					e.edited()
 				}
@@ -102,7 +102,7 @@ func (v *View) advancedGrade(c *ui.Context, project edit.Project, item edit.Item
 
 func (v *View) gradeCurve(c *ui.Context, item edit.Item, at float64, locked bool) {
 	e, d := v.Editor, &v.gradeUI
-	selectPreset(c, "曲线通道", &d.mode, gradeChannels)
+	selectPreset(c, tr("曲线通道"), &d.mode, gradeChannels)
 	channel := edit.PresetIndex(gradeChannels, d.mode)
 	base := item
 	base.Grade = d.pending
@@ -143,7 +143,7 @@ func (v *View) gradeCurve(c *ui.Context, item edit.Item, at float64, locked bool
 			c.Invalidate()
 		}
 	}
-	ui.Div(c, layout.H(115), layout.Fill()).Bg(panelAlt).Radius(5).Label("调色曲线图").Paint(func(l *paint.List, r geom.Rect) {
+	ui.Div(c, layout.H(115), layout.Fill()).Bg(panelAlt).Radius(5).Label(tr("调色曲线图")).Paint(func(l *paint.List, r geom.Rect) {
 		d.graph = geom.R(r.X+11, r.Y+11, max(1, r.W-22), max(1, r.H-22))
 		l.Line(pos(edit.CurvePoint{}), pos(edit.CurvePoint{X: 1000, Y: 1000}), 1, lineStrong)
 		var previous geom.Point
@@ -166,14 +166,14 @@ func (v *View) gradeCurve(c *ui.Context, item edit.Item, at float64, locked bool
 	})
 	var points = []edit.Preset{{ID: "0", Name: "1"}, {ID: "1", Name: "2"}, {ID: "2", Name: "3"}, {ID: "3", Name: "4"}, {ID: "4", Name: "5"}}
 	key := points[d.point].ID
-	selectPreset(c, "曲线控制点", &key, points)
+	selectPreset(c, tr("曲线控制点"), &key, points)
 	d.point = edit.PresetIndex(points, key)
 	pt := d.pending.Point(channel, d.point)
 	old := pt
 	if low, high := edit.GradePointXRange(d.point); low != high {
-		v.keyAdjustment(c, item, edit.GradeCurveKey(channel, d.point, false), fmt.Sprintf("点 %d 输入", d.point+1), &pt.X, low, high)
+		v.keyAdjustment(c, item, edit.GradeCurveKey(channel, d.point, false), fmt.Sprintf(tr("点 %d 输入"), d.point+1), &pt.X, low, high)
 	}
-	v.keyAdjustment(c, item, edit.GradeCurveKey(channel, d.point, true), fmt.Sprintf("点 %d 输出", d.point+1), &pt.Y, 0, 1000)
+	v.keyAdjustment(c, item, edit.GradeCurveKey(channel, d.point, true), fmt.Sprintf(tr("点 %d 输出"), d.point+1), &pt.Y, 0, 1000)
 	if pt != old {
 		d.pending.Curves[channel][d.point] = pt
 	}

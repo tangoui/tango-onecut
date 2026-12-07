@@ -5,8 +5,7 @@ package engine
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
+
 	"image"
 	"math"
 	"os"
@@ -16,6 +15,8 @@ import (
 
 	ort "github.com/yalue/onnxruntime_go"
 	"golang.org/x/image/draw"
+
+	"onecut/internal/apptext"
 )
 
 const matteInput = 192
@@ -59,7 +60,7 @@ func OpenPersonMatte() (m *PersonMatte, err error) {
 		}
 		ort.SetSharedLibraryPath(lib)
 		if err := ort.InitializeEnvironment(); err != nil {
-			return nil, fmt.Errorf("无法初始化人像推理: %w", err)
+			return nil, apptext.Errorf("无法初始化人像推理: %w", err)
 		}
 	}
 	in, out, err := ort.GetInputOutputInfoWithONNXData(model)
@@ -67,7 +68,7 @@ func OpenPersonMatte() (m *PersonMatte, err error) {
 		return nil, err
 	}
 	if len(in) != 1 || len(out) != 1 {
-		return nil, errors.New("人像模型输入或输出无效")
+		return nil, apptext.Error("人像模型输入或输出无效")
 	}
 	opts, err := ort.NewSessionOptions()
 	if err != nil {
@@ -89,7 +90,7 @@ func OpenPersonMatte() (m *PersonMatte, err error) {
 	}
 	if len(out[0].Dimensions) != 4 || out[0].Dimensions[0] != 1 ||
 		out[0].Dimensions[1] != 2 || out[0].Dimensions[2] != matteInput || out[0].Dimensions[3] != matteInput {
-		return nil, fmt.Errorf("人像模型输出尺寸无效: %v", out[0].Dimensions)
+		return nil, apptext.Errorf("人像模型输出尺寸无效: %v", out[0].Dimensions)
 	}
 	p.output, err = ort.NewEmptyTensor[float32](out[0].Dimensions)
 	if err != nil {
@@ -106,7 +107,7 @@ func OpenPersonMatte() (m *PersonMatte, err error) {
 func verifiedPersonResource(path, expected string) ([]byte, error) {
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || real != path || len(expected) != 64 {
-		return nil, fmt.Errorf("缺少可信人像模型组件: %s", filepath.Base(path))
+		return nil, apptext.Errorf("缺少可信人像模型组件: %s", filepath.Base(path))
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -114,7 +115,7 @@ func verifiedPersonResource(path, expected string) ([]byte, error) {
 	}
 	digest := sha256.Sum256(data)
 	if hex.EncodeToString(digest[:]) != expected {
-		return nil, fmt.Errorf("人像模型组件 SHA-256 不匹配: %s", filepath.Base(path))
+		return nil, apptext.Errorf("人像模型组件 SHA-256 不匹配: %s", filepath.Base(path))
 	}
 	return data, nil
 }
@@ -133,7 +134,7 @@ func (p *PersonMatte) Close() {
 
 func (p *PersonMatte) Mask(img *image.RGBA, dst []byte, width, height int) error {
 	if width <= 0 || height <= 0 || len(dst) != width*height {
-		return errors.New("无效的人像遮罩尺寸")
+		return apptext.Error("无效的人像遮罩尺寸")
 	}
 	draw.ApproxBiLinear.Scale(p.resized, p.resized.Bounds(), img, img.Bounds(), draw.Src, nil)
 	const plane = matteInput * matteInput

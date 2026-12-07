@@ -67,9 +67,9 @@ func (v *View) keyProperty(c *ui.Context, item edit.Item, property edit.Property
 	}
 	ui.Row(c, func() {
 		ui.Column(c, func() { input(&value) }, layout.Grow(1), layout.MinW(0))
-		style, name := toolGhost, "添加"+label+"关键帧"
+		style, name := toolGhost, joinLabel(tr("添加"), joinLabel(tr(label), tr("关键帧")))
 		if current {
-			style, name = toolSelected, "删除"+label+"关键帧"
+			style, name = toolSelected, joinLabel(tr("删除"), joinLabel(tr(label), tr("关键帧")))
 		}
 		actionBox(c, name, !inside || locked, style, func(ink color.NRGBA) {
 			ui.Text(c, "◆").Size(12).Color(ink)
@@ -99,14 +99,14 @@ func (v *View) keyProperty(c *ui.Context, item edit.Item, property edit.Property
 	}
 	ui.Row(c, func() {
 		for i, dest := range []int{previous, next} {
-			name, glyph := [2]string{"上一个", "下一个"}[i]+label+"关键帧", [2]string{"‹", "›"}[i]
+			name, glyph := joinLabel(tr([2]string{"上一个", "下一个"}[i]), joinLabel(tr(label), tr("关键帧"))), [2]string{"‹", "›"}[i]
 			actionBox(c, name, dest < 0, toolGhost, func(ink color.NRGBA) {
 				ui.Text(c, glyph).Size(15).Color(ink)
 			}, func() { e.Seek(item.Start + dest) }, layout.Size(22, 20), layout.Center())
 		}
 		if current && !locked {
 			ease := string(selected.Ease)
-			selectPreset(c, label+"插值", &ease, keyframeEasings)
+			selectPreset(c, joinLabel(tr(label), tr("插值")), &ease, keyframeEasings)
 			if ease != string(selected.Ease) {
 				update(selected.At, selected.Value, edit.Easing(ease))
 			}

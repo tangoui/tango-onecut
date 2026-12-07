@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
+
 	"image"
 	"io"
 	"os"
@@ -15,6 +15,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 const (
@@ -28,7 +30,7 @@ const (
 func Probe(path string) (engine.Info, int, error) {
 	info, frames, err := probeVideo(path)
 	if err == nil && !info.HasAudio {
-		return engine.Info{}, 0, errors.New("请选择带声音的视频")
+		return engine.Info{}, 0, apptext.Error("请选择带声音的视频")
 	}
 	return info, frames, err
 }
@@ -40,7 +42,7 @@ func probeVideo(path string) (engine.Info, int, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mp4", ".mov":
 	default:
-		return engine.Info{}, 0, errors.New("不支持的文件格式，请选择 SDR MP4 或 MOV")
+		return engine.Info{}, 0, apptext.Error("不支持的文件格式，请选择 SDR MP4 或 MOV")
 	}
 	reader, err := engine.OpenReaderSize(path, previewWidth, previewHeight)
 	if err != nil {
@@ -49,7 +51,7 @@ func probeVideo(path string) (engine.Info, int, error) {
 	defer reader.Close()
 	info, err := reader.Info()
 	if err != nil {
-		return engine.Info{}, 0, fmt.Errorf("读取 SDR 视频信息: %w", err)
+		return engine.Info{}, 0, apptext.Errorf("读取 SDR 视频信息: %w", err)
 	}
 	frames := int((info.DurationUS*edit.FPS + 999_999) / 1_000_000)
 	return info, frames, nil
@@ -58,13 +60,13 @@ func probeVideo(path string) (engine.Info, int, error) {
 func checkImportFile(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("无法读取「%s」: %w", filepath.Base(path), err)
+		return apptext.Errorf("无法读取「%s」: %w", filepath.Base(path), err)
 	}
 	if info.IsDir() {
-		return fmt.Errorf("「%s」是文件夹，请打开文件夹并选择文件", filepath.Base(path))
+		return apptext.Errorf("「%s」是文件夹，请打开文件夹并选择文件", filepath.Base(path))
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("「%s」不是普通文件", filepath.Base(path))
+		return apptext.Errorf("「%s」不是普通文件", filepath.Base(path))
 	}
 	return nil
 }
@@ -72,7 +74,7 @@ func checkImportFile(path string) error {
 func sourceTime(p edit.Project, frame int, info engine.Info) (int64, error) {
 	n, ok := p.SourceFrame(frame)
 	if !ok {
-		return 0, errors.New("播放头超出时间线")
+		return 0, apptext.Error("播放头超出时间线")
 	}
 	// Sample the middle of each output interval. The last partial interval
 	// is clipped to the source duration.
@@ -143,7 +145,7 @@ func frameImageSized(bgra []byte, width, height int) *image.RGBA {
 func audioFile(ctx context.Context, path string, origin int64, frames int, dir string) (string, error) {
 	size := int64(frames) * frameSamples * 4
 	if size > maxPCM {
-		return "", errors.New("素材超过本版本的原声缓存容量（约 58 分钟）")
+		return "", apptext.Error("素材超过本版本的原声缓存容量（约 58 分钟）")
 	}
 	audio, err := engine.OpenAudio(path)
 	if err != nil {
@@ -261,7 +263,7 @@ func prepareAudio(ctx context.Context, p edit.Project, dir string) (map[int]stri
 		need := int64(asset.Frames) * frameSamples * 4
 		if need > remaining {
 			removeAudio(paths)
-			return nil, errors.New("草稿原声缓存超过 640 MiB")
+			return nil, apptext.Error("草稿原声缓存超过 640 MiB")
 		}
 		origin, err := audioOrigin(asset)
 		if err == nil {
@@ -304,10 +306,10 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 	}
 	extension := "." + string(options.Format)
 	if !strings.EqualFold(filepath.Ext(path), extension) {
-		return fmt.Errorf("请选择 %s 输出文件", extension)
+		return apptext.Errorf("请选择 %s 输出文件", extension)
 	}
 	if _, err := os.Lstat(path); err == nil {
-		return fmt.Errorf("输出已存在: %w", os.ErrExist)
+		return apptext.Errorf("输出已存在: %w", os.ErrExist)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -317,7 +319,7 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 	if options.Format == exportMP4 && p.Cover.Kind != "" {
 		coverPath = strings.TrimSuffix(path, filepath.Ext(path)) + ".jpg"
 		if _, err := os.Lstat(coverPath); err == nil {
-			return fmt.Errorf("封面输出已存在: %w", os.ErrExist)
+			return apptext.Errorf("封面输出已存在: %w", os.ErrExist)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -340,7 +342,7 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 	if options.Format == exportSRT {
 		if len(p.Captions) == 0 {
 			_ = f.Close()
-			return errors.New("没有可导出的字幕")
+			return apptext.Error("没有可导出的字幕")
 		}
 		_, writeErr := f.Write(srt(p.Captions))
 		if err := errors.Join(writeErr, f.Close()); err != nil {
@@ -371,7 +373,7 @@ func exportWithOptions(ctx context.Context, p edit.Project, path string, options
 
 func exportMedia(ctx context.Context, p edit.Project, temp string, options exportOptions, settings engine.ExportSettings, cover []byte, coverSize image.Point, progress func(float64), observe func(int, *image.RGBA)) error {
 	if p.Length() == 0 {
-		return errors.New("时间线上没有可导出的片段")
+		return apptext.Error("时间线上没有可导出的片段")
 	}
 	for _, c := range p.Items {
 		if c.Asset != 0 && (p.ItemAudible(c) || options.video() && p.ItemVisible(c)) {

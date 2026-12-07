@@ -3,12 +3,14 @@ package edit
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"onecut/internal/apptext"
 )
 
 const FPS = 30
@@ -107,7 +109,7 @@ func (p Project) ClipAt(frame int) int {
 
 func (p Project) CheckSource() error {
 	if len(p.Assets) == 0 {
-		return errors.New("草稿没有素材")
+		return apptext.Error("草稿没有素材")
 	}
 	for _, asset := range p.Assets {
 		if err := asset.Check(); err != nil {
@@ -120,10 +122,10 @@ func (p Project) CheckSource() error {
 func (a Asset) Check() error {
 	info, err := os.Stat(a.Path)
 	if err != nil {
-		return fmt.Errorf("读取素材 %s: %w", a.Path, err)
+		return apptext.Errorf("读取素材 %s: %w", a.Path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("素材必须是普通文件")
+		return apptext.Error("素材必须是普通文件")
 	}
 	return nil
 }
@@ -189,7 +191,7 @@ func (h *History) ImportAssets(assets []Asset) error {
 	}
 	p := h.Project()
 	if len(p.Assets)+len(assets) > MaxAssets {
-		return errors.New("素材数量已达上限")
+		return apptext.Error("素材数量已达上限")
 	}
 	known := make(map[string]bool, len(p.Assets))
 	for _, a := range p.Assets {
@@ -198,14 +200,14 @@ func (h *History) ImportAssets(assets []Asset) error {
 	at := p.MainLength()
 	for _, a := range assets {
 		if a.Path == "" || a.Frames <= 0 || a.Frames > MaxFrames {
-			return errors.New("素材时长无效或超出上限")
+			return apptext.Error("素材时长无效或超出上限")
 		}
 		path, err := filepath.Abs(a.Path)
 		if err != nil {
 			return err
 		}
 		if known[path] {
-			return errors.New("素材已在草稿中")
+			return apptext.Error("素材已在草稿中")
 		}
 		known[path] = true
 		a.ID, a.Path = p.id(), path

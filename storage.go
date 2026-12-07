@@ -11,9 +11,27 @@ import (
 	"path/filepath"
 
 	"github.com/tangoui/tango/service/paths"
+
+	"onecut/internal/apptext"
 )
 
 const legacyAppID = "local.yijian.dev"
+
+func prepareLanguage() (string, string) {
+	config, err := paths.Config(appID)
+	choice, path := apptext.System, ""
+	if err == nil {
+		path = filepath.Join(config, "language")
+		choice, err = apptext.ReadPreference(path)
+	}
+	if err != nil {
+		log.Print(err)
+	}
+	if err := apptext.Use(choice); err != nil {
+		log.Print(err)
+	}
+	return path, choice
+}
 
 func prepareDraftStorage() string {
 	current, err := paths.For(appID)
@@ -31,10 +49,10 @@ func prepareDraftStorage() string {
 			sources = append(sources, legacy.Config)
 		}
 		if err := migrateDirectory(current.Data, sources...); err != nil {
-			log.Printf("迁移 OneCut 数据：%v", err)
+			log.Printf(apptext.Text("迁移 OneCut 数据：%v"), err)
 		}
 		if err := migrateDirectory(current.Cache, legacy.Cache); err != nil {
-			log.Printf("迁移 OneCut 缓存：%v", err)
+			log.Printf(apptext.Text("迁移 OneCut 缓存：%v"), err)
 		}
 	}
 	return filepath.Join(current.Data, "recent-drafts.json")

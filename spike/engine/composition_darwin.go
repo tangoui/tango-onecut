@@ -9,7 +9,6 @@ package engine
 import "C"
 
 import (
-	"errors"
 	"image"
 	"runtime"
 	"time"
@@ -17,6 +16,8 @@ import (
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
+
+	"onecut/internal/apptext"
 )
 
 const UsesMetalComposition = true
@@ -76,7 +77,7 @@ func openMetalComposition(width, height int, shader string) (*C.Composition, err
 	defer C.free(unsafe.Pointer(source))
 	p := C.composition_open(C.int(width), C.int(height), source)
 	if p == nil {
-		return nil, errors.New("无法初始化 Metal 合成")
+		return nil, apptext.Error("无法初始化 Metal 合成")
 	}
 	return p, nil
 }
@@ -96,7 +97,7 @@ func (p *Composition) Close() {
 
 func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 	if len(dst) != p.width*p.height*4 {
-		return errors.New("无效的合成输出")
+		return apptext.Error("无效的合成输出")
 	}
 	passes, err := videoPasses(layers)
 	if err != nil {
@@ -131,7 +132,7 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 			if l.Grade != nil && gradeSlots[slot] != l.Grade {
 				table := l.Grade.Pixels
 				if C.composition_grade(compositor, C.int(slot), bytePointer(table.Pix), C.int(table.Rect.Dx()), C.int(table.Rect.Dy())) != 0 {
-					return errors.New("Metal 无法上传调色表")
+					return apptext.Error("Metal 无法上传调色表")
 				}
 				gradeSlots[slot] = l.Grade
 			}
@@ -156,7 +157,7 @@ func (p *Composition) Compose(layers []VideoLayer, dst []byte) error {
 		}
 		if C.composition_render_pass(compositor, (*C.float)(unsafe.Pointer(&view[0])), previous,
 			(*C.float)(parameters), C.size_t(paramBytes), out, timing) != 0 {
-			return errors.New("Metal 无法完成合成")
+			return apptext.Error("Metal 无法完成合成")
 		}
 		if gpu > 0 {
 			PreviewDuration("gpu", time.Duration(float64(gpu)*float64(time.Second)))
@@ -194,14 +195,14 @@ func (p *Composition) Layer(index int, img *image.RGBA, params LayerParams) erro
 func uploadMetalLayer(compositor *C.Composition, index int, img *image.RGBA, params LayerParams) error {
 	if img.Stride != img.Rect.Dx()*4 || C.composition_layer(compositor, C.int(index), bytePointer(img.Pix),
 		C.int(img.Rect.Dx()), C.int(img.Rect.Dy()), (*C.float)(unsafe.Pointer(&params[0]))) != 0 {
-		return errors.New("无法上传合成图层")
+		return apptext.Error("无法上传合成图层")
 	}
 	return nil
 }
 
 func (p *Composition) Render(layers int, dst []byte) error {
 	if len(dst) != p.width*p.height*4 || C.composition_render(p.ptr, C.int(layers), bytePointer(dst)) != 0 {
-		return errors.New("Metal 无法完成合成")
+		return apptext.Error("Metal 无法完成合成")
 	}
 	return nil
 }

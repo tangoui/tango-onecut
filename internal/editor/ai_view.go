@@ -12,6 +12,7 @@ import (
 	"github.com/tangoui/tango/ui/icon/lucide"
 	"github.com/tangoui/tango/ui/layout"
 
+	"onecut/internal/apptext"
 	"onecut/internal/edit"
 )
 
@@ -35,10 +36,10 @@ func (v *View) matteDialog(c *ui.Context) {
 	e := v.Editor
 	if d := v.matteEdit; d != nil {
 		open := true
-		m := ui.Modal(c, &open, "遮罩参数").Centered().Width(420).OkText("应用遮罩").CancelText("取消").Body(func() {
+		m := ui.Modal(c, &open, tr("遮罩参数")).Centered().Width(420).OkText(tr("应用遮罩")).CancelText(tr("取消")).Body(func() {
 			ui.Column(c, func() {
-				number(c, "抠像强度 %", &d.matte.Strength, 0, 100)
-				number(c, "边缘柔化 %", &d.matte.Feather, 0, 100)
+				number(c, tr("抠像强度 %"), &d.matte.Strength, 0, 100)
+				number(c, tr("边缘柔化 %"), &d.matte.Feather, 0, 100)
 			}, layout.Gap(10))
 		})
 		if m.Ok() {
@@ -67,8 +68,8 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 	if v.aiFocus == "" {
 		v.aiFocus = aiSubtitle
 	}
-	libraryHeading(c, "AI 工具", func() {
-		tool(c, "关闭 AI 面板", lucide.X, false, toolGhost, func() { v.setLibrary(libraryMedia) })
+	libraryHeading(c, tr("AI 工具"), func() {
+		tool(c, tr("关闭 AI 面板"), lucide.X, false, toolGhost, func() { v.setLibrary(libraryMedia) })
 	})
 	tasks := []struct {
 		kind       aiKind
@@ -82,28 +83,36 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 		{aiMatte, "抠像", "人像抠像", lucide.ScanFace},
 		{aiResources, "资源", "", lucide.FolderOpen},
 	}
-	ui.Row(c, func() {
-		for _, task := range tasks {
-			style := toolGhost
-			if v.aiFocus == task.kind {
-				style = toolSelected
-			}
-			actionBox(c, task.tab+"工具", false, style, func(ink color.NRGBA) {
-				ui.Text(c, task.tab).Size(12).Strong().Color(ink)
-			}, func() { v.aiFocus = task.kind }, layout.Grow(1), layout.H(27), layout.Center())
+	columns := len(tasks)
+	if apptext.IsEnglish() {
+		columns = 2
+	}
+	ui.Column(c, func() {
+		for group := range slices.Chunk(tasks, columns) {
+			ui.Row(c, func() {
+				for _, task := range group {
+					style := toolGhost
+					if v.aiFocus == task.kind {
+						style = toolSelected
+					}
+					actionBox(c, joinLabel(tr(task.tab), tr("工具")), false, style, func(ink color.NRGBA) {
+						ui.Text(c, tr(task.tab)).Ellipsis().Size(11).Strong().Color(ink)
+					}, func() { v.aiFocus = task.kind }, layout.Grow(1), layout.Basis(0), layout.MinW(0), layout.H(24), layout.Center())
+				}
+			}, layout.Gap(3))
 		}
 	}, layout.Gap(3), layout.Pad(3)).Bg(panelAlt).Radius(8)
 	if v.aiFocus == aiResources && e.aiJob == nil {
 		v.modelSettings(c)
 		if e.aiStatus != "" {
-			ui.Paragraph(c, e.aiStatus).Size(11.5).Color(secondary)
+			ui.Paragraph(c, tr(e.aiStatus)).Size(11.5).Color(secondary)
 		}
 		return
 	}
 	if v.aiFocus == aiSpeech && e.speechReview != nil && len(e.speechReview.rows) > 0 && e.aiJob == nil {
 		v.speechControls(c)
 		if e.aiStatus != "" {
-			ui.Paragraph(c, e.aiStatus).Size(11.5).Color(secondary)
+			ui.Paragraph(c, tr(e.aiStatus)).Size(11.5).Color(secondary)
 		}
 		return
 	}
@@ -118,14 +127,14 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 			if task.kind == v.aiFocus && task.kind != aiResources {
 				ui.Row(c, func() {
 					ui.Icon(c, task.glyph).Size(19).Color(accent)
-					ui.Text(c, task.label).Strong()
+					ui.Text(c, tr(task.label)).Strong()
 				}, layout.Middle(), layout.Gap(9))
 				if task.kind == aiSubtitle || task.kind == aiLyrics || task.kind == aiSpeech {
 					label := map[aiKind]string{aiSubtitle: "字幕语言", aiLyrics: "歌词语言", aiSpeech: "口误识别语言"}[task.kind]
-					ui.Select(c, &v.aiLocale, ui.Opts("zh-CN", "en-US")).Size(ui.Small).A11yLabel(label).Changed()
+					selectControl(c, &v.aiLocale, ui.Opts("zh-CN", "en-US")).Size(ui.Small).A11yLabel(tr(label)).Changed()
 				}
 				if task.kind == aiSpeech {
-					button(c, "编辑口误词表", lucide.Pencil, e.aiJob != nil, func() {
+					button(c, tr("编辑口误词表"), lucide.Pencil, e.aiJob != nil, func() {
 						v.fillerInput = defaultFillers
 						if p.Fillers != nil {
 							v.fillerInput = *p.Fillers
@@ -141,11 +150,11 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 			if job.phase.Load() {
 				indicator.Indeterminate().HideInfo()
 			}
-			button(c, "取消任务", lucide.X, false, e.stopAI)
+			button(c, tr("取消任务"), lucide.X, false, e.stopAI)
 		} else if e.aiStatus != "" {
-			ui.Paragraph(c, e.aiStatus).Size(11.5).Color(secondary)
+			ui.Paragraph(c, tr(e.aiStatus)).Size(11.5).Color(secondary)
 			if e.aiLast == v.aiFocus {
-				button(c, "重试", lucide.RefreshCw, disabled, func() { v.startAI(e.aiLast) })
+				button(c, tr("重试"), lucide.RefreshCw, disabled, func() { v.startAI(e.aiLast) })
 			}
 		}
 	}, layout.Pad(11), layout.Gap(8)).Bg(panelAlt).Radius(10).Border(1, line)
@@ -157,7 +166,7 @@ func (v *View) localAI(c *ui.Context, p edit.Project) {
 	case aiLyrics:
 		v.lyricControls(c, p)
 	case aiMatte:
-		ui.Paragraph(c, "遮挡或快速运动时可能漏抠、闪烁。").Size(11.5).Color(muted)
+		ui.Paragraph(c, tr("遮挡或快速运动时可能漏抠、闪烁。")).Size(11.5).Color(muted)
 	}
 }
 
@@ -165,8 +174,8 @@ func (v *View) fillerDialog(c *ui.Context) {
 	if !v.fillerOpen {
 		return
 	}
-	m := ui.Modal(c, &v.fillerOpen, "编辑口误词表").Centered().Width(480).OkText("保存词表").CancelText("取消").Body(func() {
-		ui.Input(c, &v.fillerInput).A11yLabel("口误词表").Changed()
+	m := ui.Modal(c, &v.fillerOpen, tr("编辑口误词表")).Centered().Width(480).OkText(tr("保存词表")).CancelText(tr("取消")).Body(func() {
+		ui.Input(c, &v.fillerInput).A11yLabel(tr("口误词表")).Changed()
 	})
 	if m.Ok() && v.Editor.history != nil {
 		e := v.Editor
@@ -185,11 +194,11 @@ func (v *View) speechControls(c *ui.Context) {
 	if r == nil || len(r.rows) == 0 {
 		return
 	}
-	ui.Text(c, "口误候选").Strong()
-	button(c, "确认剪除已勾选口误", lucide.Check, !slices.Contains(r.use, true), e.applySpeech)
+	ui.Text(c, tr("口误候选")).Strong()
+	button(c, tr("确认剪除已勾选口误"), lucide.Check, !slices.Contains(r.use, true), e.applySpeech)
 	ui.Row(c, func() {
-		tool(c, "停止试听", lucide.Square, e.audition == nil, toolGhost, e.stopAudition)
-		button(c, "返回检测设置", lucide.RotateCcw, false, func() {
+		tool(c, tr("停止试听"), lucide.Square, e.audition == nil, toolGhost, e.stopAudition)
+		button(c, tr("返回检测设置"), lucide.RotateCcw, false, func() {
 			e.stopAudition()
 			e.speechReview = nil
 			e.aiStatus = ""
@@ -203,12 +212,12 @@ func (v *View) speechControls(c *ui.Context) {
 					kind = "重复"
 				}
 				label := fmt.Sprintf("%s %s %s – %s", kind, row.Text, timecode(row.Start), timecode(row.End))
-				ui.Checkbox(c, "", &r.use[i]).A11yLabel(label).Changed()
+				ui.Checkbox(c, "", &r.use[i]).A11yLabel(tr(label)).Changed()
 				ui.Column(c, func() {
 					ui.Text(c, row.Text).Ellipsis()
 					ui.Text(c, timecode(row.Start)+" · "+kind).Size(10.5).Color(muted)
 				}, layout.Grow(1), layout.MinW(0))
-				tool(c, fmt.Sprintf("试听口误 %d", i+1), lucide.Volume2, false, toolGhost, func() { e.playReviewCandidate(&r.pauseReview, i) })
+				tool(c, fmt.Sprintf(tr("试听口误 %d"), i+1), lucide.Volume2, false, toolGhost, func() { e.playReviewCandidate(&r.pauseReview, i) })
 			}, layout.Middle(), layout.Gap(4))
 		})
 	}
@@ -217,13 +226,13 @@ func (v *View) speechControls(c *ui.Context) {
 func (v *View) lyricControls(c *ui.Context, p edit.Project) {
 	e := v.Editor
 	locked := p.Track(edit.LyricsTrack).Locked
-	ui.Text(c, fmt.Sprintf("歌词 %d", len(p.Lyrics))).Strong().Size(12)
+	ui.Text(c, fmt.Sprintf(tr("歌词 %d"), len(p.Lyrics))).Strong().Size(12)
 	for i, lyric := range p.Lyrics {
 		ui.Key(c, i, func() {
 			ui.Row(c, func() {
 				ui.Text(c, lyric.Text).Size(11.5).Ellipsis().Layout(layout.Grow(1), layout.MinW(0))
-				tool(c, fmt.Sprintf("跳转到歌词 %d", i+1), lucide.Locate, false, toolGhost, func() { e.Seek(lyric.Start) })
-				tool(c, fmt.Sprintf("删除歌词 %d", i+1), lucide.Trash2, locked, toolGhost, func() {
+				tool(c, fmt.Sprintf(tr("跳转到歌词 %d"), i+1), lucide.Locate, false, toolGhost, func() { e.Seek(lyric.Start) })
+				tool(c, fmt.Sprintf(tr("删除歌词 %d"), i+1), lucide.Trash2, locked, toolGhost, func() {
 					if e.history.ReplaceLyrics(slices.Delete(slices.Clone(p.Lyrics), i, i+1)) {
 						e.edited()
 					}
@@ -235,7 +244,7 @@ func (v *View) lyricControls(c *ui.Context, p edit.Project) {
 
 func (v *View) modelSettings(c *ui.Context) {
 	e := v.Editor
-	section(c, "语音资源", func() {
+	section(c, tr("语音资源"), func() {
 		if model := e.aiModel; model != nil {
 			ui.Text(c, fmt.Sprintf("%s · %.1f MiB", speechVersion, float64(model.Weights.Bytes)/(1<<20))).Size(11).Color(muted)
 			ui.Text(c, "SHA-256").Size(11).Strong().Color(secondary)
@@ -244,9 +253,9 @@ func (v *View) modelSettings(c *ui.Context) {
 					FontFamily("JetBrains Mono, Menlo").Size(10).Color(muted)
 			}
 		} else {
-			ui.Text(c, "可信语音资源不可用").Size(11).Color(muted)
+			ui.Text(c, tr("可信语音资源不可用")).Size(11).Color(muted)
 		}
-		button(c, "导入模型清单", lucide.FolderOpen, e.aiJob != nil, func() { v.Choose(ImportSpeechModel) })
+		button(c, tr("导入模型清单"), lucide.FolderOpen, e.aiJob != nil, func() { v.Choose(ImportSpeechModel) })
 	})
 }
 
@@ -256,19 +265,19 @@ func (v *View) pauseControls(c *ui.Context) {
 	if r == nil || len(r.candidates) == 0 {
 		return
 	}
-	ui.Text(c, "停顿候选")
+	ui.Text(c, tr("停顿候选"))
 	for i, span := range r.candidates {
 		ui.Row(c, func() {
 			label := timecode(span.Start) + " – " + timecode(span.End)
-			ui.Checkbox(c, "", &r.use[i]).A11yLabel(label).Changed()
-			ui.Text(c, fmt.Sprintf("%.1f–%.1f 秒", float64(span.Start)/edit.FPS, float64(span.End)/edit.FPS)).Size(11)
+			ui.Checkbox(c, "", &r.use[i]).A11yLabel(tr(label)).Changed()
+			ui.Text(c, fmt.Sprintf(tr("%.1f–%.1f 秒"), float64(span.Start)/edit.FPS, float64(span.End)/edit.FPS)).Size(11)
 			ui.Spacer(c)
-			tool(c, fmt.Sprintf("试听 %d", i+1), lucide.Volume2, false, toolGhost, func() { e.playCandidate(i) })
+			tool(c, fmt.Sprintf(tr("试听 %d"), i+1), lucide.Volume2, false, toolGhost, func() { e.playCandidate(i) })
 		}, layout.Middle(), layout.Gap(4))
 	}
 	ui.Column(c, func() {
-		button(c, "停止试听", lucide.Square, e.audition == nil, e.stopAudition)
-		button(c, "确认剪除已勾选停顿", lucide.Check, !slices.Contains(r.use, true), e.applyPauses)
+		button(c, tr("停止试听"), lucide.Square, e.audition == nil, e.stopAudition)
+		button(c, tr("确认剪除已勾选停顿"), lucide.Check, !slices.Contains(r.use, true), e.applyPauses)
 	}, layout.Gap(5))
 }
 
@@ -276,29 +285,29 @@ func (v *View) captionControls(c *ui.Context, p edit.Project) {
 	e := v.Editor
 	locked := p.Track(edit.CaptionTrack).Locked
 	ui.Row(c, func() {
-		ui.Text(c, fmt.Sprintf("字幕 %d", len(p.Captions))).Strong().Size(12)
+		ui.Text(c, fmt.Sprintf(tr("字幕 %d"), len(p.Captions))).Strong().Size(12)
 		ui.Spacer(c)
-		tool(c, "新建字幕", lucide.Plus, e.Length == 0 || locked, toolSolid, func() {
+		tool(c, tr("新建字幕"), lucide.Plus, e.Length == 0 || locked, toolSolid, func() {
 			v.captionTrackEdit = nil
 			v.captionEdit = &captionEdit{index: -1, caption: edit.Caption{Start: e.Head, End: min(e.Head+90, e.Length)}}
 		})
-		tool(c, "编辑字幕轨样式", lucide.Paintbrush, locked, toolSolid, func() {
+		tool(c, tr("编辑字幕轨样式"), lucide.Paintbrush, locked, toolSolid, func() {
 			v.captionEdit = nil
 			v.captionTrackEdit = &captionTrackEdit{original: p.CaptionStyle, style: p.CaptionAppearance(edit.Caption{})}
 		})
-		tool(c, "导出 SRT", lucide.Download, len(p.Captions) == 0, toolSolid, func() { v.Choose(ExportSubtitles) })
+		tool(c, tr("导出 SRT"), lucide.Download, len(p.Captions) == 0, toolSolid, func() { v.Choose(ExportSubtitles) })
 	}, layout.Middle(), layout.Gap(5))
 	ui.Row(c, func() {
-		button(c, "导入字幕", lucide.Import, e.Length == 0 || locked, func() { v.Choose(ImportSubtitles) })
-		tool(c, "批量平移字幕", lucide.MoveHorizontal, len(p.Captions) == 0 || locked, toolSolid, func() {
+		button(c, tr("导入字幕"), lucide.Import, e.Length == 0 || locked, func() { v.Choose(ImportSubtitles) })
+		tool(c, tr("批量平移字幕"), lucide.MoveHorizontal, len(p.Captions) == 0 || locked, toolSolid, func() {
 			v.captionShiftFrames, v.captionShiftOpen = 0, true
 		})
 	}, layout.Middle(), layout.Gap(4))
 	for i, line := range p.Captions {
 		ui.Row(c, func() {
 			ui.Text(c, line.Text).Size(11.5).Ellipsis().Layout(layout.Grow(1), layout.MinW(0))
-			tool(c, fmt.Sprintf("编辑字幕 %d", i+1), lucide.Pencil, locked, toolGhost, func() { v.selectCaption(i, line) })
-			tool(c, fmt.Sprintf("删除字幕 %d", i+1), lucide.Trash2, locked, toolGhost, func() {
+			tool(c, fmt.Sprintf(tr("编辑字幕 %d"), i+1), lucide.Pencil, locked, toolGhost, func() { v.selectCaption(i, line) })
+			tool(c, fmt.Sprintf(tr("删除字幕 %d"), i+1), lucide.Trash2, locked, toolGhost, func() {
 				e.replaceCaptions(slices.Delete(slices.Clone(p.Captions), i, i+1))
 			})
 		}, layout.Middle(), layout.Gap(3))
@@ -316,8 +325,8 @@ func (v *View) captionShiftDialog(c *ui.Context) {
 		return
 	}
 	low, high := -p.Captions[0].Start, p.Length()-p.Captions[len(p.Captions)-1].End
-	m := ui.Modal(c, &v.captionShiftOpen, "批量平移字幕").Centered().Width(360).OkText("应用").CancelText("取消").Body(func() {
-		number(c, "平移帧数", &v.captionShiftFrames, low, high)
+	m := ui.Modal(c, &v.captionShiftOpen, tr("批量平移字幕")).Centered().Width(360).OkText(tr("应用")).CancelText(tr("取消")).Body(func() {
+		number(c, tr("平移帧数"), &v.captionShiftFrames, low, high)
 	})
 	if m.Ok() && e.history.ShiftCaptions(v.captionShiftFrames) {
 		e.edited()
@@ -337,11 +346,11 @@ func (v *View) selectCaption(index int, line edit.Caption) {
 func (v *View) captionFields(c *ui.Context, p edit.Project, d *captionEdit) {
 	e := v.Editor
 	ui.Column(c, func() {
-		section(c, "内容", func() { ui.Input(c, &d.caption.Text).A11yLabel("字幕正文").Changed() })
-		number(c, "开始帧", &d.caption.Start, 0, max(0, e.Length-1))
-		number(c, "结束帧", &d.caption.End, 1, max(1, e.Length))
+		section(c, tr("内容"), func() { ui.Input(c, &d.caption.Text).A11yLabel(tr("字幕正文")).Changed() })
+		number(c, tr("开始帧"), &d.caption.Start, 0, max(0, e.Length-1))
+		number(c, tr("结束帧"), &d.caption.End, 1, max(1, e.Length))
 		override := d.caption.Style != (edit.CaptionStyle{})
-		switchRow(c, "覆盖字幕轨样式", "", override, func(on bool) {
+		switchRow(c, tr("覆盖字幕轨样式"), "", override, func(on bool) {
 			d.caption.Style = edit.CaptionStyle{}
 			if on {
 				d.caption.Style = p.CaptionAppearance(edit.Caption{})
@@ -351,7 +360,7 @@ func (v *View) captionFields(c *ui.Context, p edit.Project, d *captionEdit) {
 			captionStyleFields(c, &d.caption.Style)
 		}
 		ui.Row(c, func() {
-			primary(c, "保存字幕", lucide.Check, false, func() {
+			primary(c, tr("保存字幕"), lucide.Check, false, func() {
 				if d.index >= 0 && d.caption == d.original {
 					v.captionEdit = nil
 					return
@@ -369,15 +378,15 @@ func (v *View) captionFields(c *ui.Context, p edit.Project, d *captionEdit) {
 					e.aiStatus = "检查字幕是否为空、重叠或超出范围"
 				}
 			})
-			button(c, "取消编辑", lucide.X, false, func() { v.captionEdit = nil })
+			button(c, tr("取消编辑"), lucide.X, false, func() { v.captionEdit = nil })
 		}, layout.Gap(8))
 	}, layout.Gap(10))
 }
 
 func captionStyleFields(c *ui.Context, style *edit.CaptionStyle) {
-	section(c, "字幕位置", func() {
-		adjustment(c, "字幕水平位置", &style.X, -100, 100)
-		adjustment(c, "字幕垂直位置", &style.Y, -100, 100)
+	section(c, tr("字幕位置"), func() {
+		adjustment(c, tr("字幕水平位置"), &style.X, -100, 100)
+		adjustment(c, tr("字幕垂直位置"), &style.Y, -100, 100)
 	})
 	typographyFields(c, &style.Text)
 }
@@ -386,18 +395,18 @@ func (v *View) captionTrackFields(c *ui.Context, d *captionTrackEdit) {
 	e := v.Editor
 	ui.Column(c, func() {
 		captionStyleFields(c, &d.style)
-		primary(c, "保存字幕轨样式", lucide.Check, false, func() {
+		primary(c, tr("保存字幕轨样式"), lucide.Check, false, func() {
 			if e.history.SetCaptionStyle(d.style, false) {
 				e.edited()
 			}
 			v.captionTrackEdit = nil
 		})
-		button(c, "应用样式到所有字幕", lucide.Copy, false, func() {
+		button(c, tr("应用样式到所有字幕"), lucide.Copy, false, func() {
 			if e.history.SetCaptionStyle(d.style, true) {
 				e.edited()
 			}
 			v.captionTrackEdit = nil
 		})
-		button(c, "取消字幕轨样式", lucide.X, false, func() { v.captionTrackEdit = nil })
+		button(c, tr("取消字幕轨样式"), lucide.X, false, func() { v.captionTrackEdit = nil })
 	}, layout.Gap(10))
 }

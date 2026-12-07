@@ -3,10 +3,11 @@
 package engine
 
 import (
-	"errors"
 	"image"
 	"runtime"
 	"sync"
+
+	"onecut/internal/apptext"
 )
 
 type sample struct {
@@ -32,7 +33,7 @@ type CPUComposition struct {
 
 func OpenCPUComposition(width, height int) (*CPUComposition, error) {
 	if width <= 0 || height <= 0 {
-		return nil, errors.New("无效的合成画布")
+		return nil, apptext.Error("无效的合成画布")
 	}
 	return &CPUComposition{width: width, height: height}, nil
 }
@@ -72,7 +73,7 @@ func (c *CPUComposition) Layer(index int, img *image.RGBA, params LayerParams) e
 
 func (c *CPUComposition) layer(index int, img *image.RGBA, params LayerParams, grade *GradeTable) error {
 	if index < 0 || index >= len(c.layers) || img.Rect.Empty() {
-		return errors.New("无效的合成图层")
+		return apptext.Error("无效的合成图层")
 	}
 	layer := &c.layers[index]
 	layer.x = axis(layer.x, c.width, img.Rect.Dx(), params[0], params[2])
@@ -129,11 +130,11 @@ func (l *cpuLayer) over(out *[3]float32, x, y int) {
 
 func (c *CPUComposition) Render(count int, dst []byte) error {
 	if count < 0 || count > len(c.layers) || len(dst) != c.width*c.height*4 {
-		return errors.New("无效的合成输出")
+		return apptext.Error("无效的合成输出")
 	}
 	for i := range count {
 		if c.layers[i].img == nil {
-			return errors.New("缺少合成图层")
+			return apptext.Error("缺少合成图层")
 		}
 	}
 	first := 0

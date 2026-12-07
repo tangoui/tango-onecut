@@ -42,10 +42,10 @@ func (v *View) openTransition(p edit.Project, id int, kind string) {
 
 func number(c *ui.Context, label string, value *int, low, high int) {
 	ui.Row(c, func() {
-		ui.Text(c, label).Size(12).Color(secondary)
+		ui.Text(c, tr(label)).Size(12).Color(secondary)
 		ui.Spacer(c)
 		f := float64(*value)
-		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(76).A11yLabel(label).Changed() {
+		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(76).A11yLabel(tr(label)).Changed() {
 			*value = min(high, max(low, int(f)))
 		}
 	}, layout.Middle())
@@ -53,12 +53,12 @@ func number(c *ui.Context, label string, value *int, low, high int) {
 
 func adjustment(c *ui.Context, label string, value *int, low, high int) {
 	ui.Row(c, func() {
-		ui.Text(c, label).Size(12).Color(secondary).Ellipsis().Layout(layout.W(92))
+		ui.Text(c, tr(label)).Size(12).Color(secondary).Ellipsis().Layout(layout.W(92))
 		f := float64(*value)
-		if ui.Slider(c, &f, float64(low), float64(high)).Step(1).A11yLabel(label+"滑块").Layout(layout.Grow(1), layout.MinW(20)).Changed() {
+		if ui.Slider(c, &f, float64(low), float64(high)).Step(1).A11yLabel(tr(label)+tr("滑块")).Layout(layout.Grow(1), layout.MinW(20)).Changed() {
 			*value = int(f)
 		}
-		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(65).A11yLabel(label).Changed() {
+		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(65).A11yLabel(tr(label)).Changed() {
 			*value = int(f)
 		}
 	}, layout.Middle(), layout.Gap(6))
@@ -74,10 +74,10 @@ func (v *View) dialogs(c *ui.Context) {
 		if d.label == "" {
 			label = "叠化帧数"
 		}
-		m := ui.Modal(c, &open, name).Width(460).Centered().OkText("应用").CancelText("取消").Body(func() {
+		m := ui.Modal(c, &open, tr(name)).Width(460).Centered().OkText(tr("应用")).CancelText(tr("取消")).Body(func() {
 			adjustment(c, label, &d.frames, 0, d.maxFrames)
 			if d.frames > e.Project().TransitionTail(d.id) {
-				ui.Paragraph(c, "左侧素材尾帧用完后，转场沿用最后一帧。").Size(11).Color(secondary)
+				ui.Paragraph(c, tr("左侧素材尾帧用完后，转场沿用最后一帧。")).Size(11).Color(secondary)
 			}
 		})
 		if m.Ok() {
@@ -101,7 +101,7 @@ func (v *View) dialogs(c *ui.Context) {
 		if runtime.GOOS == "darwin" {
 			mod, redo, deleteKey = "⌘ ", "⇧ ⌘ Z", "⌫"
 		}
-		ui.Modal(c, &v.keysOpen, "快捷键").Width(620).Centered().NoFooter().Body(func() {
+		ui.Modal(c, &v.keysOpen, tr("快捷键")).Width(620).Centered().NoFooter().Body(func() {
 			ui.Column(c, func() {
 				for _, entry := range [][2]string{
 					{"播放 / 暂停", "空格"}, {"分割", mod + "B"}, {"删除播放头左侧", "Q"},
@@ -109,7 +109,7 @@ func (v *View) dialogs(c *ui.Context) {
 					{"重做", redo}, {"上一帧 / 下一帧", "← / →"}, {"保存草稿", mod + "S"},
 					{"复制片段", mod + "C"}, {"剪切片段", mod + "X"}, {"粘贴片段", mod + "V"},
 				} {
-					keyValue(c, entry[0], entry[1])
+					keyValue(c, entry[0], tr(entry[1]))
 					rule(c)
 				}
 			}, layout.Gap(5))
@@ -141,7 +141,7 @@ func rotatedPoint(center geom.Point, x, y float32, angle float64) geom.Point {
 
 func (v *View) canvas(c *ui.Context) {
 	e := v.Editor
-	box := ui.Div(c, layout.Grow(1), layout.MinH(0)).Label("画布").Bg(stageColor).Clip()
+	box := ui.Div(c, layout.Grow(1), layout.MinH(0)).Label(tr("画布")).Bg(stageColor).Clip()
 	box.Interact(input.CursorPointer)
 	for _, p := range c.PointerEvents() {
 		if v.cutoutPointer(p) || v.canvasPointer(p) {
@@ -150,8 +150,8 @@ func (v *View) canvas(c *ui.Context) {
 	}
 	if e.Picture == nil && e.PictureSurface == nil {
 		box.Style(layout.Center()).Body(func() {
-			ui.Text(c, "还没有画面").Size(12).Color(muted)
-			ui.Text(c, "从左侧添加素材").Size(12).Color(muted)
+			ui.Text(c, tr("还没有画面")).Size(12).Color(muted)
+			ui.Text(c, tr("从左侧添加素材")).Size(12).Color(muted)
 		})
 	}
 	box.Paint(func(list *paint.List, r geom.Rect) {

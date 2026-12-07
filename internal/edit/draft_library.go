@@ -2,12 +2,14 @@ package edit
 
 import (
 	"errors"
-	"fmt"
+
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"onecut/internal/apptext"
 )
 
 var draftLibraryMu sync.Mutex
@@ -62,7 +64,7 @@ func CopyDraft(from, to, name string) error {
 func draftName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 120 || strings.ContainsAny(name, "\x00\r\n") {
-		return "", errors.New("请输入 1–120 个字符的草稿名称")
+		return "", apptext.Error("请输入 1–120 个字符的草稿名称")
 	}
 	return name, nil
 }
@@ -104,13 +106,13 @@ func loadDraftArchive(path, stored string) (Project, os.FileInfo, error) {
 			return p, info, nil
 		}
 	}
-	return Project{}, nil, fmt.Errorf("无法读取回收站草稿 %s: %w", path, os.ErrNotExist)
+	return Project{}, nil, apptext.Errorf("无法读取回收站草稿 %s: %w", path, os.ErrNotExist)
 }
 
 func regularDraft(path string) (os.FileInfo, error) {
 	info, err := os.Lstat(path)
 	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("草稿必须是普通文件：%s", path)
+		err = apptext.Errorf("草稿必须是普通文件：%s", path)
 	}
 	return info, err
 }
@@ -193,7 +195,7 @@ func matchDraftEntry(active, stored string) (bool, error) {
 	if err == nil && os.SameFile(a, s) {
 		return true, nil
 	}
-	return false, fmt.Errorf("草稿位置已被占用 %s: %w", active, os.ErrExist)
+	return false, apptext.Errorf("草稿位置已被占用 %s: %w", active, os.ErrExist)
 }
 
 func RestoreDraft(path string) error {

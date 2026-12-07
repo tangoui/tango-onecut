@@ -3,12 +3,12 @@
 package editor
 
 import (
-	"errors"
-
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/icon/lucide"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 var backgroundModes = []edit.Preset{
@@ -19,11 +19,11 @@ var backgroundModes = []edit.Preset{
 func (v *View) backgroundSettings(c *ui.Context, item edit.Item) {
 	e := v.Editor
 	locked := e.Project().Track(item.Track).Locked
-	section(c, "画布背景", func() {
+	section(c, tr("画布背景"), func() {
 		bg := item.Background
 		mode := bg.Mode
 		if !locked {
-			selectPreset(c, "背景模式", &mode, backgroundModes)
+			selectPreset(c, tr("背景模式"), &mode, backgroundModes)
 		}
 		if mode != bg.Mode {
 			switch mode {
@@ -43,9 +43,9 @@ func (v *View) backgroundSettings(c *ui.Context, item edit.Item) {
 				colorField(c, "背景颜色", &color)
 				bg.Color = color & 0xffffff
 			case edit.BackgroundBlur:
-				adjustment(c, "背景模糊 %", &bg.Blur, 0, 100)
+				adjustment(c, tr("背景模糊 %"), &bg.Blur, 0, 100)
 			case edit.BackgroundImage:
-				button(c, "更换背景图片", lucide.Image, v.picking, func() {
+				button(c, tr("更换背景图片"), lucide.Image, v.picking, func() {
 					v.backgroundTarget = item.ID
 					v.Choose(ImportBackgroundImage)
 				})
@@ -54,7 +54,7 @@ func (v *View) backgroundSettings(c *ui.Context, item edit.Item) {
 				e.edited()
 			}
 		}
-		button(c, "背景应用到全部片段", lucide.Copy, locked, func() {
+		button(c, tr("背景应用到全部片段"), lucide.Copy, locked, func() {
 			if e.history.SetBackground(item.ID, bg, true) {
 				e.edited()
 			}
@@ -67,7 +67,7 @@ func (v *View) importBackground(path string) error {
 	p := e.Project()
 	item, ok := p.Item(v.backgroundTarget)
 	if !ok || item.Kind != "" || p.Track(item.Track).Locked {
-		return errors.New("请选择可编辑的视频片段")
+		return apptext.Error("请选择可编辑的视频片段")
 	}
 	path, err := importCanvasImage(path, e.path)
 	if err != nil {

@@ -1,8 +1,9 @@
 package edit
 
 import (
-	"errors"
 	"slices"
+
+	"onecut/internal/apptext"
 )
 
 func (c Item) AudioGain(at float64, suppressFadeOut bool) float64 {
@@ -21,7 +22,7 @@ func (p Project) validateBeats() error {
 	last, end := -1, p.Length()
 	for _, at := range p.Beats {
 		if at <= last || at >= end {
-			return errors.New("踩点超出时间线或顺序无效")
+			return apptext.Error("踩点超出时间线或顺序无效")
 		}
 		last = at
 	}

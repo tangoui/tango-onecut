@@ -82,7 +82,7 @@ func TestInspectorScrollsWhileApplyIsVisible(t *testing.T) {
 	if !ok || bg.Bounds.Y+bg.Bounds.H >= apply.Y {
 		t.Fatalf("Background Mode cannot be scrolled above Apply: %v, %v", bg, apply)
 	}
-	if err := d.A11yPerform(a11y.RoleCombobox, "背景模式", a11y.SetValue, "模糊"); err != nil {
+	if err := d.A11yPerform(a11y.RoleCombobox, "背景模式", a11y.SetValue, "blur"); err != nil {
 		t.Fatal(err)
 	}
 	if e.Project().Items[0].Background.Mode != edit.BackgroundBlur || v.inspectorUI.style.Radius != 30 {

@@ -14,6 +14,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 type cachedCube struct {
@@ -34,7 +36,7 @@ func (r *sceneRenderer) gradeTable(grade edit.Grade) (*engine.GradeTable, error)
 	if grade.LUT != "" && grade.Strength > 0 {
 		info, err := os.Stat(grade.LUT)
 		if err != nil {
-			return nil, fmt.Errorf("读取 LUT %s: %w", filepath.Base(grade.LUT), err)
+			return nil, apptext.Errorf("读取 LUT %s: %w", filepath.Base(grade.LUT), err)
 		}
 		cached := r.cubes[grade.LUT]
 		if cached.info == nil || !os.SameFile(cached.info, info) || cached.info.Size() != info.Size() || !cached.info.ModTime().Equal(info.ModTime()) {
@@ -80,7 +82,7 @@ func (r *sceneRenderer) gradeTable(grade edit.Grade) (*engine.GradeTable, error)
 
 func importCube(path, draft string) (string, error) {
 	if !strings.EqualFold(filepath.Ext(path), ".cube") {
-		return "", errors.New("请选择 .cube LUT 文件")
+		return "", apptext.Error("请选择 .cube LUT 文件")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -125,7 +127,7 @@ func (c *Controller) importGradeLUT(id int, path string) error {
 	p := c.Project()
 	item, ok := p.Item(id)
 	if !ok || item.Kind != "" || p.Track(item.Track).Locked {
-		return errors.New("请选择可编辑的视频片段")
+		return apptext.Error("请选择可编辑的视频片段")
 	}
 	lut, err := importCube(path, c.path)
 	if err != nil {

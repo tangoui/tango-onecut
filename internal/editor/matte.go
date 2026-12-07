@@ -18,6 +18,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 const matteMagic = "YJMAT-VISION1-B3"
@@ -139,7 +141,7 @@ func buildMatte(ctx context.Context, a edit.Asset, progress func(float64)) (stri
 			continue
 		}
 		if (n+1)*matteRecord+matteHeader > matteBudget {
-			return "", errors.New("遮罩超过 128 MiB，请使用更短素材")
+			return "", apptext.Error("遮罩超过 128 MiB，请使用更短素材")
 		}
 		im := frameImageSized(raw, 320, 180)
 		if n == 0 {
@@ -165,7 +167,7 @@ func buildMatte(ctx context.Context, a edit.Asset, progress func(float64)) (stri
 		progress(min(.99, float64(pts)*30/1e6/float64(a.Frames)))
 	}
 	if n == 0 {
-		return "", errors.New("素材没有可分割帧")
+		return "", apptext.Error("素材没有可分割帧")
 	}
 	if err := writer.Flush(); err != nil {
 		return "", err
@@ -180,14 +182,14 @@ func buildMatte(ctx context.Context, a edit.Asset, progress func(float64)) (stri
 		return "", err
 	}
 	if current, err := fileDigest(ctx, a.Path); err != nil || current != sum {
-		return "", errors.New("生成遮罩期间素材已修改")
+		return "", apptext.Error("生成遮罩期间素材已修改")
 	}
 	return name, os.Rename(temp.Name(), dest)
 }
 
 func openMatte(source, key string) (*matteCache, error) {
 	if !(edit.Matte{Key: key}).Valid() {
-		return nil, errors.New("遮罩标识无效")
+		return nil, apptext.Error("遮罩标识无效")
 	}
 	root, err := aiCache()
 	if err != nil {
@@ -199,7 +201,7 @@ func openMatte(source, key string) (*matteCache, error) {
 	}
 	f, err := os.Open(filepath.Join(root, key+".mask"))
 	if err != nil {
-		return nil, errors.New("遮罩缓存缺失，请重新运行人像抠像")
+		return nil, apptext.Error("遮罩缓存缺失，请重新运行人像抠像")
 	}
 	ok := false
 	defer func() {
@@ -213,7 +215,7 @@ func openMatte(source, key string) (*matteCache, error) {
 	}
 	size := fi.Size()
 	if size <= int64(matteHeader) || size > matteBudget || (size-int64(matteHeader))%matteRecord != 0 {
-		return nil, errors.New("遮罩缓存大小错误")
+		return nil, apptext.Error("遮罩缓存大小错误")
 	}
 	head := make([]byte, matteHeader)
 	if _, err := io.ReadFull(f, head); err != nil {
@@ -226,13 +228,13 @@ func openMatte(source, key string) (*matteCache, error) {
 	name := sha256.Sum256(append([]byte(matteMagic), sum[:]...))
 	if string(head[:len(matteMagic)]) != matteMagic || string(head[len(matteMagic):len(matteMagic)+32]) != string(sum[:]) ||
 		hex.EncodeToString(name[:]) != key {
-		return nil, errors.New("遮罩与当前源素材不符")
+		return nil, apptext.Error("遮罩与当前源素材不符")
 	}
 	tail := head[len(head)-16:]
 	fit := image.Rect(int(binary.LittleEndian.Uint32(tail)), int(binary.LittleEndian.Uint32(tail[4:])),
 		int(binary.LittleEndian.Uint32(tail[8:])), int(binary.LittleEndian.Uint32(tail[12:])))
 	if fit.Empty() || !fit.In(image.Rect(0, 0, 320, 180)) {
-		return nil, errors.New("遮罩空间索引损坏")
+		return nil, apptext.Error("遮罩空间索引损坏")
 	}
 	p := &matteCache{file: f, fit: fit, src: src, pts: make([]int64, (size-int64(matteHeader))/matteRecord)}
 	var stamp [8]byte
@@ -242,7 +244,7 @@ func openMatte(source, key string) (*matteCache, error) {
 		}
 		p.pts[i] = int64(binary.LittleEndian.Uint64(stamp[:]))
 		if i > 0 && p.pts[i] <= p.pts[i-1] {
-			return nil, errors.New("遮罩 PTS 损坏")
+			return nil, apptext.Error("遮罩 PTS 损坏")
 		}
 	}
 	ok = true
@@ -252,14 +254,14 @@ func openMatte(source, key string) (*matteCache, error) {
 func (m *matteCache) mask(pts int64) ([]byte, error) {
 	i := sort.Search(len(m.pts), func(i int) bool { return m.pts[i] >= pts })
 	if i >= len(m.pts) || m.pts[i] != pts {
-		return nil, errors.New("该源帧缺少遮罩")
+		return nil, apptext.Error("该源帧缺少遮罩")
 	}
 	buf := make([]byte, matteRecord-8)
 	if _, err := m.file.ReadAt(buf, int64(matteHeader+i*matteRecord+8)); err != nil {
 		return nil, err
 	}
 	if crc32.ChecksumIEEE(buf[4:]) != binary.LittleEndian.Uint32(buf) {
-		return nil, errors.New("遮罩帧损坏")
+		return nil, apptext.Error("遮罩帧损坏")
 	}
 	return buf[4:], nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/tangoui/tango/ui/icon"
 	"github.com/tangoui/tango/ui/layout"
 
+	"onecut/internal/apptext"
 	"onecut/internal/edit"
 )
 
@@ -45,6 +46,8 @@ type View struct {
 	LastDrawnSeq        uint64
 	Stage               geom.Rect
 	RecentPath          string
+	Language            string
+	SaveLanguage        func(string) error
 	recent              []string
 	recentCovers        map[string]image.Image
 	recentLoaded        bool
@@ -230,13 +233,21 @@ func (v *View) ExportFilename() string {
 }
 
 func button(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {
-	if ui.Button(c, name).AutoInsertSpace(false).Icon(glyph).Disabled(disabled).Clicked() {
+	if ui.Button(c, tr(name)).AutoInsertSpace(false).Icon(glyph).Disabled(disabled).Clicked() {
 		action()
 		c.Invalidate()
 	}
 }
 
 func (v *View) Page(c *ui.Context) {
+	locale := ui.ZhCN
+	if apptext.IsEnglish() {
+		locale = ui.EnUS
+	}
+	ui.ConfigProvider(c).Locale(locale).Body(func() { v.page(c) })
+}
+
+func (v *View) page(c *ui.Context) {
 	e := v.Editor
 	e.Poll()
 	if v.nameEditing && c.Focused() != v.nameFieldID {
@@ -269,7 +280,7 @@ func (v *View) Page(c *ui.Context) {
 				v.workspace(c, e.Project())
 			}
 		}, layout.Fill(), layout.PadVH(12, 16)).Bg(backdrop)
-	}).Layout(layout.Fill()).A11yLabel("文件拖放区").Highlight(home)
+	}).Layout(layout.Fill()).A11yLabel(tr("文件拖放区")).Highlight(home)
 	if drop, ok := zone.TakeDrop(); ok && !v.exportOpen && !v.keysOpen && !e.Exporting() && !v.picking {
 		v.filesDropped(drop, home)
 		c.Invalidate()
@@ -279,13 +290,13 @@ func (v *View) Page(c *ui.Context) {
 
 func itemName(p edit.Project, item edit.Item) string {
 	if item.Kind == edit.EffectItem {
-		return presetName(edit.Effects, item.Text)
+		return tr(presetName(edit.Effects, item.Text))
 	}
 	if a, ok := p.Asset(item.Asset); ok {
 		return filepath.Base(a.Path)
 	}
 	if item.Kind == edit.StickerItem {
-		return presetName(edit.Stickers, item.Text)
+		return tr(presetName(edit.Stickers, item.Text))
 	}
 	return item.Text
 }

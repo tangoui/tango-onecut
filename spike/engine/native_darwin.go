@@ -11,11 +11,13 @@ import "C"
 
 import (
 	"errors"
-	"fmt"
+
 	"unsafe"
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
+
+	"onecut/internal/apptext"
 )
 
 type mixer struct{ ptr *C.Mixer }
@@ -98,7 +100,7 @@ func StartPlaybackSpans(spans []PlaybackSpan) (*Playback, error) {
 	var code C.int
 	ptr := C.playback_open((**C.char)(unsafe.Pointer(unsafe.SliceData(paths))), C.int(len(paths)), (*C.int64_t)(unsafe.Pointer(&ranges[0])), C.int(len(spans)), &code)
 	if ptr == nil {
-		return nil, fmt.Errorf("Core Audio 无法开始播放（%d）", code)
+		return nil, apptext.Errorf("Core Audio 无法开始播放（%d）", code)
 	}
 	return &Playback{ptr}, nil
 }

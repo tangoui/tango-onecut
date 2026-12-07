@@ -43,8 +43,8 @@ var installedFonts = sync.OnceValue(func() []string {
 
 func (v *View) textLibrary(c *ui.Context) {
 	e := v.Editor
-	libraryHeading(c, "新建文本", func() {
-		tool(c, "字幕工具", lucide.Subtitles, false, toolGhost, func() { v.libraryTab, v.aiFocus = libraryAI, aiSubtitle })
+	libraryHeading(c, tr("新建文本"), func() {
+		tool(c, tr("字幕工具"), lucide.Subtitles, false, toolGhost, func() { v.libraryTab, v.aiFocus = libraryAI, aiSubtitle })
 	})
 	if v.textLibraryTab == "" {
 		v.textLibraryTab = "花字"
@@ -57,7 +57,7 @@ func (v *View) textLibrary(c *ui.Context) {
 			presets = edit.TextTemplates
 		}
 		if v.textLibraryTab == "花字" {
-			primary(c, "文字", lucide.Plus, false, func() { e.AddOverlay(edit.TextItem, "新文字") })
+			primary(c, tr("文字"), lucide.Plus, false, func() { e.AddOverlay(edit.TextItem, tr("新文字")) })
 		}
 		textPresetTiles(c, presets, v.textLibraryTab, func(p edit.TextPreset) {
 			selected, ok := e.Project().Item(e.SelectedID)
@@ -65,16 +65,16 @@ func (v *View) textLibrary(c *ui.Context) {
 				e.setTypography(selected, selected.Appearance(), selected.Text, selected.Look, selected.Speed(), p.Style)
 				return
 			}
-			e.addStyledOverlay(edit.TextItem, p.Text, p.Style)
+			e.addStyledOverlay(edit.TextItem, tr(p.Text), p.Style)
 		})
 	case "字体":
-		ui.Input(c, &v.fontQuery).Placeholder("搜索字体").A11yLabel("搜索字体").Changed()
+		ui.Input(c, &v.fontQuery).Placeholder(tr("搜索字体")).A11yLabel(tr("搜索字体")).Changed()
 		query := strings.ToLower(strings.TrimSpace(v.fontQuery))
 		for _, group := range []struct {
 			name  string
 			fonts []string
 		}{{"随包字体", bundledFonts}, {"系统字体", installedFonts()}} {
-			ui.Text(c, group.name).Strong().Size(11).Color(muted)
+			ui.Text(c, tr(group.name)).Strong().Size(11).Color(muted)
 			var names []string
 			for _, font := range group.fonts {
 				if strings.Contains(strings.ToLower(font), query) {
@@ -85,7 +85,7 @@ func (v *View) textLibrary(c *ui.Context) {
 				ui.Row(c, func() {
 					for _, name := range row {
 						ui.Key(c, name, func() {
-							actionBox(c, "应用字体 "+name, false, toolSolid, func(ink color.NRGBA) {
+							actionBox(c, tr("应用字体 ")+name, false, toolSolid, func(ink color.NRGBA) {
 								ui.Text(c, "Aa").FontFamily(name).Size(20).Color(ink)
 								ui.Text(c, name).Size(10).Color(ink).Ellipsis().Layout(layout.Fill())
 							}, func() {
@@ -118,7 +118,7 @@ func overlayTile(c *ui.Context, a11y, label string, img image.Image, action func
 				l.DrawImage(img, fitRect(r, float32(img.Bounds().Dx())/float32(img.Bounds().Dy())), geom.Radii{})
 			}
 		})
-		ui.Text(c, label).Size(11).Color(ink).Ellipsis()
+		ui.Text(c, tr(label)).Size(11).Color(ink).Ellipsis()
 	}, action, layout.H(60), layout.Grow(1), layout.Basis(0), layout.MinW(0), layout.Gap(2))
 }
 
@@ -127,7 +127,8 @@ func textPresetTiles(c *ui.Context, presets []edit.TextPreset, kind string, choo
 		ui.Row(c, func() {
 			for _, preset := range row {
 				ui.Key(c, preset.ID, func() {
-					overlayTile(c, "应用"+kind+" "+preset.Name, preset.Name, overlayThumbnails()[preset.ID], func() { choose(preset) })
+					label := joinLabel(tr("应用"), tr(kind)) + " " + tr(preset.Name)
+					overlayTile(c, label, preset.Name, overlayThumbnails()[preset.ID], func() { choose(preset) })
 				})
 			}
 			if len(row) == 1 {
@@ -138,7 +139,7 @@ func textPresetTiles(c *ui.Context, presets []edit.TextPreset, kind string, choo
 }
 
 func (v *View) stickerLibrary(c *ui.Context) {
-	libraryHeading(c, "贴纸", func() { primary(c, "导入贴纸", lucide.Import, false, func() { v.Choose(ImportSticker) }) })
+	libraryHeading(c, tr("贴纸"), func() { primary(c, tr("导入贴纸"), lucide.Import, false, func() { v.Choose(ImportSticker) }) })
 	for _, asset := range v.Editor.Project().Assets {
 		if !asset.Sticker {
 			continue
@@ -163,7 +164,7 @@ func (v *View) stickerLibrary(c *ui.Context) {
 		ui.Row(c, func() {
 			for _, p := range row {
 				ui.Key(c, p.ID, func() {
-					overlayTile(c, "添加"+p.Name, p.Name, overlayThumbnails()[p.ID], func() { v.Editor.AddOverlay(edit.StickerItem, p.ID) })
+					overlayTile(c, joinLabel(tr("添加"), tr(p.Name)), p.Name, overlayThumbnails()[p.ID], func() { v.Editor.AddOverlay(edit.StickerItem, p.ID) })
 				})
 			}
 		}, layout.Gap(5))
@@ -172,19 +173,19 @@ func (v *View) stickerLibrary(c *ui.Context) {
 
 func colorField(c *ui.Context, label string, value *uint32) {
 	ui.Row(c, func() {
-		ui.Text(c, label).Size(12).Color(secondary)
+		ui.Text(c, tr(label)).Size(12).Color(secondary)
 		ui.Spacer(c)
 		tint := argb(*value)
 		presets := []color.NRGBA{argb(0xffffffff), argb(0xff101117), argb(0xffff576c), argb(0xffffd86b),
 			argb(0xff6ee1a7), argb(0xff69d5ff), argb(0xffa988ff), argb(0)}
-		if ui.ColorPicker(c, &tint).Size(ui.Small).Placement(ui.Top).A11yLabel(label).Presets(presets...).AllowClear().Changed() {
+		if ui.ColorPicker(c, &tint).Size(ui.Small).Placement(ui.Top).A11yLabel(tr(label)).Presets(presets...).AllowClear().Changed() {
 			*value = uint32(tint.A)<<24 | uint32(tint.R)<<16 | uint32(tint.G)<<8 | uint32(tint.B)
 		}
 	}, layout.Middle())
 }
 
 func typographyFields(c *ui.Context, style *edit.TextStyle) {
-	section(c, "字体", func() {
+	section(c, tr("字体"), func() {
 		families := append(slices.Clone(bundledFonts), installedFonts()...)
 		options := []ui.Option{{Label: "系统默认", Value: ""}}
 		for _, name := range families {
@@ -193,35 +194,35 @@ func typographyFields(c *ui.Context, style *edit.TextStyle) {
 		if style.Font != "" && !slices.Contains(families, style.Font) {
 			options = append(options, ui.Option{Label: style.Font, Value: style.Font})
 		}
-		ui.Select(c, &style.Font, options).Layout(layout.Fill()).A11yLabel("字体选择").Changed()
-		number(c, "字号", &style.Size, 12, 240)
+		selectControl(c, &style.Font, options).Layout(layout.Fill()).A11yLabel(tr("字体选择")).Changed()
+		number(c, tr("字号"), &style.Size, 12, 240)
 		ui.Row(c, func() {
-			ui.Checkbox(c, "粗体", &style.Bold).Changed()
-			ui.Checkbox(c, "斜体", &style.Italic).Changed()
-			ui.Checkbox(c, "下划线", &style.Underline).Changed()
+			ui.Checkbox(c, tr("粗体"), &style.Bold).Changed()
+			ui.Checkbox(c, tr("斜体"), &style.Italic).Changed()
+			ui.Checkbox(c, tr("下划线"), &style.Underline).Changed()
 		}, layout.Gap(6))
-		number(c, "字间距", &style.Tracking, -8, 72)
-		number(c, "行间距", &style.LineSpacing, -30, 160)
-		selectPreset(c, "对齐", &style.Align, []edit.Preset{{ID: "", Name: "默认"}, {ID: "left", Name: "左对齐"},
+		number(c, tr("字间距"), &style.Tracking, -8, 72)
+		number(c, tr("行间距"), &style.LineSpacing, -30, 160)
+		selectPreset(c, tr("对齐"), &style.Align, []edit.Preset{{ID: "", Name: "默认"}, {ID: "left", Name: "左对齐"},
 			{ID: "center", Name: "居中"}, {ID: "right", Name: "右对齐"}})
 	})
-	section(c, "填充", func() {
+	section(c, tr("填充"), func() {
 		colorField(c, "文字颜色", &style.Fill)
 		colorField(c, "渐变末端颜色", &style.Gradient)
 	})
-	section(c, "描边", func() {
+	section(c, tr("描边"), func() {
 		colorField(c, "描边颜色", &style.Stroke)
-		number(c, "描边宽度", &style.StrokeWidth, 0, 24)
+		number(c, tr("描边宽度"), &style.StrokeWidth, 0, 24)
 	})
-	section(c, "阴影", func() {
+	section(c, tr("阴影"), func() {
 		colorField(c, "阴影颜色", &style.Shadow)
-		number(c, "阴影水平偏移", &style.ShadowX, -48, 48)
-		number(c, "阴影垂直偏移", &style.ShadowY, -48, 48)
-		number(c, "阴影模糊", &style.ShadowBlur, 0, 48)
+		number(c, tr("阴影水平偏移"), &style.ShadowX, -48, 48)
+		number(c, tr("阴影垂直偏移"), &style.ShadowY, -48, 48)
+		number(c, tr("阴影模糊"), &style.ShadowBlur, 0, 48)
 	})
-	section(c, "背景框", func() {
+	section(c, tr("背景框"), func() {
 		colorField(c, "背景颜色", &style.Background)
-		number(c, "背景圆角", &style.Corner, 0, 100)
-		number(c, "背景内边距", &style.Padding, 0, 100)
+		number(c, tr("背景圆角"), &style.Corner, 0, 100)
+		number(c, tr("背景内边距"), &style.Padding, 0, 100)
 	})
 }

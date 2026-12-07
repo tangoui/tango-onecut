@@ -1,10 +1,11 @@
 package edit
 
 import (
-	"errors"
 	"math"
 	"slices"
 	"unicode/utf8"
+
+	"onecut/internal/apptext"
 )
 
 type Ratio string
@@ -216,14 +217,14 @@ func (p Project) validateScene() error {
 	switch p.Ratio {
 	case "", Wide, Tall, Square, Classic:
 	default:
-		return errors.New("不支持此画幅")
+		return apptext.Error("不支持此画幅")
 	}
 	seen := make(map[int]bool)
 	for _, t := range p.Transitions {
 		l, _ := p.Item(t.Left)
 		r, _ := p.Item(t.Right)
 		if seen[t.Right] || PresetIndex(TransitionKinds, t.Kind) < 0 || t.Frames < 2 || t.Frames > p.transitionLimit(l, r) {
-			return errors.New("转场超出相邻素材余量")
+			return apptext.Error("转场超出相邻素材余量")
 		}
 		seen[t.Right] = true
 	}

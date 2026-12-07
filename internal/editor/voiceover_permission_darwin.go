@@ -11,14 +11,16 @@ import "C"
 
 import (
 	"context"
-	"errors"
+
 	"time"
+
+	"onecut/internal/apptext"
 )
 
 func microphonePermission(ctx context.Context) error {
 	status := C.yijian_microphone_status()
 	if status < 0 {
-		return errors.New("请从带麦克风用途说明的「OneCut.app」启动后录音")
+		return apptext.Error("请从带麦克风用途说明的「OneCut.app」启动后录音")
 	}
 	if status == 0 {
 		C.yijian_request_microphone()
@@ -34,7 +36,7 @@ func microphonePermission(ctx context.Context) error {
 		}
 	}
 	if status != 3 {
-		return errors.New("未获得麦克风权限，请在系统设置的「隐私与安全性」中授权")
+		return apptext.Error("未获得麦克风权限，请在系统设置的「隐私与安全性」中授权")
 	}
 	return ctx.Err()
 }

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 type aiKind string
@@ -255,7 +257,7 @@ func (c *Controller) pollAI() {
 		item, _ := job.project.Item(job.item)
 		captions := slices.DeleteFunc(job.project.Captions, func(line edit.Caption) bool { return line.Start < item.End() && line.End > item.Start })
 		c.replaceCaptions(append(captions, r.captions...))
-		c.aiStatus = fmt.Sprintf("已添加 %d 条字幕", len(r.captions))
+		c.aiStatus = fmt.Sprintf(tr("已添加 %d 条字幕"), len(r.captions))
 	case job.kind == aiLyrics:
 		if len(r.captions) == 0 {
 			c.aiStatus = "没有识别到歌词"
@@ -266,7 +268,7 @@ func (c *Controller) pollAI() {
 		if c.history.ReplaceLyrics(append(lyrics, r.captions...)) {
 			c.edited()
 		}
-		c.aiStatus = fmt.Sprintf("歌词轨有 %d 条识别结果", len(r.captions))
+		c.aiStatus = fmt.Sprintf(tr("歌词轨有 %d 条识别结果"), len(r.captions))
 	case job.kind == aiSpeech:
 		item, _ := job.project.Item(job.item)
 		rows := slices.DeleteFunc(r.speech, func(row speechCandidate) bool { return intersectsTransition(job.project, row.Interval) })
@@ -275,12 +277,12 @@ func (c *Controller) pollAI() {
 			ranges[i] = row.Interval
 		}
 		c.speechReview = &speechReview{pauseReview{job.project, item, ranges, make([]bool, len(rows))}, rows}
-		c.aiStatus = fmt.Sprintf("%d 个口误候选", len(rows))
+		c.aiStatus = fmt.Sprintf(tr("%d 个口误候选"), len(rows))
 	case job.kind == aiSilence:
 		item, _ := job.project.Item(job.item)
 		safe := slices.DeleteFunc(r.pauses, func(r edit.Interval) bool { return intersectsTransition(job.project, r) })
 		c.pauseReview = &pauseReview{job.project, item, safe, make([]bool, len(safe))}
-		c.aiStatus = fmt.Sprintf("%d 个停顿候选", len(safe))
+		c.aiStatus = fmt.Sprintf(tr("%d 个停顿候选"), len(safe))
 	case job.kind == aiMatte:
 		if c.history.SetMatte(job.item, edit.Matte{Key: r.matte, Strength: 100, Feather: 45}) {
 			c.edited()
@@ -355,10 +357,10 @@ func (c *Controller) applyReview(r *pauseReview, label string) bool {
 	if c.history.RemoveRanges(ranges) {
 		c.stopAudition()
 		c.edited()
-		c.aiStatus = fmt.Sprintf("已剪除 %d 处%s，可一次撤销", count, label)
+		c.aiStatus = fmt.Sprintf(tr("已剪除 %d 处%s，可一次撤销"), count, tr(label))
 		return true
 	} else if c.Project().HasLockedTracks() {
-		c.aiStatus = "无法剪除" + label + "，请检查相关轨道是否锁定"
+		c.aiStatus = tr("无法剪除") + tr(label) + tr("，请检查相关轨道是否锁定")
 	} else {
 		c.aiStatus = "无法剪除所选范围"
 	}
@@ -421,11 +423,11 @@ func (c *Controller) setMatte(id int, m edit.Matte) {
 
 func (c *Controller) exportCaptions(path string) error {
 	if !strings.EqualFold(filepath.Ext(path), ".srt") {
-		return errors.New("请选择 .srt 路径")
+		return apptext.Error("请选择 .srt 路径")
 	}
 	lines := c.Project().Captions
 	if len(lines) == 0 {
-		return errors.New("没有可导出的字幕")
+		return apptext.Error("没有可导出的字幕")
 	}
 	return atomicAIWrite(path, srt(lines), true)
 }

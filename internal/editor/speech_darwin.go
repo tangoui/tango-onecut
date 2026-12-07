@@ -4,11 +4,13 @@ package editor
 
 import (
 	"context"
-	"errors"
+
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"onecut/internal/apptext"
 )
 
 const speechEngineName = "whisper-cli"
@@ -29,7 +31,7 @@ func bundleContents() (string, error) {
 	contents := filepath.Dir(macos)
 	if filepath.Base(macos) != "MacOS" || filepath.Base(contents) != "Contents" ||
 		!strings.HasSuffix(filepath.Base(filepath.Dir(contents)), ".app") {
-		return "", errors.New("字幕需要从可信应用包运行")
+		return "", apptext.Error("字幕需要从可信应用包运行")
 	}
 	return contents, nil
 }

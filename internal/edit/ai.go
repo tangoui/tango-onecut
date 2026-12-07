@@ -1,11 +1,12 @@
 package edit
 
 import (
-	"errors"
 	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"onecut/internal/apptext"
 )
 
 type Interval struct{ Start, End int }
@@ -36,17 +37,17 @@ func (m Matte) Valid() bool {
 
 func (p Project) validateCaptions() error {
 	if !p.CaptionStyle.valid() {
-		return errors.New("字幕轨样式无效")
+		return apptext.Error("字幕轨样式无效")
 	}
 	if p.Fillers != nil && !validFillers(*p.Fillers) {
-		return errors.New("口误词表无效")
+		return apptext.Error("口误词表无效")
 	}
 	length := p.Length()
 	for _, lines := range [][]Caption{p.Captions, p.Lyrics} {
 		end := 0
 		for _, c := range lines {
 			if c.Start < end || c.End <= c.Start || c.End > length || strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || len(c.Text) > 8192 || !c.Style.valid() {
-				return errors.New("字幕时间或文字无效")
+				return apptext.Error("字幕时间或文字无效")
 			}
 			end = c.End
 		}

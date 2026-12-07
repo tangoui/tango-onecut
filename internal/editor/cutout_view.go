@@ -27,7 +27,7 @@ func (v *View) maskSettings(c *ui.Context, item edit.Item) {
 	e := v.Editor
 	m := item.Mask
 	kind := m.Kind
-	selectPreset(c, "蒙版形状", &kind, edit.MaskKinds)
+	selectPreset(c, tr("蒙版形状"), &kind, edit.MaskKinds)
 	if kind != m.Kind {
 		if kind == "" || m.Kind == "" {
 			m = edit.DefaultMask(kind)
@@ -36,7 +36,7 @@ func (v *View) maskSettings(c *ui.Context, item edit.Item) {
 		}
 	}
 	if m.Kind != "" {
-		section(c, "蒙版参数", func() {
+		section(c, tr("蒙版参数"), func() {
 			v.keyAdjustment(c, item, edit.KeyMaskX, "蒙版水平位置", &m.X, -100, 100)
 			v.keyAdjustment(c, item, edit.KeyMaskY, "蒙版垂直位置", &m.Y, -100, 100)
 			v.keyAdjustment(c, item, edit.KeyMaskW, "蒙版宽度 %", &m.Width, 1, 200)
@@ -46,7 +46,7 @@ func (v *View) maskSettings(c *ui.Context, item edit.Item) {
 			if m.Kind == "rectangle" {
 				v.keyAdjustment(c, item, edit.KeyMaskRound, "圆角 %", &m.Round, 0, 100)
 			}
-			ui.Checkbox(c, "反转蒙版", &m.Invert).Changed()
+			ui.Checkbox(c, tr("反转蒙版"), &m.Invert).Changed()
 		})
 	}
 	if m != item.Mask && e.history.SetCutouts(item.ID, m, item.Chroma) {
@@ -57,12 +57,12 @@ func (v *View) maskSettings(c *ui.Context, item edit.Item) {
 func (v *View) chromaSettings(c *ui.Context, item edit.Item) {
 	e := v.Editor
 	k := item.Chroma
-	section(c, "色度抠图", func() {
-		if ui.Switch(c, &k.Enabled).Small().A11yLabel("启用色度抠图").Changed() && k.Enabled && k == (edit.Chroma{Enabled: true}) {
+	section(c, tr("色度抠图"), func() {
+		if ui.Switch(c, &k.Enabled).Small().A11yLabel(tr("启用色度抠图")).Changed() && k.Enabled && k == (edit.Chroma{Enabled: true}) {
 			k = edit.Chroma{Enabled: true, Color: 0x00ff00, Strength: 40, Smooth: 20, Spill: 45}
 		}
 		ui.Row(c, func() {
-			ui.Div(c, layout.Size(23, 20)).Bg(rgb(k.Color)).Radius(4).Label(fmt.Sprintf("抠图颜色 #%06X", k.Color))
+			ui.Div(c, layout.Size(23, 20)).Bg(rgb(k.Color)).Radius(4).Label(fmt.Sprintf(tr("抠图颜色 #%06X"), k.Color))
 			name := "从画布取色"
 			if e.pickID == item.ID {
 				name = "取消取色"
@@ -78,18 +78,18 @@ func (v *View) chromaSettings(c *ui.Context, item edit.Item) {
 			})
 		}, layout.Middle(), layout.Gap(7))
 		if k.Enabled {
-			adjustment(c, "抠图强度 %", &k.Strength, 0, 100)
-			adjustment(c, "边缘平滑 %", &k.Smooth, 0, 100)
-			adjustment(c, "溢色去除 %", &k.Spill, 0, 100)
+			adjustment(c, tr("抠图强度 %"), &k.Strength, 0, 100)
+			adjustment(c, tr("边缘平滑 %"), &k.Smooth, 0, 100)
+			adjustment(c, tr("溢色去除 %"), &k.Spill, 0, 100)
 		}
 	})
 	if k != item.Chroma && e.history.SetCutouts(item.ID, item.Mask, k) {
 		e.edited()
 	}
 	if item.Matte.Key != "" {
-		section(c, "人像抠像", func() {
-			button(c, "遮罩参数", lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
-			button(c, "移除人像抠像", lucide.Eraser, false, func() { e.setMatte(item.ID, edit.Matte{}) })
+		section(c, tr("人像抠像"), func() {
+			button(c, tr("遮罩参数"), lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
+			button(c, tr("移除人像抠像"), lucide.Eraser, false, func() { e.setMatte(item.ID, edit.Matte{}) })
 		})
 	}
 }

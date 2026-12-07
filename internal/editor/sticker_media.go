@@ -5,8 +5,7 @@ package editor
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
-	"fmt"
+
 	"hash/crc32"
 	"image"
 	"image/draw"
@@ -23,13 +22,15 @@ import (
 	"golang.org/x/image/webp"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 const stickerFileLimit = 32 << 20
 const stickerPixelBudget = 120_000_000
 const stickerCacheBudget = 24 << 20
 
-var errStickerFormat = errors.New("贴纸格式无效或超出尺寸、时长限制")
+var errStickerFormat = apptext.Error("贴纸格式无效或超出尺寸、时长限制")
 
 type stickerImage struct {
 	img   *image.RGBA
@@ -138,7 +139,7 @@ func loadSticker(path string) (*stickerMedia, error) {
 		err = errStickerFormat
 	}
 	if err != nil {
-		return nil, fmt.Errorf("读取贴纸 %s: %w", filepath.Base(path), err)
+		return nil, apptext.Errorf("读取贴纸 %s: %w", filepath.Base(path), err)
 	}
 	if len(m.frames) == 0 {
 		return nil, errStickerFormat

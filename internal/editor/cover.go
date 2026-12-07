@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
+
 	"image"
 	"image/jpeg"
 	"os"
@@ -14,6 +14,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 func (c *Controller) setCover(cover edit.Cover) {
@@ -24,7 +26,7 @@ func (c *Controller) setCover(cover edit.Cover) {
 
 func (c *Controller) importCover(path string) error {
 	if c.history == nil {
-		return errors.New("请先新建草稿")
+		return apptext.Error("请先新建草稿")
 	}
 	path, err := importCanvasImage(path, c.path)
 	if err != nil {
@@ -52,7 +54,7 @@ func coverPicture(p edit.Project, short int, burnCaptions bool) (*image.RGBA, er
 	switch p.Cover.Kind {
 	case edit.CoverFrame:
 		if p.Cover.Frame < 0 || p.Cover.Frame >= p.Length() {
-			return nil, errors.New("封面帧已超出时间线")
+			return nil, apptext.Error("封面帧已超出时间线")
 		}
 		if !burnCaptions {
 			p.Captions, p.Lyrics = nil, nil
@@ -66,17 +68,17 @@ func coverPicture(p edit.Project, short int, burnCaptions bool) (*image.RGBA, er
 		}()
 		pic, err := pool.frame(p, p.Cover.Frame, short)
 		if err != nil {
-			return nil, fmt.Errorf("生成封面帧: %w", err)
+			return nil, apptext.Errorf("生成封面帧: %w", err)
 		}
 		img = pic.img
 	case edit.CoverImage:
 		var err error
 		img, _, _, err = loadCanvasImage(p.Cover.Image)
 		if err != nil {
-			return nil, fmt.Errorf("读取封面: %w", err)
+			return nil, apptext.Errorf("读取封面: %w", err)
 		}
 	default:
-		return nil, errors.New("请选择有效的封面")
+		return nil, apptext.Error("请选择有效的封面")
 	}
 	return img, nil
 }
@@ -97,7 +99,7 @@ func stageCover(path string, data []byte) (string, error) {
 func publishCover(temp, path, tempJPEG, coverPath string) error {
 	if tempJPEG != "" {
 		if err := os.Link(tempJPEG, coverPath); err != nil {
-			return fmt.Errorf("保存封面: %w", err)
+			return apptext.Errorf("保存封面: %w", err)
 		}
 	}
 	if err := os.Link(temp, path); err != nil {

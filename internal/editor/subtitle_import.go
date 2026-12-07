@@ -3,17 +3,18 @@
 package editor
 
 import (
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
 
 	"onecut/internal/edit"
+
+	"onecut/internal/apptext"
 )
 
 func (c *Controller) importCaptions(path string) error {
 	if c.history == nil || c.Length == 0 {
-		return errors.New("请先在时间线上放置素材")
+		return apptext.Error("请先在时间线上放置素材")
 	}
 	p := c.Project()
 	if p.Track(edit.CaptionTrack).Locked {
@@ -33,7 +34,7 @@ func (c *Controller) importCaptions(path string) error {
 		return err
 	}
 	if !c.history.ReplaceCaptions(append(p.Captions, lines...)) {
-		return errors.New("导入字幕与现有字幕重叠，或字幕未发生变化")
+		return apptext.Error("导入字幕与现有字幕重叠，或字幕未发生变化")
 	}
 	c.edited()
 	c.aiStatus = "字幕已导入"

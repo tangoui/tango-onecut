@@ -27,19 +27,14 @@ func presetName(presets []edit.Preset, id string) string {
 }
 
 func selectPreset(c *ui.Context, label string, id *string, presets []edit.Preset) {
-	names := make([]string, len(presets))
+	options := make([]ui.Option, len(presets))
 	for i, p := range presets {
-		names[i] = p.Name
+		options[i] = ui.Option{Label: p.Name, Value: p.ID}
 	}
-	selected := presetName(presets, *id)
 	ui.Row(c, func() {
-		ui.Text(c, label).Size(12).Color(secondary)
+		ui.Text(c, tr(label)).Size(12).Color(secondary)
 		ui.Spacer(c)
-		if ui.Select(c, &selected, ui.Opts(names...)).Size(ui.Small).Width(104).A11yLabel(label).Changed() {
-			if i := slices.Index(names, selected); i >= 0 {
-				*id = presets[i].ID
-			}
-		}
+		selectControl(c, id, options).Size(ui.Small).Width(112).A11yLabel(tr(label)).Changed()
 	}, layout.Middle())
 }
 
@@ -53,7 +48,7 @@ func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disable
 	for row := range slices.Chunk(presets, 2) {
 		ui.Row(c, func() {
 			for _, preset := range row {
-				a11y := preset.Name + suffix
+				a11y := joinLabel(tr(preset.Name), tr(suffix))
 				if tab == libraryTransition && preset.ID == "" {
 					a11y = "设置叠化"
 				}
@@ -64,7 +59,7 @@ func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disable
 							l.DrawImage(img, r, geom.Radii{})
 						}
 					})
-					ui.Text(c, preset.Name).Size(11).Color(ink).Ellipsis()
+					ui.Text(c, tr(preset.Name)).Size(11).Color(ink).Ellipsis()
 				}, func() { choose(preset.ID) }, layout.H(64), layout.Grow(1), layout.Basis(0), layout.Gap(3))
 			}
 			for range 2 - len(row) {
@@ -76,16 +71,16 @@ func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disable
 
 func decimalField(c *ui.Context, name string, value *float64, low, high, step float64, precision int) {
 	ui.Row(c, func() {
-		ui.Text(c, name).Size(12).Color(secondary)
+		ui.Text(c, tr(name)).Size(12).Color(secondary)
 		ui.Spacer(c)
-		ui.InputNumber(c, value).Min(low).Max(high).Step(step).Precision(precision).Size(ui.Small).Width(76).A11yLabel(name).Changed()
+		ui.InputNumber(c, value).Min(low).Max(high).Step(step).Precision(precision).Size(ui.Small).Width(76).A11yLabel(tr(name)).Changed()
 	}, layout.Middle())
 }
 
 func speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
-	section(c, "常规变速", func() {
+	section(c, tr("常规变速"), func() {
 		rate := float64(d.speed) / 100
-		decimalField(c, "变速倍数", &rate, .1, 10, .01, 2)
+		decimalField(c, tr("变速倍数"), &rate, .1, 10, .01, 2)
 		d.speed = min(1000, max(10, int(math.Round(rate*100))))
 		ui.Row(c, func() {
 			for _, speed := range []int{50, 100, 150, 200, 300} {
@@ -95,19 +90,19 @@ func speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 				}
 				name := fmt.Sprintf("%g×", float64(speed)/100)
 				actionBox(c, name, false, style, func(ink color.NRGBA) {
-					ui.Text(c, name).Size(11).Color(ink)
+					ui.Text(c, tr(name)).Size(11).Color(ink)
 				}, func() { d.speed = speed }, layout.Size(34, 25), layout.Center())
 			}
 		}, layout.Gap(4))
-		keyValue(c, "片段时长", timecode((item.SourceSpan()+d.speed-1)/d.speed))
-		keyValue(c, "音调", "保持")
+		keyValue(c, tr("片段时长"), timecode((item.SourceSpan()+d.speed-1)/d.speed))
+		keyValue(c, tr("音调"), tr("保持"))
 	})
 }
 
 func (v *View) gradeSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
-	section(c, "滤镜", func() {
+	section(c, tr("滤镜"), func() {
 		before := d.look.Filter
-		selectPreset(c, "滤镜", &d.look.Filter, edit.Filters)
+		selectPreset(c, tr("滤镜"), &d.look.Filter, edit.Filters)
 		if before != d.look.Filter {
 			d.style.Filter, d.look.Strength = "", 100
 		}
@@ -115,7 +110,7 @@ func (v *View) gradeSettings(c *ui.Context, item edit.Item, d *appearanceDialog)
 			v.keyAdjustment(c, item, edit.KeyStrength, "滤镜强度 %", &d.look.Strength, 0, 100)
 		}
 	})
-	section(c, "调节", func() {
+	section(c, tr("调节"), func() {
 		v.keyAdjustment(c, item, edit.KeyLight, "亮度", &d.style.Light, -100, 100)
 		v.keyAdjustment(c, item, edit.KeyContrast, "对比度", &d.look.Contrast, -100, 100)
 		v.keyAdjustment(c, item, edit.KeySaturation, "饱和度 %", &d.style.Saturation, 0, 200)

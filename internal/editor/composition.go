@@ -11,6 +11,8 @@ import (
 
 	"onecut/internal/edit"
 	"onecut/spike/engine"
+
+	"onecut/internal/apptext"
 )
 
 type rasterKey struct {
@@ -276,7 +278,7 @@ func (r *sceneRenderer) prepareLayers(project edit.Project, scene []edit.Layer, 
 				}
 				stat, err := os.Stat(a.Path)
 				if err != nil || !os.SameFile(stat, m.src) || stat.Size() != m.src.Size() || !stat.ModTime().Equal(m.src.ModTime()) {
-					return preparedScene{}, errors.New("源素材已变更，请重新生成遮罩")
+					return preparedScene{}, apptext.Error("源素材已变更，请重新生成遮罩")
 				}
 				mask, err := m.mask(shot.pts)
 				if err != nil {

@@ -6,13 +6,15 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
+
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
 
 	"github.com/gen2brain/malgo"
+
+	"onecut/internal/apptext"
 )
 
 type captureSource func(context.Context, func([]byte)) (func(), error)
@@ -81,7 +83,7 @@ func (c *Controller) pollVoiceover() {
 			c.edited()
 			return
 		}
-		err = errors.New("录音位置没有可用音频轨")
+		err = apptext.Error("录音位置没有可用音频轨")
 	}
 	_ = os.Remove(job.path)
 	c.SetError(err)
@@ -122,7 +124,7 @@ func captureWAV(ctx context.Context, dir string, start captureSource) (string, e
 	var length int
 	write := func(data []byte) error {
 		if len(data)%4 != 0 || len(data) > maxPCM-length {
-			return errors.New("录音格式无效或达到 640 MiB 上限")
+			return apptext.Error("录音格式无效或达到 640 MiB 上限")
 		}
 		n, err := f.Write(data)
 		length += n
@@ -133,7 +135,7 @@ func captureWAV(ctx context.Context, dir string, start captureSource) (string, e
 		case data := <-blocks:
 			err = write(data)
 		case <-overrun:
-			err = errors.New("音频设备缓冲区溢出，请重新录制")
+			err = apptext.Error("音频设备缓冲区溢出，请重新录制")
 		case <-ctx.Done():
 		}
 	}
@@ -141,7 +143,7 @@ func captureWAV(ctx context.Context, dir string, start captureSource) (string, e
 	close(blocks)
 	select {
 	case <-overrun:
-		err = errors.New("音频设备缓冲区溢出，请重新录制")
+		err = apptext.Error("音频设备缓冲区溢出，请重新录制")
 	default:
 	}
 	for data := range blocks {
@@ -153,7 +155,7 @@ func captureWAV(ctx context.Context, dir string, start captureSource) (string, e
 		return "", err
 	}
 	if length == 0 {
-		return "", errors.New("没有录到音频，请检查麦克风或系统权限")
+		return "", apptext.Error("没有录到音频，请检查麦克风或系统权限")
 	}
 	copy(header[:], "RIFF")
 	binary.LittleEndian.PutUint32(header[4:], uint32(length+36))
@@ -190,7 +192,7 @@ func startMicrophone(ctx context.Context, write func([]byte)) (func(), error) {
 	}
 	audio, err := malgo.InitContext(backends, malgo.ContextConfig{}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("无法初始化录音设备: %w", err)
+		return nil, apptext.Errorf("无法初始化录音设备: %w", err)
 	}
 	closeContext := func() {
 		_ = audio.Uninit()
@@ -213,7 +215,7 @@ func startMicrophone(ctx context.Context, write func([]byte)) (func(), error) {
 			device.Uninit()
 		}
 		closeContext()
-		return nil, fmt.Errorf("无法访问麦克风，请检查输入设备及系统隐私设置: %w", err)
+		return nil, apptext.Errorf("无法访问麦克风，请检查输入设备及系统隐私设置: %w", err)
 	}
 	return func() {
 		device.Uninit()
