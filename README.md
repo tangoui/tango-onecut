@@ -100,6 +100,7 @@ go work init . /path/to/tango
 打安装包：
 - macOS 用 `scripts/rc/build-ffmpeg.sh` 和 `scripts/rc/package.sh`，见[复建与库替换](docs/rc/rebuild.md)。
 - Windows 和 Linux 用 `scripts/rc/build-ffmpeg-desktop.sh`、`build-desktop.sh` 和 `package-desktop.sh`。
+- GitHub Actions 六架构构建、产物校验和发版规则见[桌面发版说明](docs/rc/release.md)。
 
 新功能要在三个平台共用同一套实现，并通过离屏回归测试，平台差异只放在媒体、显示、音频和推理后端。各阶段的离屏验收命令见 [docs/dev/offscreen-verification.md](docs/dev/offscreen-verification.md)。
 

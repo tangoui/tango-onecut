@@ -101,6 +101,8 @@ go work init . /path/to/tango
 
 For macOS packages, use `scripts/rc/build-ffmpeg.sh` and `scripts/rc/package.sh`. For Windows and Linux, use `scripts/rc/build-ffmpeg-desktop.sh`, `scripts/rc/build-desktop.sh`, and `scripts/rc/package-desktop.sh`. See [rebuild and library replacement](docs/rc/rebuild.md).
 
+See the [desktop release guide](docs/rc/release.md) for GitHub Actions builds, package verification and tag-based releases.
+
 Features share one implementation across the three desktop platforms. Media, display, audio, and inference use platform backends. Run the [offscreen regression commands](docs/dev/offscreen-verification.md) when developing features.
 
 ### Environment variables
