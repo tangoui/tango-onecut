@@ -8,15 +8,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"onecut/internal/apptext"
 )
 
 const speechEngineName = "whisper-cli"
-const speechEngineSHA = "6c5af632f96f09bd28438cd1ee276c032737b12d5e6f0df5e521a4bbe0977343"
 
-func speechEngineSize() int64 { return 2219432 }
+// Release packaging may pin a rebuilt engine with -X; the defaults match the local candidate.
+var (
+	speechEngineSHA   = "6c5af632f96f09bd28438cd1ee276c032737b12d5e6f0df5e521a4bbe0977343"
+	speechEngineBytes = "2219432"
+)
+
+func speechEngineSize() int64 {
+	n, _ := strconv.ParseInt(speechEngineBytes, 10, 64)
+	return n
+}
 
 func bundleContents() (string, error) {
 	exe, err := os.Executable()

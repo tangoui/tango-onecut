@@ -108,7 +108,7 @@ func selectRelease(m metadata, current, platform, arch string) (*Release, error)
 	if err != nil || cmp <= 0 {
 		return nil, err
 	}
-	ext := map[string]string{"linux": "deb", "darwin": "dmg", "windows": "zip"}[platform]
+	ext := map[string]string{"linux": "deb", "darwin": "dmg", "windows": "exe"}[platform]
 	if ext == "" || (arch != "amd64" && arch != "arm64") {
 		return nil, ErrNoAsset
 	}

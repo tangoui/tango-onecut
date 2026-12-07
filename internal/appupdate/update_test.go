@@ -13,7 +13,7 @@ import (
 )
 
 func fixture(platform, arch string) metadata {
-	suffix := map[string]string{"darwin": ".dmg", "linux": ".deb", "windows": ".zip"}[platform]
+	suffix := map[string]string{"darwin": ".dmg", "linux": ".deb", "windows": ".exe"}[platform]
 	name := "OneCut-v0.10.0-" + platform + "-" + arch + suffix
 	digest := sha256.Sum256([]byte("example"))
 	return metadata{Tag: "v0.10.0", Assets: []Asset{{Name: name, URL: downloadBase + "v0.10.0/" + name, Digest: "sha256:" + hex.EncodeToString(digest[:]), Size: 7}}}
