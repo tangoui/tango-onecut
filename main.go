@@ -209,12 +209,17 @@ func main() {
 	controller.EnableWindowPreview()
 	defer controller.Close()
 	app.OnReady(func() {
-		view := &editor.View{Editor: controller, RecentPath: recentPath, Language: language,
+		customCaption := runtime.GOOS == "windows" || runtime.GOOS == "linux"
+		var appearance tango.Appearance
+		if customCaption {
+			appearance.TitleBar = tango.TitleBarHidden
+		}
+		view := &editor.View{Editor: controller, CustomCaption: customCaption, RecentPath: recentPath, Language: language,
 			SaveLanguage: func(choice string) error { return apptext.SavePreference(languagePath, choice) },
 			RevealDraft:  func(path string) error { return shell.RevealPath(app, path) }}
 		runner, surface, err := uihost.Open(app, uihost.Options{Surface: tango.SurfaceOptions{
 			Title: appName, Width: 1160, Height: 760, MinWidth: 850, MinHeight: 560,
-			Resizable: true, Centered: true, AcceptFiles: true,
+			Resizable: true, Centered: true, AcceptFiles: true, Appearance: appearance,
 		}}, view.Page, ui.RunnerOptions{Theme: editor.Theme()})
 		if err != nil {
 			log.Print(err)

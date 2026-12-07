@@ -144,9 +144,7 @@ func primary(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action
 }
 
 func brandMark(c *ui.Context, size float32) {
-	ui.Column(c, func() {
-		ui.Icon(c, lucide.Scissors).Size(size * .6).Color(accentInk)
-	}, layout.Size(size, size), layout.Center()).Bg(accent).Radius(size * .25).A11yHidden()
+	ui.Image(c, brandImage).Size(size, size)
 }
 
 func rule(c *ui.Context) {
@@ -161,8 +159,10 @@ func (v *View) workspace(c *ui.Context, p edit.Project) {
 		libW, inspW = max(224, w*.25), max(240, w*.28)
 	}
 	ui.Column(c, func() {
-		v.toolbar(c, p)
-		rule(c)
+		if !v.CustomCaption {
+			v.toolbar(c, p)
+			rule(c)
+		}
 		ui.Row(c, func() {
 			v.library(c, p, libW)
 			ui.Div(c, layout.W(1)).Bg(line)
@@ -177,49 +177,77 @@ func (v *View) workspace(c *ui.Context, p edit.Project) {
 }
 
 func (v *View) toolbar(c *ui.Context, p edit.Project) {
-	e := v.Editor
 	ui.Row(c, func() {
-		actionBox(c, tr("首页"), e.Exporting(), toolGhost, func(ink color.NRGBA) {
-			ui.Icon(c, lucide.ChevronLeft).Size(16).Color(ink)
-			ui.Text(c, tr("首页")).Color(ink).Strong()
-		}, func() {
-			e.Pause()
-			e.stopAudition()
-			v.rememberCover(p)
-			v.homeOpen = true
-		}, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 8), layout.Center(), layout.Gap(4))
-		brandMark(c, 24)
-		v.nameField(c, p, true)
-		saved := e.Status == "已保存" || e.Status == "已从上一版草稿恢复"
-		if saved {
-			ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(success)
-			ui.Text(c, tr("已保存到本地")).Size(12).Color(muted)
-		} else if e.Status != "" {
-			ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(accent)
-			ui.Text(c, tr(e.Status)).Size(12).Color(secondary).Ellipsis().Layout(layout.MaxW(180))
-		}
+		v.toolbarProject(c, p)
 		ui.Spacer(c)
-		v.languageSelect(c, 106)
-		if c.Size().W >= 1100 {
-			ui.Row(c, func() { ui.Text(c, tr("导出无水印 · AI 本地运行")).Size(11).Strong().Color(accent) },
-				layout.PadVH(3, 9), layout.Middle()).Bg(accentSoft).Radius(12)
-		}
-		tool(c, tr("保存"), lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
-		tool(c, tr("另存为"), lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
-		if c.Size().W < 960 {
-			tool(c, tr("快捷键"), lucide.Keyboard, false, toolGhost, func() { v.keysOpen = true })
-		} else {
-			actionBox(c, tr("快捷键"), false, toolGhost, func(ink color.NRGBA) {
-				ui.Icon(c, lucide.Keyboard).Size(15).Color(ink)
-				ui.Text(c, tr("快捷键")).Size(12).Strong().Color(ink)
-			}, func() { v.keysOpen = true }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
-		}
-		primary(c, tr("导出"), lucide.Upload, e.Length == 0 || e.Exporting(), func() {
-			e.Pause()
-			v.exportName = p.Name
-			v.exportOpen = true
-		})
+		v.toolbarActions(c, p, c.Size().W)
 	}, layout.H(45), layout.Middle(), layout.PadVH(0, 10), layout.Gap(8))
+}
+
+func (v *View) caption(c *ui.Context, home bool) {
+	tk := c.Theme.Components.TitleBar
+	tk.Height, tk.Bg, tk.BorderColor, tk.PaddingInline = 45, panel, line, 8
+	ui.ConfigProvider(c).Components(theme.Components{TitleBar: tk}).Body(func() {
+		bar := ui.TitleBar(c).Controls(ui.WindowControlsCaption).Layout(layout.Shrink(0))
+		if home {
+			bar.Menu(func() { brandMark(c, 24); ui.Text(c, AppName).Strong() })
+			return
+		}
+		p := v.Editor.Project()
+		bar.Menu(func() { v.toolbarProject(c, p) }).Tools(func() {
+			v.toolbarActions(c, p, c.Size().W-150)
+		})
+	})
+}
+
+func (v *View) toolbarProject(c *ui.Context, p edit.Project) {
+	e := v.Editor
+	actionBox(c, tr("首页"), e.Exporting(), toolGhost, func(ink color.NRGBA) {
+		ui.Icon(c, lucide.ChevronLeft).Size(16).Color(ink)
+		ui.Text(c, tr("首页")).Color(ink).Strong()
+	}, func() {
+		e.Pause()
+		e.stopAudition()
+		v.rememberCover(p)
+		v.homeOpen = true
+	}, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 8), layout.Center(), layout.Gap(4))
+	brandMark(c, 24)
+	v.nameField(c, p, true)
+	saved := e.Status == "已保存" || e.Status == "已从上一版草稿恢复"
+	if v.CustomCaption && c.Size().W < 1040 {
+		return
+	}
+	if saved {
+		ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(success)
+		ui.Text(c, tr("已保存到本地")).Size(12).Color(muted)
+	} else if e.Status != "" {
+		ui.Div(c, layout.Size(6, 6)).Radius(3).Bg(accent)
+		ui.Text(c, tr(e.Status)).Size(12).Color(secondary).Ellipsis().Layout(layout.MaxW(180))
+	}
+}
+
+func (v *View) toolbarActions(c *ui.Context, p edit.Project, available float32) {
+	e := v.Editor
+	v.languageSelect(c, 106)
+	if available >= 1100 {
+		ui.Row(c, func() { ui.Text(c, tr("导出无水印 · AI 本地运行")).Size(11).Strong().Color(accent) },
+			layout.PadVH(3, 9), layout.Middle()).Bg(accentSoft).Radius(12)
+	}
+	tool(c, tr("保存"), lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
+	tool(c, tr("另存为"), lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
+	if available < 960 {
+		tool(c, tr("快捷键"), lucide.Keyboard, false, toolGhost, func() { v.keysOpen = true })
+	} else {
+		actionBox(c, tr("快捷键"), false, toolGhost, func(ink color.NRGBA) {
+			ui.Icon(c, lucide.Keyboard).Size(15).Color(ink)
+			ui.Text(c, tr("快捷键")).Size(12).Strong().Color(ink)
+		}, func() { v.keysOpen = true }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
+	}
+	primary(c, tr("导出"), lucide.Upload, e.Length == 0 || e.Exporting(), func() {
+		e.Pause()
+		v.exportName = p.Name
+		v.exportOpen = true
+	})
 }
 
 func ratioLabel(p edit.Project) string {

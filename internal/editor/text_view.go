@@ -118,7 +118,7 @@ func overlayTile(c *ui.Context, a11y, label string, img image.Image, action func
 				l.DrawImage(img, fitRect(r, float32(img.Bounds().Dx())/float32(img.Bounds().Dy())), geom.Radii{})
 			}
 		})
-		ui.Text(c, tr(label)).Size(11).Color(ink).Ellipsis()
+		ui.Text(c, tr(label)).Size(11).Color(ink).Align(ui.AlignCenter).Layout(layout.Stretch()).Ellipsis()
 	}, action, layout.H(60), layout.Grow(1), layout.Basis(0), layout.MinW(0), layout.Gap(2))
 }
 

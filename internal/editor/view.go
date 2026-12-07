@@ -39,6 +39,7 @@ const (
 )
 
 type View struct {
+	CustomCaption       bool
 	Editor              *Controller
 	Pick                func(FileAction) (string, error)
 	PickVideos          func() ([]string, error)
@@ -274,12 +275,17 @@ func (v *View) page(c *ui.Context) {
 	clear(v.assetTargets)
 	zone := ui.DropZone(c, func(bool) {
 		ui.Column(c, func() {
-			if home {
-				v.home(c)
-			} else {
-				v.workspace(c, e.Project())
+			if v.CustomCaption {
+				v.caption(c, home)
 			}
-		}, layout.Fill(), layout.PadVH(12, 16)).Bg(backdrop)
+			ui.Column(c, func() {
+				if home {
+					v.home(c)
+				} else {
+					v.workspace(c, e.Project())
+				}
+			}, layout.Grow(1), layout.MinH(0), layout.PadVH(12, 16))
+		}, layout.Fill()).Bg(backdrop)
 	}).Layout(layout.Fill()).A11yLabel(tr("文件拖放区")).Highlight(home)
 	if drop, ok := zone.TakeDrop(); ok && !v.exportOpen && !v.keysOpen && !e.Exporting() && !v.picking {
 		v.filesDropped(drop, home)

@@ -30,6 +30,11 @@ var homeReelPNG []byte
 
 var homeReel, _ = png.Decode(bytes.NewReader(homeReelPNG))
 
+//go:embed brand.png
+var brandPNG []byte
+
+var brandImage, _ = png.Decode(bytes.NewReader(brandPNG))
+
 const AppName = "OneCut"
 
 func (v *View) loadRecent() {
@@ -311,7 +316,11 @@ func (v *View) nameField(c *ui.Context, p edit.Project, top bool) {
 	}
 	field := ui.Input(c, &v.draftName).Size(ui.Small).MaxLength(120).A11yLabel(tr("草稿名称"))
 	if top {
-		field.Borderless().Width(190)
+		width := float32(190)
+		if v.CustomCaption && c.Size().W < 1040 {
+			width = 112
+		}
+		field.Borderless().Width(width)
 	} else {
 		field.Layout(layout.Grow(1), layout.MinW(0))
 	}

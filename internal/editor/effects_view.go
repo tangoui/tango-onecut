@@ -59,7 +59,7 @@ func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disable
 							l.DrawImage(img, r, geom.Radii{})
 						}
 					})
-					ui.Text(c, tr(preset.Name)).Size(11).Color(ink).Ellipsis()
+					ui.Text(c, tr(preset.Name)).Size(11).Color(ink).Align(ui.AlignCenter).Layout(layout.Stretch()).Ellipsis()
 				}, func() { choose(preset.ID) }, layout.H(64), layout.Grow(1), layout.Basis(0), layout.Gap(3))
 			}
 			for range 2 - len(row) {

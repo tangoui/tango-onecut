@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="1024" height="1024" role="img" aria-labelledby="title">
+  <title id="title">OneCut</title>
+  <defs>
+    <linearGradient id="amber" x2="0.82" y2="1">
+      <stop stop-color="#ffe08b"/><stop offset="0.55" stop-color="#f6b63f"/><stop offset="1" stop-color="#e7911f"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="29" fill="#16191e"/>
+  <!-- An edit splits the rounded frame into two segments on a single diagonal. -->
+  <path fill="url(#amber)" d="M56 25h23q14 0 21 9L83 51q-2-5-9-5H56q-8 0-10 9l-5 20q-1 4 1 7L25 99q-9-9-5-26l6-22q6-26 30-26Zm48 15q7 9 3 25l-6 23q-6 24-29 24H49q-14 0-21-8l17-17q2 4 9 4h18q8 0 10-9l5-20q1-4-1-6Z" transform="translate(3 0) scale(.96)"/>
+</svg>
