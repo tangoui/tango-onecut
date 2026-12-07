@@ -1,107 +1,105 @@
-# OneCut · 桌面开发版
+# OneCut
 
-新建 `.onecut` 草稿，或打开已有的 `.onecut` 和 `.yijian` 草稿。旧草稿原地保存时沿用原扩展名，另存为和创建副本默认使用 `.onecut`。可多选导入带声 SDR MP4/MOV。时间线支持主轨磁吸、留空、吸附、跨轨拖动、两端裁剪、绑定副轨和三秒定格。滚轮以指针为锚缩放，横向滚动平移。方向键逐帧定位，⌘B 分割，Q/W 按播放头裁掉片段的一侧。
+OneCut 是一个开源、免费的本地视频剪辑软件，支持 macOS、Windows 和 Linux。不需要账号，导出不带水印。字幕识别、去停顿、去口误、人像抠像、降噪这些 AI 功能都在本机运行，不上传素材，断网也能用。
 
-主轨和副轨按轨道顺序合成。可把副轨视频缩小为画中画，再在画布上拖动图层或拖动角点缩放。片段属性支持透明度、亮度、饱和度、原色/黑白/暖色、文字和星形/心形贴纸。相邻主轨片段可添加叠化，时长取决于上一段的源素材余量。独立配乐支持 WAV、MP3、M4A、AAC，视频原声和配乐可调音量、静音和淡入淡出。主轨空隙显示仍在该时刻的副轨，整帧无图层时为黑。
+界面用 [Tango](https://github.com/tangoui/tango)（Go 编写的跨平台自绘 UI 框架）实现，音视频编解码用 FFmpeg，语音识别用 whisper.cpp。
 
-可选 16:9、9:16、1:1、4:3，720p 或 1080p。导出为 30 fps SDR H.264/AAC MP4。v1 至 v3 草稿加载后可保存为 v4。全画质预览使用 1080p 原片，流畅预览用 360p，16:9 可用原有逐帧代理。
+> 当前状态：本地候选版 0.1.0，安装包没有做代码签名和公证，仅供测试。项目的版权主体和开源许可证还没有最终确定，详见[第三方组件与许可](#第三方组件与许可)。
 
-## 本地 AI
+## 功能
 
-选中普通视频片段后打开「本地 AI」。可识别片段字幕、编辑帧区间和文字、导出 UTF-8 SRT。检测到的停顿默认未勾选，试听并确认后才对时间线做一次可撤销剪切。人像抠像使用 macOS Vision，设置遮罩强度和柔化后由预览和导出共用同一源 PTS 遮罩。遮罩是本机缓存，复制草稿到另一台机器后可重新生成。每个遮罩文件上限为 128 MiB。
+**草稿与时间线**
+- 本地草稿：新建、打开、搜索、排序、重命名、复制、回收站，自动保存，带备份恢复。
+- 多选导入视频和音频，也可以从 Finder 或资源管理器拖进来。
+- 主轨磁吸、多轨道、吸附、跨轨拖动、两端裁剪；轨道可以锁定、隐藏、静音。
+- 分割、删除播放头左侧或右侧、定格、复制、剪切、粘贴，以及复制和粘贴属性；全部可以撤销和重做。
+- 画幅 16:9、9:16、1:1、4:3。
 
-语音识别支持已安装的 Apple Speech 语言资产或导入 Whisper 清单。清单需有 Version、EngineLicense、WeightsLicense，以及 Engine、Weights 的 Path、Bytes、SHA256。相对路径按清单目录解析。Whisper CLI 使用本机文件并在禁网沙盒运行。Apple Speech 资产由系统管理，本程序只探测已安装状态。macOS 26 可运行下列命令，以构建可选的系统语音助手。
+**画面**
+- 位置、缩放、旋转、镜像、裁剪、透明度、混合模式、圆角。
+- 关键帧：位置、缩放、旋转、透明度、调节、音量、特效强度、蒙版参数等都能打关键帧，支持线性和缓入缓出插值。
+- 蒙版：线性、镜面、圆形、矩形、爱心、星形，可以羽化和反转。
+- 抠像：本地人像抠像，以及色度抠图（绿幕）。
+- 画布背景：纯色、模糊原片或本地图片。
+- 常规变速（0.1×–10×，可保持音调）、曲线变速、倒放。
+
+**调色与效果**
+- 滤镜、亮度、对比度、饱和度、色温等调节。
+- HSL（八个色相段）、RGB 曲线，以及导入 .cube 格式的 LUT。
+- 转场、画面特效、入场和出场动画。
+- 文字、花字、文字模板、贴纸。
+
+**音频**
+- 配乐、原声音量、淡入淡出、波形显示。
+- 录制旁白、本地降噪、自动踩点和手动打点。
+
+**本地 AI**
+- 识别字幕，导出 SRT；导入 SRT 和 LRC 字幕。
+- 智能去停顿、去口误（「嗯」「啊」「um」这类语气词和重复的话），先列出候选让你勾选，确认后才剪。
+- 识别歌词，生成单独的歌词轨。
+
+**导出**
+- MP4 或 MOV（H.264，平台支持时可选 HEVC），720p 到 4K，24、25、30、50、60 fps，可调码率。
+- 也可以只导出音频（WAV 或 AAC/M4A）。
+- 可以设置封面：选视频里的一帧或导入图片，封面会写进 MP4，同时另存一份 JPG。
+
+## 安装
+
+| 平台 | 安装包 | 说明 |
+|---|---|---|
+| macOS（Apple Silicon，macOS 26 及以上） | `OneCut-macOS-arm64-local-RC.dmg` | [macOS 说明](docs/rc/usage.md) |
+| Windows 11 x64 | `OneCut-Windows-x64.zip`，解压后运行 `onecut.exe` | [Windows 与 Linux 说明](docs/rc/desktop.md) |
+| Ubuntu 24.04（x64 / ARM64） | `onecut_0.1.0_amd64.deb`、`onecut_0.1.0_arm64.deb` | 同上 |
+
+草稿文件的扩展名是 `.onecut`。旧版「一剪」的 `.yijian` 草稿可以直接打开，并按原扩展名原地保存。素材和草稿放在同一个目录（或它的子目录）里，整体搬到另一台机器后可以按相对路径找回素材。
+
+## 从源码构建
+
+需要：
+- Go 1.27
+- cgo 工具链
+- pkg-config
+- FFmpeg 8.1.4 共享库
+  - macOS：Xcode 命令行工具
+  - Windows：交叉构建用 MinGW-w64 和 NASM
+  - Linux：libva 和 OpenH264 开发包
+
+Tango 版本固定在 `go.mod` 里。
 
 ```sh
-xcrun swiftc -O tools/local-speech/main.swift -o build/yijian-local-speech
-```
-
-缓存根路径可由 `YIJIAN_AI_CACHE` 覆盖，系统语音助手路径可由 `YIJIAN_LOCAL_SPEECH` 覆盖。
-
-## 构建
-
-需要 macOS、Go 1.27、Xcode 命令行工具、pkg-config 和 FFmpeg 9.1 动态库。开发依赖 Tango 固定在 `653f10e6e7fd5ab38390c8617025541326bf0b33`。用本地只读 checkout 加入 Go workspace，每台机器各自创建，工作区文件被 Git 忽略。
-
-```sh
-go work init . /path/to/pinned-tango
 CGO_ENABLED=1 go vet ./...
 CGO_ENABLED=1 go test ./...
 CGO_ENABLED=1 go build -o build/onecut .
 ```
 
-使用 Homebrew FFmpeg 的构建仅供本机开发。应用标识为 `com.onecut.desktop`。项目倾向 MIT，版权主体及分发许可证等发布决策待确认。
-
-Windows x64 和 Ubuntu 24.04 ARM64 的本地候选包使用 `scripts/rc/build-ffmpeg-desktop.sh`、`build-desktop.sh` 和 `package-desktop.sh`。Windows 交叉构建需 MinGW-w64 和 NASM。Linux 构建需 libva 与 OpenH264 开发包。新增编辑功能须在 macOS、Windows 和 Linux 共用实现并通过离屏回归。平台差异留在媒体、显示、音频和推理后端。 [安装与恢复说明](docs/rc/desktop.md)
-
-## 离屏验收
-
-以下命令从此仓库根目录运行。将三个路径替换为本地 Tango、已有第 0 批原始素材与报告、和本批报告目录的绝对路径。
+开发时可以用 `tan dev` 启动，支持热重载。如果要和本地的 Tango checkout 一起调试，可以自己建一个 `go.work`（已加入 `.gitignore`）：
 
 ```sh
-tango_fixture=/path/to/pinned-tango
-phase0_report=/path/to/reports/phase0
-phase1_report=/path/to/reports/phase1
-sh scripts/phase1-fixtures.sh "$phase0_report" "$phase1_report"
-YIJIAN_PHASE1_REPORT="$phase1_report" CGO_ENABLED=1 go test -count=1 -v ./... -skip TestPhase1SeekMeasurements
-YIJIAN_PHASE0_REPORT="$phase0_report" YIJIAN_PHASE1_REPORT="$phase1_report" CGO_ENABLED=1 \
-  go test -count=1 -v ./internal/editor -run '^TestPhase1SeekMeasurements$'
-sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase1_report"
-python3 scripts/phase1-verify.py "$phase1_report" "$phase1_report/workflow-NNN"
+go work init . /path/to/tango
 ```
 
-UI 测试日志输出最新的 `workflow-NNN` 路径。测试使用 Tango 原生页面和离屏 Driver，替换系统文件选择器与 AudioQueue 设备时钟。Metal 测试使用 Go overlay 加载离屏 GPU 设备并等待提交完成，Tango checkout 保持只读。真实窗口和音频设备验收需约定时段。
+打安装包：
+- macOS 用 `scripts/rc/build-ffmpeg.sh` 和 `scripts/rc/package.sh`，见[复建与库替换](docs/rc/rebuild.md)。
+- Windows 和 Linux 用 `scripts/rc/build-ffmpeg-desktop.sh`、`build-desktop.sh` 和 `package-desktop.sh`。
 
-后台准备缩略图、波形、48 kHz 双声道 PCM 和 640×360 逐帧代理。代理保留原始 PTS，草稿代理上限为 192 MiB，超限素材继续用原片定位。预览保留最多两个活动解码器，每个最多缓存八帧。预览和导出各自的原声暂存上限为 640 MiB。重定位或检测到源文件变化时重建会话缓存。导出始终从原片解码。输入 HDR 标识匹配 PQ 或 HLG 时会被拒绝。
+新功能要在三个平台共用同一套实现，并通过离屏回归测试，平台差异只放在媒体、显示、音频和推理后端。各阶段的离屏验收命令见 [docs/dev/offscreen-verification.md](docs/dev/offscreen-verification.md)。
 
-### 第 2 批复验
+### 环境变量
 
-```sh
-phase2_report=/path/to/reports/phase2
-sh scripts/phase2-fixtures.sh "$phase0_report" "$phase1_report" "$phase2_report"
-YIJIAN_PHASE2_REPORT="$phase2_report" YIJIAN_PHASE1_REPORT="$phase2_report/regression" \
-  CGO_ENABLED=1 go test -count=1 -v ./...
-YIJIAN_PHASE2_REPORT="$phase2_report" YIJIAN_PHASE2_PERF=1 \
-  sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase2_report/regression" '^TestPhase2TimelineMeasurements$'
-sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase2_report/regression"
-python3 scripts/phase2-verify.py "$phase2_report" "$phase2_report/edit-NNN"
+| 变量 | 作用 |
+|---|---|
+| `TANGO_RENDERER` | 渲染方式。Linux 启动器默认用 `cpu`，有 OpenGL 的桌面可以设为 `gpu` |
+| `YIJIAN_AI_CACHE` | 覆盖本地 AI 缓存（抠像遮罩等）的根目录。变量名沿用旧版 |
+| `ONECUT_PLAYBACK_TRACE` | 设为一个文件的绝对路径后，每次播放结束都会写入逐帧的准备、提交和截止时间（JSONL），用于排查预览卡顿。默认关闭 |
 
-mkdir -p "$phase2_report/dual"
-ln "$phase0_report/source-h264.mp4" "$phase2_report/dual/source-h264.mp4"
-ln "$phase0_report/source-hevc.mp4" "$phase2_report/dual/source-hevc.mp4"
-sh spike/tango-offscreen.sh "$phase2_report/dual" "$tango_fixture"
-```
+## 第三方组件与许可
 
-测试日志给出本次生成的 `edit-NNN` 目录。最后一条命令测第 0 批的独立双轨合成夹具。
+- FFmpeg 8.1.4：动态链接，按 LGPL-2.1-or-later 配置构建，没有启用 GPL 和 nonfree 组件。源码和构建脚本随安装包一起提供，可以替换成自己编译的库。
+- whisper.cpp v1.8.3 和 Whisper tiny 多语权重：MIT 许可。
+- PP-HumanSeg 人像分割模型：Apache-2.0。
+- ONNX Runtime：MIT。
+- macOS 上的人像抠像用系统自带的 Vision，编码用 VideoToolbox。
 
-### 第 3 批复验
+H.264、HEVC、AAC 的专利许可和代码许可是分开的，分发前要按地区单独确认。完整清单见 [docs/rc/third-party.md](docs/rc/third-party.md) 和 [docs/rc/desktop.md](docs/rc/desktop.md)。
 
-```sh
-phase3_report=/path/to/reports/phase3
-sh scripts/phase3-fixtures.sh "$phase2_report" "$phase3_report"
-YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE2_REPORT="$phase3_report/regression" \
-  YIJIAN_PHASE1_REPORT="$phase3_report/regression" CGO_ENABLED=1 go test -count=1 -v ./...
-YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE3_LONG=1 CGO_ENABLED=1 \
-  go test -count=1 -v ./internal/editor -run '^TestPhase3CanvasSizesAndLongSync$'
-YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE3_PERF=1 \
-  sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase3_report/regression" '^TestPhase3EditorPerformance$'
-python3 scripts/phase3-verify.py "$phase3_report" "$phase3_report/wide-NNN" "$phase3_report/tall-NNN"
-```
-
-用测试日志中的实际横、竖屏目录替换示例名称。性能测试走编辑器播放和 Tango Metal 离屏呈现，替换真实音频设备时钟。音画偏差用三分钟导出文件独立解码测量。
-
-### 第 4 批复验
-
-先准备经授权的 NASA 肖像文件 `astronaut.png` 与经过校验的本地 Whisper 清单。测试日志给出实际的样例目录。
-
-```sh
-phase4_report=/path/to/reports/phase4
-sh scripts/phase4-fixtures.sh "$phase4_report"
-CGO_ENABLED=1 go test -c -o "$phase4_report/editor.test" ./internal/editor
-YIJIAN_PHASE4_REPORT="$phase4_report" YIJIAN_PHASE4_MODEL="$phase4_report/whisper/manifest.json" \
-  /usr/bin/time -l "$phase4_report/editor.test" -test.v -test.run '^TestPhase4RealWhisper$'
-YIJIAN_PHASE4_REPORT="$phase4_report" /usr/bin/time -l /usr/bin/sandbox-exec \
-  -p '(version 1) (allow default) (deny network*)' "$phase4_report/editor.test" \
-  -test.v -test.run 'TestPhase4Silence|TestPhase4Matte|TestPhase4Job|TestPhase4Cancel|TestLocalManifest'
-python3 scripts/phase4-verify.py "$phase4_report" "$phase4_report/asr-english-NNN" \
-  "$phase4_report/asr-chinese-NNN" "$phase4_report/matte-NNN"
-```
+OneCut 自身代码的开源许可证还没有确定，目前没有授予公开再分发的许可。
