@@ -72,9 +72,9 @@ The interface uses [Tango](https://github.com/tangoui/tango), a cross-platform G
 
 | Platform | Package | Details |
 | --- | --- | --- |
-| macOS 26 or later, Apple Silicon | `OneCut-macOS-arm64-local-RC.dmg` | [macOS notes](docs/rc/usage.md) |
-| Windows 11 x64 | Extract `OneCut-Windows-x64.zip` and run `onecut.exe` | [Windows and Linux notes](docs/rc/desktop.md) |
-| Ubuntu 24.04, x64 or ARM64 | `onecut_0.1.0_amd64.deb` or `onecut_0.1.0_arm64.deb` | [Windows and Linux notes](docs/rc/desktop.md) |
+| macOS 15 or later, Intel or Apple Silicon | `OneCut-<tag>-darwin-<arch>.dmg` | Move OneCut to Applications |
+| Windows 10/11 x64 or Windows 11 ARM64 | `OneCut-<tag>-windows-<arch>.exe` | Run the installer and open OneCut from the Start menu |
+| Ubuntu 24.04, x64 or ARM64 | `OneCut-<tag>-linux-<arch>.deb` | Run `sudo apt install ./<package>.deb` |
 
 See the English [download and installation guide](https://tangoui.github.io/tango-onecut/en/guide/install.html) for launch steps and package availability.
 
@@ -100,6 +100,8 @@ go work init . /path/to/tango
 ```
 
 For macOS packages, use `scripts/rc/build-ffmpeg.sh` and `scripts/rc/package.sh`. For Windows and Linux, use `scripts/rc/build-ffmpeg-desktop.sh`, `scripts/rc/build-desktop.sh`, and `scripts/rc/package-desktop.sh`. See [rebuild and library replacement](docs/rc/rebuild.md).
+
+See the [desktop release guide](docs/rc/release.md) for GitHub Actions builds, package verification and tag-based releases.
 
 Features share one implementation across the three desktop platforms. Media, display, audio, and inference use platform backends. Run the [offscreen regression commands](docs/dev/offscreen-verification.md) when developing features.
 

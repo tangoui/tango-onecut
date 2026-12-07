@@ -1,0 +1,107 @@
+name: Build and release OneCut
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag=v0.0.0-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}
+          if [[ $EVENT == push ]]; then tag=$REF_NAME; fi
+          python3 scripts/release/version.py core "$tag"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-amd64, runner: macos-15-intel }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: linux-amd64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: windows-amd64, runner: ubuntu-24.04 }
+          - { target: windows-arm64, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+      TAG: ${{ needs.version.outputs.tag }}
+      ONECUT_TAG_BUILD: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.2'
+      - name: Install macOS tools
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v pkg-config >/dev/null; then brew install pkgconf; fi
+          if [[ $TARGET == darwin-amd64 ]] && ! command -v nasm >/dev/null; then brew install nasm; fi
+      - name: Install Linux build dependencies
+        if: startsWith(matrix.target, 'linux-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libva-dev libopenh264-dev nasm
+      - name: Install Windows packaging tools
+        if: startsWith(matrix.target, 'windows-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm imagemagick nsis
+      - name: Build and verify package
+        run: bash scripts/release/build.sh "$TARGET" "$TAG" "$RUNNER_TEMP/onecut-artifact"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: onecut-${{ matrix.target }}
+          path: ${{ runner.temp }}/onecut-artifact
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: onecut-release-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          path: ${{ runner.temp }}/onecut-artifacts
+          pattern: onecut-*
+      - name: Verify six artifacts and assemble release attachments
+        run: |
+          python3 scripts/release/collect.py collect "$TAG" "$RUNNER_TEMP/onecut-artifacts" "$RUNNER_TEMP/onecut-assets"
+      - name: Upload draft, verify GitHub digests and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/publish.sh "$TAG" "$(git rev-parse HEAD)" "$RUNNER_TEMP/onecut-assets"
