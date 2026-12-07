@@ -10,6 +10,7 @@ import "C"
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -88,21 +89,29 @@ func (v *d3dVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) err
 	if err != nil {
 		return err
 	}
-	w, h := C.uint(target.Size.X), C.uint(target.Size.Y)
-	if len(passes) > 1 {
-		if hr := C.window_video_scratch(v.ptr, w, h); hr < 0 {
-			return fmt.Errorf("D3D11 video scratch: HRESULT 0x%08x", uint32(hr))
-		}
-	}
+	var sourceCount int
+	defer func() { clear(v.last[sourceCount:]) }()
+	input := -1
+	// Background blur is the leading cover layer followed by the two
+	// Gaussian passes. The foreground and later effects use the full target.
+	smallBackground := len(passes) >= 4 && len(passes[0].layers) == 1 &&
+		passes[1].effect.Kind == EffectGaussianHorizontal && passes[2].effect.Kind == EffectGaussianVertical &&
+		passes[1].effect.Strength >= .6 && min(target.Size.X, target.Size.Y) >= 720
 	for i, pass := range passes {
-		input, output := -1, -1
-		if pass.previous {
-			input = (i - 1) % 2
-		}
+		output := -1
+		width, height := target.Size.X, target.Size.Y
 		if i < len(passes)-1 {
 			output = i % 2
+			if smallBackground && i < 3 {
+				width, height = (width+1)/2, (height+1)/2
+				output += 2
+			}
+			if hr := C.window_video_scratch(v.ptr, C.uint(output), C.uint(width), C.uint(height)); hr < 0 {
+				return fmt.Errorf("D3D11 video scratch: HRESULT 0x%08x", uint32(hr))
+			}
 		}
-		if err := v.upload(pass); err != nil {
+		sources, err := v.upload(pass, &sourceCount)
+		if err != nil {
 			return err
 		}
 		var prepared C.uint
@@ -122,24 +131,25 @@ func (v *d3dVideo) draw(target paint.WindowVideoTarget, layers []VideoLayer) err
 			}
 			u := passParameters(size.X, size.Y, videoPass{layers: []VideoLayer{layer}})
 			u.viewport[3] = -1
-			v.render(rtv, w, h, &u, -1, -1, C.int(slot), 0)
+			v.render(rtv, w, h, &u, -1, -1, C.int(slot), 0, &sources)
 			prepared |= 1 << slot
 		}
-		u := passParameters(target.Size.X, target.Size.Y, pass)
-		v.render(C.uintptr_t(target.D3D11RTV), w, h, &u, C.int(input), C.int(output), -1, prepared)
+		u := passParameters(width, height, pass)
+		v.render(C.uintptr_t(target.D3D11RTV), C.uint(width), C.uint(height), &u, C.int(input), C.int(output), -1, prepared, &sources)
+		input = output
 	}
 	return nil
 }
 
-func (v *d3dVideo) render(rtv C.uintptr_t, w, h C.uint, u *videoUniforms, input, output, prep C.int, prepared C.uint) {
+func (v *d3dVideo) render(rtv C.uintptr_t, w, h C.uint, u *videoUniforms, input, output, prep C.int, prepared C.uint, sources *[MaxVideoLayers]C.uint) {
 	gpu := C.window_video_draw(v.ptr, rtv, w, h, (*C.float)(unsafe.Pointer(u)),
-		input, output, prep, prepared, flag(PreviewTiming))
+		input, output, prep, prepared, &sources[0], flag(PreviewTiming))
 	if gpu >= 0 {
 		PreviewDuration("gpu", time.Duration(float64(gpu)*float64(time.Second)))
 	}
 }
 
-func (v *d3dVideo) upload(pass videoPass) error {
+func (v *d3dVideo) upload(pass videoPass, sourceCount *int) (sources [MaxVideoLayers]C.uint, err error) {
 	defer PreviewTimer("upload")()
 	offset := 0
 	if pass.previous {
@@ -152,23 +162,29 @@ func (v *d3dVideo) upload(pass videoPass) error {
 			hr := C.window_video_upload(v.ptr, C.uint(i+2*MaxVideoLayers), C.uint(im.Rect.Dx()), C.uint(im.Rect.Dy()),
 				unsafe.Pointer(&im.Pix[0]), C.uint(im.Stride), 4)
 			if hr < 0 {
-				return fmt.Errorf("D3D11 grading table upload: HRESULT 0x%08x", uint32(hr))
+				return sources, fmt.Errorf("D3D11 grading table upload: HRESULT 0x%08x", uint32(hr))
 			}
 			v.grades[i] = layer.Grade
 		}
 		upload := videoUpload{layer.Image, layer.Planes}
-		if v.last[i] == upload {
+		source := slices.Index(v.last[:*sourceCount], upload)
+		if source >= 0 {
+			sources[i] = C.uint(source)
 			continue
 		}
-		for j, plane := range upload.textures() {
-			hr := C.window_video_upload(v.ptr, C.uint(i+j*MaxVideoLayers), C.uint(plane.size.X), C.uint(plane.size.Y),
-				unsafe.Pointer(&plane.pixels[0]), C.uint(plane.stride), C.uint(plane.channels))
-			if hr < 0 {
-				return fmt.Errorf("D3D11 video upload: HRESULT 0x%08x", uint32(hr))
+		source = *sourceCount
+		sources[i] = C.uint(source)
+		if v.last[source] != upload {
+			for j, plane := range upload.textures() {
+				hr := C.window_video_upload(v.ptr, C.uint(source+j*MaxVideoLayers), C.uint(plane.size.X), C.uint(plane.size.Y),
+					unsafe.Pointer(&plane.pixels[0]), C.uint(plane.stride), C.uint(plane.channels))
+				if hr < 0 {
+					return sources, fmt.Errorf("D3D11 video upload: HRESULT 0x%08x", uint32(hr))
+				}
 			}
+			v.last[source] = upload
 		}
-		v.last[i] = upload
+		*sourceCount = source + 1
 	}
-	clear(v.last[len(pass.layers)+offset:])
-	return nil
+	return sources, nil
 }

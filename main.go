@@ -201,6 +201,7 @@ func main() {
 	quit := true
 	app := tango.New(tango.Options{Name: appName, ID: appID, QuitOnLastClose: &quit})
 	controller := editor.NewController()
+	controller.EnablePlaybackTrace(os.Getenv("ONECUT_PLAYBACK_TRACE"))
 	controller.SurfacePreview = runtime.GOOS == "darwin" && os.Getenv("TANGO_RENDERER") == "gpu"
 	controller.EnableWindowPreview()
 	defer controller.Close()

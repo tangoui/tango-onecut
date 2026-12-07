@@ -23,11 +23,8 @@ type testPlayback struct{ samples int64 }
 func (c *testPlayback) Position() int64 { return c.samples }
 func (c *testPlayback) Close()          {}
 
-func TestPhase3EditorPerformance(t *testing.T) {
-	dir := phase3Dir(t)
-	if os.Getenv("YIJIAN_PHASE3_PERF") == "" {
-		t.Skip("set YIJIAN_PHASE3_PERF to measure 1080p playback")
-	}
+func performanceProject(t *testing.T, dir string) *edit.History {
+	t.Helper()
 	h := edit.NewHistory(edit.New("1080p30 two-video playback"))
 	if err := h.Import(filepath.Join(dir, "source-a.mov"), 270); err != nil {
 		t.Fatal(err)
@@ -108,6 +105,20 @@ func TestPhase3EditorPerformance(t *testing.T) {
 			t.Fatal("performance caption")
 		}
 	}
+	return h
+}
+
+func TestPhase3EditorPerformance(t *testing.T) {
+	dir := phase3Dir(t)
+	if os.Getenv("YIJIAN_PHASE3_PERF") == "" {
+		t.Skip("set YIJIAN_PHASE3_PERF to measure 1080p playback")
+	}
+	h := performanceProject(t, dir)
+	effects := os.Getenv("YIJIAN_EFFECTS_PERF") == "1"
+	textOverlays := os.Getenv("YIJIAN_TEXT_PERF") == "1"
+	phase8 := os.Getenv("YIJIAN_PHASE8_GREEN")
+	phase10 := os.Getenv("YIJIAN_PHASE10_PERF") == "1"
+	phase11 := os.Getenv("YIJIAN_PHASE11_PERF") == "1"
 	e := NewController()
 	e.SurfacePreview = runtime.GOOS == "darwin"
 	defer e.Close()

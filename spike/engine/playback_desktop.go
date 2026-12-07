@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gen2brain/malgo"
 )
@@ -29,6 +31,9 @@ type Playback struct {
 	total   int64
 	queued  int64
 	played  atomic.Int64
+	trace   bool
+	clockMu sync.Mutex
+	clockAt time.Time
 }
 
 func StartPlayback(path string, ranges []int64) (*Playback, error) {
@@ -46,7 +51,7 @@ func StartPlaybackSpans(spans []PlaybackSpan) (result *Playback, err error) {
 	if len(spans) == 0 {
 		return nil, errors.New("empty playback ranges")
 	}
-	p := &Playback{files: make(map[string]*os.File)}
+	p := &Playback{files: make(map[string]*os.File), trace: os.Getenv("ONECUT_PLAYBACK_TRACE") != ""}
 	defer func() {
 		if err != nil {
 			p.Close()
@@ -90,7 +95,17 @@ func StartPlaybackSpans(spans []PlaybackSpan) (result *Playback, err error) {
 func (p *Playback) fill(output, _ []byte, frames uint32) {
 	// The previous block has left the callback. Keep the clock one block
 	// behind the write cursor so the UI does not end playback prematurely.
-	p.played.Store(min(p.queued, p.total))
+	played := min(p.queued, p.total)
+	if p.trace {
+		p.clockMu.Lock()
+		if p.clockAt.IsZero() || played != p.played.Load() {
+			p.clockAt = time.Now()
+		}
+		p.played.Store(played)
+		p.clockMu.Unlock()
+	} else {
+		p.played.Store(played)
+	}
 	clear(output)
 	left := int64(frames)
 	for left > 0 && p.index < len(p.spans) {
@@ -111,6 +126,12 @@ func (p *Playback) fill(output, _ []byte, frames uint32) {
 }
 
 func (p *Playback) Position() int64 { return p.played.Load() }
+
+func (p *Playback) TracePosition() (int64, time.Time) {
+	p.clockMu.Lock()
+	defer p.clockMu.Unlock()
+	return p.played.Load(), p.clockAt
+}
 
 func (p *Playback) Close() {
 	if p.device != nil {

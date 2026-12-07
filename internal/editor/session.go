@@ -189,6 +189,25 @@ func (p *previewPool) selectReader(item edit.Item, a edit.Asset, n float64, w, h
 	return r, target, planar, nil
 }
 
+func (p *previewPool) primeTransition(op request) {
+	for _, transition := range op.project.Transitions {
+		item, ok := op.project.Item(transition.Right)
+		if !ok || item.Start <= op.frame+2 || item.Start > op.frame+6 || p.readers[item.ID] != nil ||
+			op.project.Track(item.Track).Hidden || item.Appearance().Opacity == 0 {
+			continue
+		}
+		stop := engine.PreviewTimer("transition_prime")
+		a, _ := op.project.Asset(item.Asset)
+		w, h := exportDimensions(op.project.Ratio, op.short)
+		reader, target, planar, err := p.selectReader(item, a, layerSourcePosition(item, float64(item.Start), 1), w, h)
+		if err == nil {
+			_, _ = reader.readFitted(target, true, planar, item.Appearance().Radius > 0)
+		}
+		stop()
+		return
+	}
+}
+
 type proxyReady struct {
 	id    int
 	proxy *proxy
@@ -196,7 +215,7 @@ type proxyReady struct {
 
 func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *session {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &session{in: make(chan request, 1), out: make(chan update, 16), cancel: cancel,
+	s := &session{in: make(chan request, 1), out: make(chan update, 16), prefetch: make(chan prefetchedPreview, 4), cancel: cancel,
 		done: make(chan struct{}), reverse: make(chan *reverseJob, 1)}
 	send := func(u update) {
 		select {
@@ -267,7 +286,14 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 		cached := make(map[int]update, 2)
 		var playing request
 		var nextFrame int
-		makePicture := func(pool *previewPool, op request, frame int) update {
+		makePicture := func(pool *previewPool, op request, frame int) (result update) {
+			if op.trace != nil {
+				defer func() {
+					if result.err == nil {
+						op.trace.prepare(frame, time.Now(), result.renderTime)
+					}
+				}()
+			}
 			now := time.Now()
 			pool.renderer.pickID = op.pickID
 			pool.planar = op.windowVideo != nil && op.windowVideo.Planar()
@@ -300,9 +326,22 @@ func openSession(assets []sourceStamp, previous <-chan struct{}, wake func()) *s
 		for {
 			if playing.playing && nextFrame <= playing.frame+ahead && nextFrame < playing.project.Length() &&
 				len(s.in) == 0 && ctx.Err() == nil {
-				cached[nextFrame] = makePicture(&pool, playing, nextFrame)
+				u := makePicture(&pool, playing, nextFrame)
+				cached[nextFrame] = u
+				if playing.windowVideo != nil && u.surface != nil {
+					// A future frame is consumed on the normal playback wake.
+					// Waking now would repaint the current frame unnecessarily.
+					select {
+					case s.prefetch <- prefetchedPreview{playing.epoch, nextFrame, u}:
+					default:
+					}
+				}
 				nextFrame++
 				continue
+			}
+			if playing.playing && playing.windowVideo != nil && playing.windowVideo.Planar() &&
+				len(s.in) == 0 && ctx.Err() == nil {
+				pool.primeTransition(playing)
 			}
 			select {
 			case <-ctx.Done():

@@ -183,6 +183,7 @@ func (v *View) canvas(c *ui.Context) {
 			list.DrawImage(e.Picture, v.Stage, geom.Radii{})
 		}
 		v.LastDrawnSeq = e.PictureSeq
+		e.tracePreviewDraw(e.shownPreviewPath)
 		project := e.Project()
 		item, ok := project.Item(e.SelectedID)
 		if !ok || project.Track(item.Track).Hidden || item.Kind == edit.MusicItem || item.Kind == edit.EffectItem || e.Head < item.Start || e.Head >= item.End() {

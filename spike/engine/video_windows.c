@@ -34,9 +34,8 @@ struct WindowVideo {
     ID3D11SamplerState *sampler;
     ID3D11Query *time_disjoint, *time_begin, *time_end;
     VideoLayer layers[3 * LAYERS];
-    VideoScratch scratch[2];
+    VideoScratch scratch[4];
     VideoScratch prepared[LAYERS];
-    unsigned scratch_w, scratch_h;
 };
 
 static void layer_close(VideoLayer *layer) {
@@ -54,7 +53,7 @@ static void scratch_close(VideoScratch *s) {
 
 void window_video_close(WindowVideo *v) {
     if (!v) return;
-    for (int i = 0; i < 2; i++) scratch_close(&v->scratch[i]);
+    for (int i = 0; i < 4; i++) scratch_close(&v->scratch[i]);
     for (int i = 0; i < LAYERS; i++) scratch_close(&v->prepared[i]);
     for (unsigned i = 0; i < 3 * LAYERS; ++i) layer_close(&v->layers[i]);
     if (v->sampler) ID3D11SamplerState_Release(v->sampler);
@@ -184,10 +183,8 @@ static HRESULT scratch_resize(WindowVideo *v, VideoScratch *s, unsigned w, unsig
     return S_OK;
 }
 
-long window_video_scratch(WindowVideo *v, unsigned w, unsigned h) {
-    HRESULT hr = scratch_resize(v, &v->scratch[0], w, h);
-    if (SUCCEEDED(hr)) hr = scratch_resize(v, &v->scratch[1], w, h);
-    return hr;
+long window_video_scratch(WindowVideo *v, unsigned slot, unsigned w, unsigned h) {
+    return scratch_resize(v, &v->scratch[slot], w, h);
 }
 
 uintptr_t window_video_prepared_target(WindowVideo *v, unsigned slot, unsigned w, unsigned h) {
@@ -230,17 +227,19 @@ static double timing_end(WindowVideo *v) {
 }
 
 double window_video_draw(WindowVideo *v, uintptr_t rtv, unsigned w, unsigned h, const float *uniforms,
-                         int input, int output, int prep_slot, unsigned prepared, int profile) {
+                         int input, int output, int prep_slot, unsigned prepared,
+                         const unsigned *sources, int profile) {
     ID3D11DeviceContext *ctx = v->context;
     ID3D11RenderTargetView *target = output<0 ? (ID3D11RenderTargetView *)rtv : v->scratch[output].target;
     ID3D11ShaderResourceView *views[2 * LAYERS] = {0};
     unsigned count = (unsigned)uniforms[2];
     if (prep_slot >= 0) {
-        views[0] = v->layers[prep_slot].view;
-        if (v->layers[prep_slot].channels == 1) views[LAYERS] = v->layers[prep_slot + LAYERS].view;
+        unsigned source = sources[prep_slot];
+        views[0] = v->layers[source].view;
+        if (v->layers[source].channels == 1) views[LAYERS] = v->layers[source + LAYERS].view;
     } else {
         for (unsigned i = 0; i < count; ++i) {
-            views[i] = (prepared & (1u << i)) ? v->prepared[i].view : v->layers[i].view;
+            views[i] = (prepared & (1u << i)) ? v->prepared[i].view : v->layers[sources[i]].view;
             views[i + LAYERS] = v->layers[i + 2 * LAYERS].view;
         }
     }

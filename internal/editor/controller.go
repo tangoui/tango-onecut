@@ -30,6 +30,7 @@ type request struct {
 	proxyFirst  bool
 	windowVideo *engine.WindowPreview
 	pickID      int
+	trace       *playbackTrace
 }
 
 type update struct {
@@ -48,11 +49,18 @@ type update struct {
 }
 
 type session struct {
-	in      chan request
-	out     chan update
-	cancel  context.CancelFunc
-	done    chan struct{}
-	reverse chan *reverseJob
+	in       chan request
+	out      chan update
+	prefetch chan prefetchedPreview
+	cancel   context.CancelFunc
+	done     chan struct{}
+	reverse  chan *reverseJob
+}
+
+type prefetchedPreview struct {
+	epoch uint64
+	frame int
+	update
 }
 
 type exportJob struct {
@@ -114,9 +122,16 @@ type Controller struct {
 	mixedFile         string
 	startAudio        func(string, []int64) (playbackClock, error)
 	playStart         int
+	trace             *playbackTrace
+	traceFile         *playbackTraceFile
+	traceDrawnSeq     uint64
+	traceDrawnFrame   int
+	traceDrawnAt      time.Time
+	traceDrawnBackend string
 	session           *session
 	serial            uint64
 	previewEpoch      uint64
+	prefetched        []prefetchedPreview
 	job               *exportJob
 	reversing         *reverseJob
 	pickID            int
@@ -604,6 +619,8 @@ func (c *Controller) clearPropertyPreview() {
 func (c *Controller) drawProject(p edit.Project, advance, proxyFirst bool) {
 	if !advance {
 		c.previewEpoch++
+		clear(c.prefetched)
+		c.prefetched = c.prefetched[:0]
 	}
 	c.serial++
 	c.pickImage = nil
@@ -622,13 +639,22 @@ func (c *Controller) drawProject(p edit.Project, advance, proxyFirst bool) {
 	op := request{
 		project: p, frame: c.Head, serial: c.serial, epoch: c.previewEpoch, short: c.PreviewShort,
 		surface: c.SurfacePreview, playing: c.play != nil, windowVideo: c.windowPreview, pickID: c.pickID,
-		proxyFirst: proxyFirst,
+		proxyFirst: proxyFirst, trace: c.trace,
 	}
 	select {
 	case <-c.session.in:
 	default:
 	}
 	c.session.in <- op
+	if advance && op.playing && op.windowVideo != nil {
+		for _, ready := range c.prefetched {
+			if ready.frame == op.frame && ready.epoch == op.epoch {
+				ready.serial = op.serial
+				c.acceptPicture(ready.update)
+				break
+			}
+		}
+	}
 }
 
 func (c *Controller) Pause() {
@@ -639,6 +665,10 @@ func (c *Controller) Pause() {
 		<-p.done
 	}
 	if c.play != nil {
+		if c.trace != nil {
+			c.playPosition()
+			c.finishPlaybackTrace()
+		}
 		c.play.Close()
 		c.play = nil
 	}
@@ -684,8 +714,7 @@ func (c *Controller) PlayPause() {
 		c.SetError(err)
 		return
 	}
-	c.play, c.playStart = p, c.Head
-	c.needPicture()
+	c.startPlayback(p, c.Head)
 }
 
 func (c *Controller) startMix(project edit.Project) {
@@ -750,6 +779,17 @@ func (c *Controller) Poll() {
 	c.pollAI()
 	c.pollAudioTool()
 	c.pollVoiceover()
+	if c.play != nil && c.session != nil && c.windowPreview != nil {
+		c.prefetched = slices.DeleteFunc(c.prefetched, func(p prefetchedPreview) bool {
+			return p.frame <= c.Head || p.epoch != c.previewEpoch
+		})
+		for n := len(c.session.prefetch); n > 0; n-- {
+			p := <-c.session.prefetch
+			if p.epoch == c.previewEpoch && p.frame > c.Head {
+				c.prefetched = append(c.prefetched, p)
+			}
+		}
+	}
 	c.pollPlayback()
 	if c.session != nil {
 		for n := len(c.session.out); n > 0; n-- {
@@ -771,15 +811,8 @@ func (c *Controller) Poll() {
 			if u.visual != nil {
 				c.Visuals[u.asset] = u.visual
 			}
-			if u.serial == c.serial && (u.frame.img != nil || u.surface != nil) {
-				c.Picture, c.PicturePTS = u.frame.img, u.frame.pts
-				if !u.provisional {
-					c.PictureSeq = u.serial
-				}
-				c.pictureGen++
-				c.PictureWork = u.renderTime
-				c.PictureSurface = u.surface
-				c.pickImage = u.pickImage
+			if u.serial != c.PictureSeq {
+				c.acceptPicture(u)
 			}
 		}
 	}
@@ -801,8 +834,7 @@ func (c *Controller) Poll() {
 					c.SetError(err)
 					c.Pause()
 				} else {
-					c.play, c.playStart = play, r.head
-					c.needPicture()
+					c.startPlayback(play, r.head)
 				}
 			}
 		default:
@@ -825,11 +857,25 @@ func (c *Controller) Poll() {
 	}
 }
 
+func (c *Controller) acceptPicture(u update) {
+	if u.serial != c.serial || u.frame.img == nil && u.surface == nil {
+		return
+	}
+	c.Picture, c.PicturePTS = u.frame.img, u.frame.pts
+	if !u.provisional {
+		c.PictureSeq = u.serial
+	}
+	c.pictureGen++
+	c.PictureWork = u.renderTime
+	c.PictureSurface = u.surface
+	c.pickImage = u.pickImage
+}
+
 func (c *Controller) pollPlayback() {
 	if c.play == nil {
 		return
 	}
-	position := c.play.Position()
+	position := c.playPosition()
 	if position < 0 {
 		return
 	}
@@ -970,5 +1016,8 @@ func (c *Controller) Close() {
 	if job := c.job; job != nil {
 		job.cancel()
 		<-job.finished
+	}
+	if c.traceFile != nil {
+		c.traceFile.writes.Wait()
 	}
 }
