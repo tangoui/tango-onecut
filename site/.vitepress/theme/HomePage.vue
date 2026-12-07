@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { ArrowDownToLine, ArrowRight, AudioLines, Clapperboard, ScanLine, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
+import { useData, withBase } from 'vitepress'
+import { computed } from 'vue'
+
+const { page, lang, theme } = useData()
+const english = computed(() => lang.value === 'en')
+const updated = computed(() => page.value.lastUpdated && new Intl.DateTimeFormat(lang.value, { dateStyle: 'medium' }).format(new Date(page.value.lastUpdated)))
+const editUrl = computed(() => theme.value.editLink.pattern.replace(':path', page.value.relativePath))
+const guide = (path: string) => withBase(`${english.value ? '/en' : ''}/guide/${path}.html`)
+const features = [
+  { zh: ['草稿与时间线', '把视频、音频和字幕放上多轨时间线。用吸附、分割和裁剪做出第一版。'], en: ['Drafts & timeline', 'Arrange video, audio, and captions on a multitrack timeline. Snap, split, and trim your clips.'], path: 'timeline', icon: Clapperboard },
+  { zh: ['画面与合成', '用画面变换、关键帧、蒙版和抠像，把素材排进同一个画面。'], en: ['Picture & compositing', 'Combine clips with transforms, keyframes, masks, and person or chroma key cutouts.'], path: 'picture', icon: ScanLine },
+  { zh: ['调色与效果', '用 HSL、RGB 曲线或 .cube LUT 调色，再加上转场、文字和贴纸。'], en: ['Color & effects', 'Grade with HSL, RGB curves, and .cube LUTs. Add transitions, titles, and stickers.'], path: 'color-effects', icon: SlidersHorizontal },
+  { zh: ['音频', '加配乐、录旁白、做本地降噪，也可以自动踩点或手动打点。'], en: ['Audio', 'Add music or voiceover, reduce noise locally, and mark beats automatically or by hand.'], path: 'audio', icon: AudioLines },
+  { zh: ['本地 AI', '识别字幕和歌词，找出去停顿、去口误的候选片段。'], en: ['Local AI', 'Generate captions and lyrics, then review suggested cuts for pauses and verbal slips.'], path: 'local-ai', icon: Sparkles },
+  { zh: ['导出', '导出最高 4K 的 MP4 或 MOV，也可以单独保存音频和 SRT 字幕。'], en: ['Export', 'Render MP4 or MOV at up to 4K, or save audio and SRT captions on their own.'], path: 'export', icon: ArrowDownToLine },
+]
+const comparison = [
+  { zh: ['账号', '打开即可剪辑，无需登录', '登录要求因服务而异'], en: ['Accounts', 'Start editing without an account', 'Sign-in requirements vary by service'] },
+  { zh: ['素材与 AI', '素材存本机，AI 在本机推理', '服务端处理需要上传相关素材'], en: ['Media and AI', 'Media and AI processing stay on your device', 'Server-side processing requires uploading the relevant media'] },
+  { zh: ['断网使用', '安装包和模型备齐后可离线剪辑、识别和导出', '依赖服务端的功能需要连网'], en: ['Offline use', 'Edit, transcribe, and export once the app and models are installed', 'Server-dependent features require a connection'] },
+  { zh: ['成片', '导出不加水印', '水印规则取决于服务和套餐'], en: ['Exports', 'No added watermark', 'Watermark policies vary by service and plan'] },
+]
+const copy = computed(() => english.value ? {
+  positioning: 'Free, open-source, local video editing', download: 'Download OneCut', start: 'Get started',
+  openImage: 'View the full editor screenshot', imageTitle: 'OneCut editor', imageDetails: 'Media · Preview · Multitrack timeline',
+  alt: 'OneCut editor with imported media on the left, a person cutout and title in the preview, and video, audio, text, and caption tracks below.',
+  guides: 'Feature guides', why: 'Why choose OneCut?',
+  intro: 'Edit on macOS, Windows, or Ubuntu without signing in or adding a watermark. Captions, lyrics, and person cutouts run on your device. Once the models are installed, you can work offline.',
+  comparison: 'How OneCut compares with online editors', topic: 'Feature', online: 'Online editors',
+} : {
+  positioning: '开源、免费、本地的视频剪辑', download: '下载 OneCut', start: '开始使用',
+  openImage: '查看完整编辑器截图', imageTitle: 'OneCut 编辑器', imageDetails: '素材 · 预览 · 多轨时间线',
+  alt: 'OneCut 编辑器，左侧是素材区，中间是带有人像抠像和标题的播放器，下方是视频、音频、文字和字幕轨。',
+  guides: '功能指南', why: '为什么选择 OneCut',
+  intro: '在 macOS、Windows 或 Ubuntu 上剪辑。不用登录，成片没有水印。字幕、歌词和抠像等 AI 工作都留在本机，备齐模型后断网也能用。',
+  comparison: '和在线剪辑工具的区别', topic: '项目', online: '在线剪辑工具',
+})
+const language = computed(() => english.value ? 'en' : 'zh')
+</script>
+
+<template>
+  <div class="onecut-home">
+    <section class="onecut-hero" aria-labelledby="onecut-title">
+      <div class="onecut-shell">
+        <div class="onecut-hero-copy">
+          <h1 id="onecut-title">OneCut<span>.</span></h1>
+          <p class="onecut-positioning">{{ copy.positioning }}</p>
+          <div class="onecut-actions">
+            <a class="onecut-button onecut-button-primary" :href="guide('install')">
+              <ArrowDownToLine :size="17" aria-hidden="true" /> {{ copy.download }}
+            </a>
+            <a class="onecut-button" :href="guide('first-video')">
+              {{ copy.start }} <ArrowRight :size="17" aria-hidden="true" />
+            </a>
+          </div>
+          <p class="onecut-platforms">macOS <span>·</span> Windows <span>·</span> Ubuntu</p>
+        </div>
+        <figure class="onecut-preview">
+          <a :href="withBase('/images/onecut-editor.webp')" :aria-label="copy.openImage">
+            <img :src="withBase('/images/onecut-editor.webp')" width="1160" height="700" fetchpriority="high" :alt="copy.alt">
+          </a>
+          <figcaption>{{ copy.imageTitle }} <span>{{ copy.imageDetails }}</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="onecut-section onecut-shell" aria-labelledby="onecut-features">
+      <h2 id="onecut-features">{{ copy.guides }}</h2>
+      <div class="onecut-grid">
+        <a v-for="feature in features" :key="feature.path" class="onecut-feature" :href="guide(feature.path)">
+          <component :is="feature.icon" class="onecut-feature-icon" :size="23" aria-hidden="true" />
+          <ArrowRight class="onecut-feature-arrow" :size="16" aria-hidden="true" />
+          <h3>{{ feature[language][0] }}</h3>
+          <p>{{ feature[language][1] }}</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="onecut-local" aria-labelledby="onecut-why">
+      <div class="onecut-section onecut-shell">
+        <h2 id="onecut-why">{{ copy.why }}</h2>
+        <p class="onecut-intro">{{ copy.intro }}</p>
+        <table class="onecut-comparison">
+          <caption>{{ copy.comparison }}</caption>
+          <thead><tr><th scope="col">{{ copy.topic }}</th><th scope="col">OneCut</th><th scope="col">{{ copy.online }}</th></tr></thead>
+          <tbody>
+            <tr v-for="row in comparison" :key="row.en[0]">
+              <th scope="row">{{ row[language][0] }}</th><td>{{ row[language][1] }}</td><td>{{ row[language][2] }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="onecut-shell onecut-home-meta">
+      <a :href="editUrl">{{ theme.editLink.text }}</a>
+      <span v-if="updated">{{ theme.lastUpdated.text }} {{ updated }}</span>
+    </div>
+  </div>
+</template>

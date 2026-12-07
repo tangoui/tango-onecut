@@ -1,5 +1,7 @@
 # OneCut
 
+简体中文 · [English](README.en.md) · [中文文档](https://tangoui.github.io/tango-onecut/) · [English docs](https://tangoui.github.io/tango-onecut/en/)
+
 [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#安装)
 
@@ -8,6 +10,20 @@ OneCut 是一个开源、免费的本地视频剪辑软件，支持 macOS、Wind
 界面用 [Tango](https://github.com/tangoui/tango)（Go 编写的跨平台自绘 UI 框架）实现，音视频编解码用 FFmpeg，语音识别用 whisper.cpp。
 
 > 当前状态：本地候选版 0.1.0，安装包没有做代码签名和公证，仅供测试。
+
+## 实机截图
+
+![OneCut 编辑器中的素材区、人像画面和视频、音频、文字、字幕轨](site/public/images/onecut-editor.webp)
+
+*多轨剪辑。素材、播放器和检查器位于时间线上方。*
+
+![播放器中的圆角测试片段铺在模糊背景上，检查器显示效果设置](site/public/images/onecut-effects.webp)
+
+*画面效果。用原片模糊填充画布，并调整前景片段的圆角。*
+
+![OneCut 导出对话框显示彩条封面预览、MP4、30 fps 和 H.264](site/public/images/onecut-export.webp)
+
+*导出面板。检查封面并设置成片格式、帧率和编码。*
 
 ## 功能
 
