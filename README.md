@@ -66,9 +66,11 @@ OneCut 是一个开源、免费的本地视频剪辑软件，支持 macOS、Wind
 
 | 平台 | 安装包 | 说明 |
 |---|---|---|
-| macOS（Apple Silicon，macOS 26 及以上） | `OneCut-macOS-arm64-local-RC.dmg` | [macOS 说明](docs/rc/usage.md) |
-| Windows 11 x64 | `OneCut-Windows-x64.zip`，解压后运行 `onecut.exe` | [Windows 与 Linux 说明](docs/rc/desktop.md) |
-| Ubuntu 24.04（x64 / ARM64） | `onecut_0.1.0_amd64.deb`、`onecut_0.1.0_arm64.deb` | 同上 |
+| macOS 15 及以上（Intel / Apple Silicon） | `OneCut-<tag>-darwin-<amd64或arm64>.dmg` | 将 OneCut 拖入「应用程序」 |
+| Windows 10/11 x64、Windows 11 ARM64 | `OneCut-<tag>-windows-<amd64或arm64>.exe` | 双击安装，在开始菜单打开 OneCut |
+| Ubuntu 24.04（x64 / ARM64） | `OneCut-<tag>-linux-<amd64或arm64>.deb` | 用 `apt install ./包名.deb` 安装 |
+
+安装和 SHA-256 校验步骤见[桌面发版说明](docs/rc/release.md)。
 
 草稿文件的扩展名是 `.onecut`。旧版「一剪」的 `.yijian` 草稿可以直接打开，并按原扩展名原地保存。素材和草稿放在同一个目录（或它的子目录）里，整体搬到另一台机器后可以按相对路径找回素材。
 

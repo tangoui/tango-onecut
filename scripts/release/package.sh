@@ -42,9 +42,9 @@ case "$target" in
         hdiutil verify "$output"
         ;;
     windows-*)
-        mv "$app" "$root/OneCut"
-        (cd "$root" && zip -qr "$output" OneCut)
-        unzip -tq "$output"
+        makensis -WX "-DSTAGE=$app" "-DOUTPUT=$output" "-DVERSION=${tag#v}" \
+            "$repo/scripts/release/onecut.nsi"
+        python3 "$repo/scripts/release/verify-binaries.py" nsis "$output"
         ;;
     linux-*)
         arch=${target#linux-}

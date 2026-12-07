@@ -83,7 +83,7 @@ case "$os" in
         ;;
     windows)
         libdir="$app"
-        extension=zip
+        extension=exe
         exe=onecut.exe
         helper='whisper-cli.exe'
         ld="$ld -H windowsgui"
@@ -204,6 +204,10 @@ go -C "$repo" list -tags tango_release -deps -f '{{with .Module}}{{.Path}} {{.Di
     done
 if [[ $os == windows ]]; then
     install -m 644 "$work/mingw/LICENSE.TXT" "$docs/LLVM-MinGW-LICENSE.TXT"
+    ff_sources="$docs/FFmpeg Source"
+    mkdir -p "$ff_sources"
+    install -m 644 "$ff" "$scripts/build-ffmpeg.sh" "$scripts/dependencies.tsv" \
+        "$work/ffmpeg/config.h" "$work/ffmpeg/config_components.h" "$work/ffmpeg/config.mak" "$ff_sources/"
 fi
 
 package="OneCut-$tag-$target.$extension"

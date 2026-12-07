@@ -13,7 +13,7 @@ def verify(path, platform, arch):
         if platform == "windows":
             binary.seek(struct.unpack_from("<I", header, 60)[0])
             machine = binary.read(6)
-            expected = {"amd64": 0x8664, "arm64": 0xAA64}[arch]
+            expected = {"386": 0x014C, "amd64": 0x8664, "arm64": 0xAA64}[arch]
             valid = header[:2] == b"MZ" and machine == struct.pack("<4sH", b"PE\0\0", expected)
         elif platform == "linux":
             expected = {"amd64": 62, "arm64": 183}[arch]
@@ -26,8 +26,13 @@ def verify(path, platform, arch):
     print(f"{platform}-{arch}: {path.name}", flush=True)
 
 
-platform, arch = sys.argv[1].split("-")
 root = pathlib.Path(sys.argv[2])
+if sys.argv[1] == "nsis":
+    # NSIS ships an x86 bootstrap. The payload architecture is checked separately.
+    verify(root, "windows", "386")
+    sys.exit(0)
+
+platform, arch = sys.argv[1].split("-")
 libraries = {"avcodec": 62, "avformat": 62, "avutil": 60, "swscale": 9, "swresample": 6}
 if platform == "darwin":
     exe = root / "MacOS/onecut"

@@ -14,8 +14,8 @@ TARGETS = {
     "darwin-arm64": "dmg",
     "linux-amd64": "deb",
     "linux-arm64": "deb",
-    "windows-amd64": "zip",
-    "windows-arm64": "zip",
+    "windows-amd64": "exe",
+    "windows-arm64": "exe",
 }
 SOURCES = ["ffmpeg-8.1.4.tar.xz", "whisper.cpp-1.8.3.tar.gz"]
 
