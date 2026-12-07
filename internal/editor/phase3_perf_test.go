@@ -4,10 +4,10 @@ package editor
 
 import (
 	"encoding/csv"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +30,73 @@ func (c *testPlayback) TracePosition() (int64, time.Time) {
 		return c.samples, time.Now()
 	}
 	return c.samples, c.origin.Add(time.Duration(c.samples) * time.Second / engine.SampleRate)
+}
+
+type offscreenFrameTiming struct {
+	wake, prepared, drawn, finished time.Duration
+	worker                          time.Duration
+	ready                           bool
+}
+
+func (f offscreenFrameTiming) row(run, frame int, budget time.Duration) ([]string, bool) {
+	var stage string
+	var prepareWait, draw, completion time.Duration
+	if f.wake < budget {
+		prepareWait = f.prepared - f.wake
+	}
+	if f.ready {
+		draw, completion = f.drawn-f.prepared, f.finished-f.drawn
+	}
+	switch {
+	case f.wake >= budget:
+		stage = "wake"
+	case !f.ready || f.prepared > budget:
+		stage = "prepare"
+	case f.drawn > budget:
+		stage = "draw"
+	case f.finished > budget:
+		stage = "completion"
+	}
+	late := stage != ""
+	return []string{
+		strconv.Itoa(run), strconv.Itoa(frame), strconv.FormatInt(f.finished.Nanoseconds(), 10),
+		strconv.FormatBool(late), strconv.FormatInt(f.worker.Nanoseconds(), 10),
+		strconv.FormatInt((draw + completion).Nanoseconds(), 10), strconv.FormatBool(f.ready),
+		strconv.FormatInt(f.wake.Nanoseconds(), 10), strconv.FormatInt(prepareWait.Nanoseconds(), 10),
+		strconv.FormatInt(draw.Nanoseconds(), 10), strconv.FormatInt(completion.Nanoseconds(), 10), stage,
+	}, late
+}
+
+func TestOffscreenFrameTiming(t *testing.T) {
+	const budget = 33 * time.Millisecond
+	for _, tc := range []struct {
+		name, phase                     string
+		wake, prepared, drawn, finished time.Duration
+		ready                           bool
+	}{
+		{"late wake", "wake", 35, 0, 0, 35, false},
+		{"missing frame", "prepare", 1, 34, 0, 34, false},
+		{"ready after deadline", "prepare", 1, 34, 36, 37, true},
+		{"late draw", "draw", 1, 25, 34, 36, true},
+		{"late completion", "completion", 1, 20, 30, 34, true},
+		{"on time", "", 1, 20, 30, 33, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := offscreenFrameTiming{
+				wake: tc.wake * time.Millisecond, prepared: tc.prepared * time.Millisecond,
+				drawn: tc.drawn * time.Millisecond, finished: tc.finished * time.Millisecond,
+				ready: tc.ready,
+			}
+			row, late := frame.row(1, 0, budget)
+			wantLatency := strconv.FormatInt((tc.finished * time.Millisecond).Nanoseconds(), 10)
+			if late != (tc.phase != "") || row[2] != wantLatency || row[3] != strconv.FormatBool(late) || row[11] != tc.phase {
+				t.Fatalf("CSV row = %v, want latency %s and phase %q", row, wantLatency, tc.phase)
+			}
+			if tc.ready && row[5] != strconv.FormatInt(((tc.finished-tc.prepared)*time.Millisecond).Nanoseconds(), 10) {
+				t.Fatalf("legacy Tango duration = %s", row[5])
+			}
+		})
+	}
 }
 
 func performanceProject(t *testing.T, dir string) *edit.History {
@@ -172,6 +239,13 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	t.Logf("presentation backend: %s", backend)
 	readback := os.Getenv("ONECUT_OFFSCREEN_READBACK") != "0"
 	t.Logf("per-frame completion/readback: %t", readback)
+	tangoStage := "offscreen_render"
+	if readback {
+		tangoStage = "present_readback"
+		if backend == "metal-ui" {
+			tangoStage = "present_completion"
+		}
+	}
 	if backend == "d3d11-video" || backend == "gl-video" {
 		e.EnableWindowPreview()
 	}
@@ -210,7 +284,8 @@ func TestPhase3EditorPerformance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("run", "frame", "latency_ns", "late", "render_ns", "tango_ns", "ready")
+	write("run", "frame", "latency_ns", "late", "render_ns", "tango_ns", "ready",
+		"wake_lateness_ns", "prepare_wait_ns", "tango_draw_ns", "completion_ns", "late_stage")
 	var missed int
 	const runs, frames = 3, 180
 	for run := range runs {
@@ -230,9 +305,13 @@ func TestPhase3EditorPerformance(t *testing.T) {
 			target := start.Add(time.Duration(frame) * time.Second / 30)
 			boundary := start.Add(time.Duration(frame+1) * time.Second / 30)
 			time.Sleep(time.Until(target))
-			if !time.Now().Before(boundary) {
+			timing := offscreenFrameTiming{wake: time.Since(target)}
+			budget := boundary.Sub(target)
+			if timing.wake >= budget {
 				drops++
-				write(fmt.Sprint(run+1), fmt.Sprint(frame), "0", "true", "0", "0", "false")
+				timing.finished = timing.wake
+				row, _ := timing.row(run+1, frame, budget)
+				write(row...)
 				continue
 			}
 			clock.samples = int64(frame) * frameSamples
@@ -245,30 +324,27 @@ func TestPhase3EditorPerformance(t *testing.T) {
 				}
 				time.Sleep(250 * time.Microsecond)
 			}
-			ready := e.Head == frame && e.PictureSeq == e.serial
-			var render, tango time.Duration
-			if ready {
-				render = e.PictureWork
-				present := time.Now()
+			timing.prepared = time.Since(target)
+			timing.ready = e.Head == frame && e.PictureSeq == e.serial
+			timing.finished = timing.prepared
+			if timing.ready {
+				timing.worker = e.PictureWork
 				d.Frame()
+				timing.drawn = time.Since(target)
+				timing.finished = timing.drawn
 				if readback {
 					if err := fence(); err != nil {
 						t.Fatal(err)
 					}
+					timing.finished = time.Since(target)
 				}
-				tango = time.Since(present)
-				stage := "offscreen_render"
-				if readback {
-					stage = "present_readback"
-				}
-				engine.PreviewDuration(stage, tango)
+				engine.PreviewDuration(tangoStage, timing.finished-timing.prepared)
 			}
-			late := !ready || time.Now().After(boundary)
+			row, late := timing.row(run+1, frame, budget)
 			if late {
 				drops++
 			}
-			write(fmt.Sprint(run+1), fmt.Sprint(frame), fmt.Sprint(time.Since(target).Nanoseconds()), fmt.Sprint(late),
-				fmt.Sprint(render.Nanoseconds()), fmt.Sprint(tango.Nanoseconds()), fmt.Sprint(ready))
+			write(row...)
 		}
 		time.Sleep(time.Until(start.Add(frames * time.Second / 30)))
 		elapsed := time.Since(start)
