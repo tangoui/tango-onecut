@@ -1,10 +1,13 @@
 # OneCut
 
+[![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#安装)
+
 OneCut 是一个开源、免费的本地视频剪辑软件，支持 macOS、Windows 和 Linux。不需要账号，导出不带水印。字幕识别、去停顿、去口误、人像抠像、降噪这些 AI 功能都在本机运行，不上传素材，断网也能用。
 
 界面用 [Tango](https://github.com/tangoui/tango)（Go 编写的跨平台自绘 UI 框架）实现，音视频编解码用 FFmpeg，语音识别用 whisper.cpp。
 
-> 当前状态：本地候选版 0.1.0，安装包没有做代码签名和公证，仅供测试。项目的版权主体和开源许可证还没有最终确定，详见[第三方组件与许可](#第三方组件与许可)。
+> 当前状态：本地候选版 0.1.0，安装包没有做代码签名和公证，仅供测试。
 
 ## 功能
 
@@ -102,4 +105,6 @@ go work init . /path/to/tango
 
 H.264、HEVC、AAC 的专利许可和代码许可是分开的，分发前要按地区单独确认。完整清单见 [docs/rc/third-party.md](docs/rc/third-party.md) 和 [docs/rc/desktop.md](docs/rc/desktop.md)。
 
-OneCut 自身代码的开源许可证还没有确定，目前没有授予公开再分发的许可。
+## 许可证
+
+OneCut 以 [GNU Affero 通用公共许可证 v3.0](LICENSE)（AGPL-3.0-only）发布。安装包里附带这份许可证和第三方组件的许可证；对应源码就在本仓库。

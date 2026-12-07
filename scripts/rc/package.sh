@@ -21,6 +21,7 @@ verify "$whisper/build/bin/whisper-cli" 6c5af632f96f09bd28438cd1ee276c032737b12d
 verify "$whisper/ggml-tiny.bin" be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21
 install -m 755 "$whisper/build/bin/whisper-cli" "$contents/Helpers/whisper-cli"
 install -m 444 "$whisper/ggml-tiny.bin" "$res/Models/ggml-tiny.bin"
+install -m 444 "$repo/LICENSE" "$res/licenses/OneCut-LICENSE.txt"
 install -m 444 "$whisper/whisper.cpp-1.8.3/LICENSE" "$res/licenses/whisper.cpp-MIT.txt"
 install -m 444 "$ff/ffmpeg-8.1.4/COPYING.LGPLv2.1" "$res/licenses/ffmpeg/COPYING.LGPLv2.1"
 install -m 444 "$ff/ffmpeg-8.1.4/LICENSE.md" "$res/licenses/ffmpeg/LICENSE.md"

@@ -14,6 +14,7 @@ trap 'rm -rf "$kit"' EXIT HUP INT TERM
 docs="$kit/docs"
 mkdir -p "$docs"
 install -m 644 "$repo/docs/rc/desktop.md" "$docs/README.md"
+install -m 644 "$repo/LICENSE" "$docs/OneCut-LICENSE.txt"
 mkdir -p "$docs/fonts"
 install -m 644 "$repo"/internal/editor/fonts/*-OFL.txt "$repo/internal/editor/fonts/README.md" "$docs/fonts/"
 tar -xOf "$ff" ffmpeg-8.1.4/COPYING.LGPLv2.1 >"$docs/FFmpeg-COPYING.LGPLv2.1"
