@@ -213,6 +213,7 @@ func TestPhase3NativeComposition(t *testing.T) {
 				}
 			}
 			click(t, d, "导出")
+			waitForExportEncoder(t, d)
 			click(t, d, "选择保存位置")
 			deadline := time.Now().Add(90 * time.Second)
 			for e.Exporting() && time.Now().Before(deadline) {

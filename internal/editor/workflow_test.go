@@ -70,13 +70,27 @@ func click(t *testing.T, d *ui.Driver, name string) {
 func waitFrame(t *testing.T, d *ui.Driver, predicate func() bool) {
 	t.Helper()
 	end := time.Now().Add(20 * time.Second)
+	var lastFrame time.Time
 	for !predicate() {
 		if time.Now().After(end) {
 			t.Fatal("timed out waiting for editor")
 		}
+		// Give media workers time to run between frames. Poll at a lower rate
+		// for tests that drive controller state without a runner wake callback.
+		if d.NeedsFrame() || time.Since(lastFrame) >= 250*time.Millisecond {
+			d.Frame()
+			lastFrame = time.Now()
+		}
 		time.Sleep(time.Millisecond)
-		d.Frame()
 	}
+}
+
+func waitForExportEncoder(t *testing.T, d *ui.Driver) {
+	t.Helper()
+	waitFrame(t, d, func() bool {
+		_, ok := d.A11yFind(a11y.RoleCombobox, "导出编码")
+		return ok
+	})
 }
 
 func seekUI(t *testing.T, d *ui.Driver, at int) {
@@ -182,6 +196,7 @@ func TestNativeDraftWorkflow(t *testing.T) {
 		t.Fatalf("play button: %s", editor.Status)
 	}
 	clock.position = frameSamples
+	d.Runner().Invalidate()
 	waitFrame(t, d, func() bool { return editor.Head == 60 && v.LastDrawnSeq == editor.serial })
 	if editor.PicturePTS != 4_000_000 {
 		t.Fatalf("playback after cut: %d us", editor.PicturePTS)
@@ -203,10 +218,7 @@ func TestNativeDraftWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	click(t, d, "导出")
-	waitFrame(t, d, func() bool {
-		_, ok := d.A11yFind(a11y.RoleCombobox, "导出编码")
-		return ok
-	})
+	waitForExportEncoder(t, d)
 	click(t, d, "选择保存位置")
 	waitFrame(t, d, func() bool { return !editor.Exporting() })
 	if !strings.HasPrefix(editor.Status, "已导出") {

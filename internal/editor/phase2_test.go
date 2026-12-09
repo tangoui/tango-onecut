@@ -229,6 +229,7 @@ func TestPhase2NativeEditing(t *testing.T) {
 	}
 	screenshot("editor.png")
 	click(t, d, "导出")
+	waitForExportEncoder(t, d)
 	click(t, d, "选择保存位置")
 	waitFrame(t, d, func() bool { return !e.Exporting() })
 	if _, err := os.Stat(out); err != nil {
