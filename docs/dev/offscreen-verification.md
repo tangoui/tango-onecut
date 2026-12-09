@@ -13,7 +13,7 @@ phase1_report=/path/to/reports/phase1
 sh scripts/phase1-fixtures.sh "$phase0_report" "$phase1_report"
 YIJIAN_PHASE1_REPORT="$phase1_report" CGO_ENABLED=1 go test -count=1 -v ./... -skip TestPhase1SeekMeasurements
 YIJIAN_PHASE0_REPORT="$phase0_report" YIJIAN_PHASE1_REPORT="$phase1_report" CGO_ENABLED=1 \
-  go test -count=1 -v ./internal/editor -run '^TestPhase1SeekMeasurements$'
+  go test -count=1 -v ./internal/ui/editor -run '^TestPhase1SeekMeasurements$'
 sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase1_report"
 python3 scripts/phase1-verify.py "$phase1_report" "$phase1_report/workflow-NNN"
 ```
@@ -50,7 +50,7 @@ sh scripts/phase3-fixtures.sh "$phase2_report" "$phase3_report"
 YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE2_REPORT="$phase3_report/regression" \
   YIJIAN_PHASE1_REPORT="$phase3_report/regression" CGO_ENABLED=1 go test -count=1 -v ./...
 YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE3_LONG=1 CGO_ENABLED=1 \
-  go test -count=1 -v ./internal/editor -run '^TestPhase3CanvasSizesAndLongSync$'
+  go test -count=1 -v ./internal/ui/editor -run '^TestPhase3CanvasSizesAndLongSync$'
 YIJIAN_PHASE3_REPORT="$phase3_report" YIJIAN_PHASE3_PERF=1 \
   sh scripts/phase1-metal.sh "$tango_fixture" "$phase0_report" "$phase3_report/regression" '^TestPhase3EditorPerformance$'
 python3 scripts/phase3-verify.py "$phase3_report" "$phase3_report/wide-NNN" "$phase3_report/tall-NNN"
@@ -65,7 +65,7 @@ python3 scripts/phase3-verify.py "$phase3_report" "$phase3_report/wide-NNN" "$ph
 ```sh
 phase4_report=/path/to/reports/phase4
 sh scripts/phase4-fixtures.sh "$phase4_report"
-CGO_ENABLED=1 go test -c -o "$phase4_report/editor.test" ./internal/editor
+CGO_ENABLED=1 go test -c -o "$phase4_report/editor.test" ./internal/ui/editor
 YIJIAN_PHASE4_REPORT="$phase4_report" YIJIAN_PHASE4_MODEL="$phase4_report/whisper/manifest.json" \
   /usr/bin/time -l "$phase4_report/editor.test" -test.v -test.run '^TestPhase4RealWhisper$'
 YIJIAN_PHASE4_REPORT="$phase4_report" /usr/bin/time -l /usr/bin/sandbox-exec \

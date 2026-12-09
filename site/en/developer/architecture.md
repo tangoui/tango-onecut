@@ -2,7 +2,7 @@
 
 ## Editing and native UI {#editing-ui}
 
-OneCut uses Go and Tango. The `internal/edit` package owns drafts, clips, tracks, and edit history. The `internal/editor` package contains the controller, Tango-drawn UI, preview, export, and local tools. The `main.go` entry point wires up the window, native file dialogs, and shortcuts. The three desktop platforms share the same editing logic.
+OneCut uses Go and Tango. The `internal/core/edit` package owns drafts, clips, tracks, and edit history. The `internal/core/engine` package handles media decoding, compositing, and encoding. The `internal/ui/editor` package contains the controller, Tango-drawn UI, and workflows for preview, export, and local tools. The `internal/ui/desktop` package provides native file dialogs. The `main.go` entry point wires up the window, dialogs, and shortcuts. The three desktop platforms share the same editing logic.
 
 ## Media and platform backends {#media-backends}
 

@@ -14,4 +14,4 @@ OneCut 按 GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）发布。
 
 退出应用后，可以用 ABI 兼容的自建共享库替换包里的 FFmpeg。候选包随附对应源码与构建脚本。Windows 的 DLL 在应用目录，Ubuntu 的共享库在 `/usr/lib/onecut/lib`。macOS 的路径、复建命令和恢复步骤见[复建与库替换](https://github.com/tangoui/tango-onecut/blob/main/docs/rc/rebuild.md)。
 
-H.264、HEVC 和 AAC 的专利许可按使用场景和分发地区另行适用。完整组件来源见[第三方组件清单](https://github.com/tangoui/tango-onecut/blob/main/docs/rc/third-party.md)和[字体许可](https://github.com/tangoui/tango-onecut/tree/main/internal/editor/fonts)。
+H.264、HEVC 和 AAC 的专利许可按使用场景和分发地区另行适用。完整组件来源见[第三方组件清单](https://github.com/tangoui/tango-onecut/blob/main/docs/rc/third-party.md)和[字体许可](https://github.com/tangoui/tango-onecut/tree/main/internal/ui/editor/fonts)。

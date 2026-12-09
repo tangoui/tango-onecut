@@ -11,7 +11,7 @@ phase0=/absolute/path/to/reports/phase0
 phase1=/absolute/path/to/reports/phase1
 sh scripts/phase1-fixtures.sh "$phase0" "$phase1"
 YIJIAN_PHASE1_REPORT="$phase1" CGO_ENABLED=1 \
-  go test -count=1 -v ./internal/editor -run '^TestNativeDraftWorkflow$'
+  go test -count=1 -v ./internal/ui/editor -run '^TestNativeDraftWorkflow$'
 ```
 
 The `evidence:` line in the test log points to the generated `workflow-*` directory.

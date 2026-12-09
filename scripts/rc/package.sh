@@ -27,7 +27,7 @@ install -m 444 "$ff/ffmpeg-8.1.4/COPYING.LGPLv2.1" "$res/licenses/ffmpeg/COPYING
 install -m 444 "$ff/ffmpeg-8.1.4/LICENSE.md" "$res/licenses/ffmpeg/LICENSE.md"
 install -m 444 "$repo/docs/rc/third-party.md" "$res/第三方组件.md"
 install -m 444 "$repo/docs/rc/usage.md" "$res/本地候选说明.md"
-install -m 444 "$repo"/internal/editor/fonts/*-OFL.txt "$repo/internal/editor/fonts/README.md" "$res/licenses/"
+install -m 444 "$repo"/internal/ui/editor/fonts/*-OFL.txt "$repo/internal/ui/editor/fonts/README.md" "$res/licenses/"
 install -m 444 "$(go env GOMODCACHE)/golang.org/x/text@v0.43.0/LICENSE" "$res/licenses/Go-x-text-LICENSE"
 install -m 444 "$(go env GOMODCACHE)/github.com/gen2brain/malgo@v0.11.28/LICENSE" "$res/licenses/malgo-LICENSE"
 

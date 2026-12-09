@@ -38,7 +38,7 @@ helper_sha=$(hash "$helper")
 helper_size=$(wc -c <"$helper" | tr -d '[:space:]')
 export GOOS GOARCH CGO_ENABLED=1 CC CXX
 export PKG_CONFIG_LIBDIR="$ff/usr/local/lib/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$ff" PKG_CONFIG_PATH=
-ld="-X onecut/internal/editor.speechEngineSHA=$helper_sha -X onecut/internal/editor.speechEngineBytes=$helper_size -X onecut/spike/engine.personRuntimeSHA=$ort_sha"
+ld="-X onecut/internal/ui/editor.speechEngineSHA=$helper_sha -X onecut/internal/ui/editor.speechEngineBytes=$helper_size -X onecut/internal/core/engine.personRuntimeSHA=$ort_sha"
 if [ "$GOOS" = windows ]; then
     ld="$ld -H windowsgui"
 fi

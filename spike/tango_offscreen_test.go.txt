@@ -13,7 +13,7 @@ import (
 
 	"github.com/tangoui/tango/ui/geom"
 	"github.com/tangoui/tango/ui/paint"
-	"onecut/spike/engine"
+	engine "onecut/phase0test"
 )
 
 func phase0CPU(t *testing.T) int64 {

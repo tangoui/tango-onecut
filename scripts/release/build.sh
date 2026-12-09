@@ -66,7 +66,7 @@ bin="$app"
 docs="$app/Documentation"
 exe=onecut
 helper='whisper-cli'
-ld="-X onecut/internal/appupdate.Version=$tag"
+ld="-X onecut/internal/core/appupdate.Version=$tag"
 case "$os" in
     darwin)
         export MACOSX_DEPLOYMENT_TARGET=15.0
@@ -132,12 +132,12 @@ case "$os" in
         install -m 644 "$(fetch PP-HumanSeg-LICENSE)" "$docs/PP-HumanSeg-LICENSE"
         unzip -p "$ort" LICENSE >"$docs/ONNX-Runtime-LICENSE"
         unzip -p "$ort" ThirdPartyNotices.txt >"$docs/ONNX-Runtime-ThirdPartyNotices.txt"
-        ld="$ld -X onecut/spike/engine.personRuntimeSHA=$(hash "$models/$ortlib")"
+        ld="$ld -X onecut/internal/core/engine.personRuntimeSHA=$(hash "$models/$ortlib")"
         ;;
 esac
 helper_digest=$(hash "$app/Helpers/$helper")
 helper_size=$(wc -c <"$app/Helpers/$helper" | tr -d '[:space:]')
-ld="$ld -X onecut/internal/editor.speechEngineSHA=$helper_digest -X onecut/internal/editor.speechEngineBytes=$helper_size"
+ld="$ld -X onecut/internal/ui/editor.speechEngineSHA=$helper_digest -X onecut/internal/ui/editor.speechEngineBytes=$helper_size"
 
 prefix="$work/ffmpeg/prefix/usr/local"
 export GOOS="$os" GOARCH="$arch"
@@ -183,7 +183,7 @@ if [[ $os != windows ]]; then
 fi
 if [[ ${ONECUT_TAG_BUILD:-false} == true ]]; then
     go tool nm "$bin/$exe" >"$work/symbols"
-    grep -E ' [Dd] onecut/internal/appupdate\.Version$' "$work/symbols"
+    grep -E ' [Dd] onecut/internal/core/appupdate\.Version$' "$work/symbols"
     grep -Fq "$helper_digest" "$bin/$exe"
 fi
 
@@ -192,7 +192,7 @@ install -m 644 "$work/ffmpeg/ffmpeg-8.1.4/COPYING.LGPLv2.1" "$docs/FFmpeg-COPYIN
 install -m 644 "$work/ffmpeg/ffmpeg-8.1.4/LICENSE.md" "$docs/FFmpeg-LICENSE.md"
 install -m 644 "$work/whisper.cpp-1.8.3/LICENSE" "$docs/Whisper-MIT-LICENSE"
 install -m 644 "$(fetch OpenAI-Whisper-MIT-LICENSE)" "$docs/OpenAI-Whisper-MIT-LICENSE"
-install -m 644 "$repo"/internal/editor/fonts/*-OFL.txt "$docs/"
+install -m 644 "$repo"/internal/ui/editor/fonts/*-OFL.txt "$docs/"
 install -m 644 "$repo/docs/rc/release.md" "$docs/Release-build.md"
 go -C "$repo" list -tags tango_release -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' . |
     sort -u | while read -r module dir; do

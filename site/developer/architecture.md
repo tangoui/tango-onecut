@@ -2,7 +2,7 @@
 
 ## 编辑和原生界面 {#editing-ui}
 
-OneCut 使用 Go 和 Tango。`internal/edit` 管理草稿数据、片段、轨道与历史记录，`internal/editor` 负责编辑器控制器、Tango 自绘界面、预览、导出与本地工具。`main.go` 装配应用窗口、原生文件对话框和快捷键。同一套编辑逻辑供三个桌面系统使用。
+OneCut 使用 Go 和 Tango。`internal/core/edit` 管理草稿数据、片段、轨道与历史记录，`internal/core/engine` 负责媒体解码、合成和编码。`internal/ui/editor` 负责编辑器控制器、Tango 自绘界面以及预览、导出与本地工具的流程，`internal/ui/desktop` 提供原生文件对话框。`main.go` 装配应用窗口、对话框和快捷键。同一套编辑逻辑供三个桌面系统使用。
 
 ## 媒体和平台后端 {#media-backends}
 

@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"onecut/spike/engine"
+	"onecut/internal/core/engine"
 )
 
 func main() {
