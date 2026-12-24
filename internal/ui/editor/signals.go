@@ -77,6 +77,8 @@ func (v *View) Dispatch(action func()) {
 	snap, scale, offset := v.snapOff, v.timelineUI.scale, v.timelineUI.offset
 	status, aiStatus, aiJob, audition := e.Status, e.aiStatus, e.aiJob, e.audition != nil
 	reverse, audio, voice := e.reversing, e.audioTool, e.voiceover
+	pick, stopping := e.pickID, e.voiceover != nil && e.voiceover.stopping
+	speech, pauses, model := e.speechReview, e.pauseReview, e.aiModel
 	exporting := e.job
 	action()
 	if home != v.homeOpen || path != e.path {
@@ -88,11 +90,23 @@ func (v *View) Dispatch(action func()) {
 	if tab != v.libraryTab || text != v.textLibraryTab || focus != v.aiFocus || picking != v.picking {
 		s.library.Notify()
 	}
+	if stopping != (e.voiceover != nil && e.voiceover.stopping) {
+		s.library.Notify()
+	}
+	if caption != v.captionEdit {
+		s.viewport.Notify()
+	}
+	if inspector != v.inspectorTab {
+		s.frame.Notify()
+	}
 	if voice != e.voiceover {
 		s.library.Notify()
 		s.transport.Notify()
 	}
-	if appearance != v.inspectorUI || grade != v.gradeUI || curveTab != v.curveUI.tab || pointCount != len(v.curveUI.points) || inspector != v.inspectorTab || caption != v.captionEdit || track != v.captionTrackEdit || reverse != e.reversing || audio != e.audioTool || voice != e.voiceover || picking != v.picking {
+	if appearance != v.inspectorUI || grade != v.gradeUI ||
+		curveTab != v.curveUI.tab || pointCount != len(v.curveUI.points) ||
+		inspector != v.inspectorTab || caption != v.captionEdit || track != v.captionTrackEdit ||
+		reverse != e.reversing || audio != e.audioTool || pick != e.pickID || picking != v.picking {
 		s.inspector.Notify()
 	}
 	if transition != v.transitionUI.id || matte != v.matteEdit || picking != v.picking {
@@ -114,7 +128,8 @@ func (v *View) Dispatch(action func()) {
 	if status != e.Status {
 		s.status.Notify()
 	}
-	if aiStatus != e.aiStatus || aiJob != e.aiJob || audition != (e.audition != nil) {
+	if speech != e.speechReview || pauses != e.pauseReview || model != e.aiModel ||
+		aiStatus != e.aiStatus || aiJob != e.aiJob || audition != (e.audition != nil) {
 		s.ai.Notify()
 		s.inbox.Notify()
 	}

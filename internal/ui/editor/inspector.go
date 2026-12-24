@@ -18,6 +18,9 @@ import (
 
 func (v *View) inspector(c *ui.Context, p edit.Project, width float32) {
 	item, selected := p.Item(v.Editor.SelectedID)
+	if selected && item.Keys != nil {
+		v.Editor.events.head.Get(c)
+	}
 	ui.Column(c, func() {
 		if d := v.captionTrackEdit; d != nil {
 			if !p.Track(edit.CaptionTrack).Locked && p.CaptionStyle == d.original {
@@ -141,7 +144,7 @@ func (v *View) switchRow(c *ui.Context, name, detail string, on bool, set func(b
 			}
 		}, layout.Grow(1), layout.MinW(0))
 		if draft := ui.NewSignal(on); ui.Switch(c, draft).Small().A11yLabel(name).Changed() {
-			set(draft.Peek())
+			v.Dispatch(func() { set(draft.Peek()) })
 			v.Editor.events.inspector.Notify()
 		}
 	}, layout.Middle(), layout.PadVH(7, 9), layout.Gap(6)).Bg(panelAlt).Radius(8)

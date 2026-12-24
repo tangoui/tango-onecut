@@ -163,7 +163,7 @@ func (v *View) workspace(c *ui.Context) {
 			rule(c)
 		}
 		ui.Row(c, func() {
-			v.region(c, "library", func() { clear(v.assetTargets); v.library(c, v.Editor.Project(), libW) }, s.library, s.project, s.selection, s.visuals, s.ai)
+			v.region(c, "library", func() { v.library(c, v.Editor.Project(), libW) }, s.library, s.project, s.selection, s.visuals, s.ai)
 			ui.Div(c, layout.W(1)).Bg(line)
 			v.region(c, "player", func() { v.player(c, v.Editor.Project()) }, s.project, s.transport)
 			ui.Div(c, layout.W(1)).Bg(line)

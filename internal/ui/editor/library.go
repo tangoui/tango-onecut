@@ -42,6 +42,14 @@ func (v *View) setLibrary(tab libraryTab) {
 }
 
 func (v *View) library(c *ui.Context, p edit.Project, width float32) {
+	// Cached paint may keep a tile without invoking its painter again.
+	// Drop hit boxes only when the corresponding tile leaves this tab.
+	for id := range v.assetTargets {
+		a, ok := p.Asset(id)
+		if !ok || !(v.libraryTab == libraryMedia && !a.Audio && !a.Sticker || v.libraryTab == libraryAudio && a.Audio) {
+			delete(v.assetTargets, id)
+		}
+	}
 	categories := []struct {
 		label, accessible string
 		glyph             *icon.Icon
@@ -157,6 +165,9 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 	e := v.Editor
 	used := slices.ContainsFunc(p.Items, func(it edit.Item) bool { return it.Asset == a.ID })
 	missing := a.Check() != nil
+	if missing {
+		delete(v.assetTargets, a.ID)
+	}
 	pointer, pointerIn := c.Pointer()
 	ui.Column(c, func() {
 		ui.Column(c, func() {
@@ -213,17 +224,21 @@ func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 		if !a.Audio {
 			continue
 		}
+		missing := a.Check() != nil
+		if missing {
+			delete(v.assetTargets, a.ID)
+		}
 		ui.Row(c, func() {
 			ui.Icon(c, lucide.Music).Size(16).Color(accent)
 			ui.Column(c, func() {
 				ui.Text(c, filepath.Base(a.Path)).Strong().Ellipsis()
 				ui.Text(c, timecode(a.Frames)).Size(11).Color(muted)
 			}, layout.Grow(1), layout.MinW(0))
-			if a.Check() != nil {
+			if missing {
 				v.tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
 			}
 		}, layout.Middle(), layout.Pad(8), layout.Gap(8)).Bg(panelAlt).Radius(8).Paint(func(_ *paint.List, r geom.Rect) {
-			if a.Check() == nil {
+			if !missing {
 				v.assetTargets[a.ID] = r
 			}
 		})

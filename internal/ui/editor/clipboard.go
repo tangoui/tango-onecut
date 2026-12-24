@@ -97,20 +97,20 @@ func (v *View) timelineClipboard(c *ui.Context, item edit.Item, selected bool) {
 	menu := ui.Dropdown(c, localizeMenu(items)).Trigger(ui.TriggerClick).MinWidth(175).Body(func() {
 		ui.Button(c, "").Icon(lucide.Clipboard).Size(ui.Small).A11yLabel(tr("剪贴板")).Clicked()
 	})
-	if menu.Clicked() != "" {
-		e.events.status.Notify()
-		e.events.selection.Notify()
-	}
-	switch menu.Clicked() {
-	case "copy":
-		v.CopyClip()
-	case "cut":
-		v.CutClip()
-	case "paste":
-		v.PasteClip()
-	case "copy-properties":
-		v.copyProperties()
-	case "paste-properties":
-		v.pasteProperties()
+	if key := menu.Clicked(); key != "" {
+		v.Dispatch(func() {
+			switch key {
+			case "copy":
+				v.CopyClip()
+			case "cut":
+				v.CutClip()
+			case "paste":
+				v.PasteClip()
+			case "copy-properties":
+				v.copyProperties()
+			case "paste-properties":
+				v.pasteProperties()
+			}
+		})
 	}
 }

@@ -325,7 +325,6 @@ func (v *View) nameField(c *ui.Context, p edit.Project, top bool) {
 	}
 	if v.nameEditing && v.nameFieldID == nameInput.ID() && nameInput.Submitted() {
 		v.commitName()
-		v.Editor.events.project.Notify()
 	}
 }
 
@@ -334,4 +333,5 @@ func (v *View) commitName() {
 		v.Editor.edited()
 	}
 	v.nameEditing = false
+	field(&v.draftName).Set(v.Editor.Project().Name)
 }

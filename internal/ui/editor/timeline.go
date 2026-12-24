@@ -229,41 +229,53 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 	}
 	if t.rect.W > 0 {
 		for _, ev := range c.PointerEvents() {
-			if v.trackPointer(p, ev) {
-				if ev.Kind == input.Press {
-					c.SetFocus(b.ID())
+			v.Dispatch(func() {
+				if v.trackPointer(p, ev) {
+					if ev.Kind == input.Press {
+						c.SetFocus(b.ID())
+					}
+					e.events.viewport.Notify()
 				}
-				e.events.viewport.Notify()
-			}
+			})
 		}
 	}
 	for _, ev := range c.KeysFor(b.ID()) {
 		if ev.Down && ev.Mods == 0 {
-			switch ev.Key {
-			case input.KeyQ:
-				e.CutEdge(true)
-			case input.KeyW:
-				e.CutEdge(false)
-			case input.KeyEscape:
-				t.drag = gesture{}
-				e.Select(0)
-				v.captionEdit = nil
-			}
-			e.events.viewport.Notify()
+			v.Dispatch(func() {
+				switch ev.Key {
+				case input.KeyQ:
+					e.CutEdge(true)
+				case input.KeyW:
+					e.CutEdge(false)
+				case input.KeyEscape:
+					t.drag = gesture{}
+					e.Select(0)
+					v.captionEdit = nil
+				}
+				e.events.viewport.Notify()
+			})
 		}
 	}
 	style := c.TextStyle(11, text.Regular)
 	style.FontFamily = "JetBrains Mono, Menlo"
-	b.PaintOver(func(l *paint.List, r geom.Rect) {
-		base := r.X + laneLabel
-		l.Glyphs(geom.Pt(r.X+10, r.Y+7), text.Shape(timecode(e.Head), style, text.Options{}).Glyphs, muted)
-		head := float32(float64(r.X) + laneLabel + (float64(e.Head)-t.offset)*t.scale)
-		if head >= base && head <= r.Right() {
-			l.Line(geom.Pt(head, r.Y+12), geom.Pt(head, r.Bottom()), 1, accent)
-			l.Fill(geom.R(max(base, head-5), r.Y+3, 10, 11), geom.Rad(2), accent)
-		}
+	b.Body(func() {
+		ui.Comp(c, drawTracks, v)
+		// Keep the guide above the playhead and the track buttons above both.
+		ui.Div(c, layout.Abs(0, 0, 0, 0)).Paint(func(l *paint.List, r geom.Rect) {
+			base := r.X + laneLabel
+			l.Glyphs(geom.Pt(r.X+10, r.Y+7), text.Shape(timecode(e.Head), style, text.Options{}).Glyphs, muted)
+			head := float32(float64(r.X) + laneLabel + (float64(e.Head)-t.offset)*t.scale)
+			if head >= base && head <= r.Right() {
+				l.Line(geom.Pt(head, r.Y+12), geom.Pt(head, r.Bottom()), 1, accent)
+				l.Fill(geom.R(max(base, head-5), r.Y+3, 10, 11), geom.Rad(2), accent)
+			}
+			if d := t.drag; d.moved && d.guide >= 0 {
+				x := float32(float64(r.X) + laneLabel + (float64(d.guide)-t.offset)*t.scale)
+				l.Line(geom.Pt(x, r.Y), geom.Pt(x, r.Bottom()), 1, snapColor)
+			}
+		})
+		ui.Comp(c, drawTrackHeads, v)
 	})
-	b.Body(func() { ui.Comp(c, drawTracks, v) })
 }
 
 // Keep the ruler, clips, waveform and track controls independent of the clock.
@@ -279,18 +291,21 @@ func drawTracks(c *ui.Context, v *View) {
 	if v.onRegion != nil {
 		v.onRegion("tracks")
 	}
-	p := e.Project()
 	style := c.TextStyle(11, text.Regular)
 	style.FontFamily = "JetBrains Mono, Menlo"
 	b := ui.Div(c, layout.Abs(0, 0, 0, 0))
 	t.hover, t.hoverIn = c.Pointer()
 	t.hoverIn = t.hoverIn && t.drag.mode == 0 && v.assetDrag.id == 0 && !field(&v.exportOpen).Get(c) && !e.Exporting()
 	b.Paint(func(l *paint.List, r geom.Rect) { t.rect = r; v.paintTracks(l, r, e.Project(), style) })
-	b.Body(func() {
-		for row, key := range tracksInDisplayOrder(p) {
-			ui.Key(c, key, func() { v.trackHead(c, p, key, row) })
-		}
-	})
+}
+
+func drawTrackHeads(c *ui.Context, v *View) {
+	v.Editor.events.project.Get(c)
+	v.Editor.events.locale.Get(c)
+	p := v.Editor.Project()
+	for row, key := range tracksInDisplayOrder(p) {
+		ui.Key(c, key, func() { v.trackHead(c, p, key, row) })
+	}
 }
 
 func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
@@ -648,10 +663,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		}
 	}
 	l.Pop()
-	if d := t.drag; d.moved && d.guide >= 0 {
-		x := t.x(d.guide)
-		l.Line(geom.Pt(x, r.Y), geom.Pt(x, r.Bottom()), 1, snapColor)
-	}
+
 }
 
 func laneInfo(p edit.Project, index int) (string, *icon.Icon, color.NRGBA) {

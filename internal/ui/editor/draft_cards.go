@@ -43,16 +43,17 @@ func (v *View) draftCardMenu(c *ui.Context, d recentDraft) {
 	menu := ui.Dropdown(c, localizeMenu(items)).Trigger(ui.TriggerClick).MinWidth(180).Body(func() {
 		ui.Button(c, "").Icon(lucide.Ellipsis).Size(ui.Small).A11yLabel(tr("草稿菜单 ") + d.Name).Clicked()
 	})
-	if menu.Clicked() != "" {
-		v.Editor.events.drafts.Notify()
-	}
-	switch menu.Clicked() {
-	case "open":
-		v.openRecent(d.path)
-	case "rename", "purge":
-		v.draftAction = draftCardAction{kind: menu.Clicked(), name: ui.NewSignal(d.Name), draft: d}
-	case "copy", "reveal", "trash", "restore":
-		v.performDraftAction(draftCardAction{kind: menu.Clicked(), draft: d})
+	if key := menu.Clicked(); key != "" {
+		v.Dispatch(func() {
+			switch key {
+			case "open":
+				v.openRecent(d.path)
+			case "rename", "purge":
+				v.draftAction = draftCardAction{kind: key, name: ui.NewSignal(d.Name), draft: d}
+			case "copy", "reveal", "trash", "restore":
+				v.performDraftAction(draftCardAction{kind: key, draft: d})
+			}
+		})
 	}
 }
 

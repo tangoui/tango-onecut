@@ -136,7 +136,7 @@ func (v *View) gradeCurve(c *ui.Context, item edit.Item, at float64, locked bool
 			d.dragPoint = edit.CurvePoint{X: max(low, min(high, x)), Y: max(0, min(1000, y))}
 			if p.Kind == input.Release {
 				d.dragging = false
-				if e.history.SetGradePoint(item.ID, at, channel, d.point, d.dragPoint) {
+				if e.history.SetGradePoint(item.ID, float64(e.Head-item.Start), channel, d.point, d.dragPoint) {
 					e.edited()
 				}
 			}

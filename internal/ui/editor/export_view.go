@@ -139,6 +139,7 @@ func (v *View) exportIntSelect(c *ui.Context, label string, current *int, opts [
 }
 
 func (v *View) exportSettings(c *ui.Context) {
+	v.Editor.events.head.Get(c)
 	p := v.Editor.Project()
 	v.exportOptions = v.currentExportOptions()
 	o := &v.exportOptions

@@ -78,7 +78,7 @@ func (v *View) keyProperty(c *ui.Context, item edit.Item, property edit.Property
 				if current {
 					update(selected.At, value, selected.Ease)
 				} else {
-					update(at, value, edit.Linear)
+					update(float64(e.Head-item.Start), value, edit.Linear)
 				}
 			}
 		}
@@ -97,7 +97,7 @@ func (v *View) keyProperty(c *ui.Context, item edit.Item, property edit.Property
 					e.edited()
 				}
 			} else {
-				update(at, value, edit.Linear)
+				update(float64(e.Head-item.Start), value, edit.Linear)
 			}
 		}, layout.Size(22, 24), layout.Center())
 	}, layout.Middle(), layout.Gap(3))

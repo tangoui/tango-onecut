@@ -157,9 +157,11 @@ func (v *View) canvas(c *ui.Context) {
 	box := ui.Div(c, layout.Grow(1), layout.MinH(0)).Label(tr("画布")).Bg(stageColor).Clip()
 	box.Interact(input.CursorPointer)
 	for _, p := range c.PointerEvents() {
-		if v.cutoutPointer(p) || v.canvasPointer(p) {
-			e.events.frame.Notify()
-		}
+		v.Dispatch(func() {
+			if v.cutoutPointer(p) || v.canvasPointer(p) {
+				e.events.frame.Notify()
+			}
+		})
 	}
 	if e.Picture == nil && e.PictureSurface == nil {
 		box.Style(layout.Center()).Body(func() {

@@ -317,7 +317,7 @@ func (c *Controller) Seek(frame int) {
 	c.refreshSources(c.Project())
 	c.Head = max(0, min(frame, c.Length-1))
 	c.selectAt()
-	c.queuePicture(false, true)
+	c.queuePicture(c.Project(), false, true)
 }
 
 func (c *Controller) Split() {
@@ -599,11 +599,10 @@ func (c *Controller) stopSession() {
 }
 
 func (c *Controller) needPicture() {
-	c.queuePicture(false, false)
+	c.queuePicture(c.Project(), false, false)
 }
 
-func (c *Controller) queuePicture(advance, proxyFirst bool) {
-	p := c.Project()
+func (c *Controller) queuePicture(p edit.Project, advance, proxyFirst bool) {
 	if draft := c.propertyPreview; draft.after.ID != 0 && draft.after.ID == c.SelectedID {
 		for i, item := range p.Items {
 			if item == draft.before && !p.Track(item.Track).Locked {
@@ -848,6 +847,7 @@ func (c *Controller) Poll() {
 			}
 			if u.audio != "" {
 				c.audio[u.asset] = u.audio
+				c.events.inspector.Notify()
 				c.events.transport.Notify()
 			}
 			if u.proxy {
@@ -932,9 +932,17 @@ func (c *Controller) pollPlayback() {
 	at := c.playStart + int(position)/frameSamples
 	frame := min(c.Length-1, at)
 	if frame != c.Head {
+		p := c.Project()
+		// Unkeyed properties only depend on whether editing is available at the playhead.
+		if item, ok := p.Item(c.SelectedID); ok && item.Keys == nil {
+			inside := func(at int) bool { return at >= item.Start && at < item.End() }
+			if inside(c.Head) != inside(frame) {
+				c.events.inspector.Notify()
+			}
+		}
 		c.Head = frame
 		c.events.head.Notify()
-		c.queuePicture(true, false)
+		c.queuePicture(p, true, false)
 	}
 	if at >= c.Length {
 		c.Pause()
