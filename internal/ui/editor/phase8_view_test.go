@@ -76,7 +76,7 @@ func TestPhase8EditorControls(t *testing.T) {
 	}
 	capture("keyframes")
 	click(t, d, "蒙版")
-	perform(a11y.RoleCombobox, "蒙版形状", a11y.SetValue, "圆形")
+	perform(a11y.RoleCombobox, "蒙版形状", a11y.SetValue, "circle")
 	if item().Mask.Kind != "circle" {
 		t.Fatalf("mask: %+v", item().Mask)
 	}
@@ -98,7 +98,7 @@ func TestPhase8EditorControls(t *testing.T) {
 	capture("chroma")
 	click(t, d, "变速")
 	click(t, d, "曲线")
-	perform(a11y.RoleCombobox, "曲线预设", a11y.SetValue, "英雄时刻")
+	perform(a11y.RoleCombobox, "曲线预设", a11y.SetValue, "hero")
 	capture("curve")
 	if !e.history.SetSpeedCurve(id, v.curveUI.points) {
 		t.Fatal("apply preset curve")

@@ -46,7 +46,7 @@ func TestPhase10EditorControls(t *testing.T) {
 		}
 	}
 	click(t, d, "调色")
-	click(t, d, "添加红色色相关键帧")
+	click(t, d, "添加红色相关键帧")
 	if item, _ := e.Project().Item(id); len(item.KeyframesFor(edit.GradeHSLKey(0, 0))) != 1 {
 		t.Fatal("HSL control did not create a keyframe")
 	}

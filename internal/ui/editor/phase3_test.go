@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -249,7 +250,7 @@ func TestPhase3CanvasSizesAndLongSync(t *testing.T) {
 		h.Trim(id, false, 12)
 		h.SetRatio(r)
 		for _, short := range []int{720, 1080} {
-			path := filepath.Join(dir, fmt.Sprintf("format-%s-%d.mp4", string(r), short))
+			path := filepath.Join(dir, fmt.Sprintf("format-%s-%d.mp4", strings.ReplaceAll(string(r), ":", "x"), short))
 			_ = os.Remove(path)
 			if err := exportScene(context.Background(), h.Project(), path, short, nil, nil); err != nil {
 				t.Fatal(err)
