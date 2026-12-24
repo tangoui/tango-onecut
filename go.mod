@@ -17,3 +17,5 @@ require (
 	github.com/go-text/typesetting v0.3.5 // indirect
 	golang.org/x/net v0.59.0 // indirect
 )
+
+replace github.com/tangoui/tango => /Users/admin/min/tango-wt/pilot-base
