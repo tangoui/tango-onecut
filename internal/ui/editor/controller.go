@@ -551,6 +551,8 @@ func (c *Controller) refreshSources(p edit.Project) {
 	if (c.session != nil) == needSession && slices.EqualFunc(stamps, c.stamps, sameSource) {
 		return
 	}
+	// The library offers a relink button for sources that went missing.
+	c.events.library.Notify()
 	c.stopSession()
 	c.stamps = stamps
 	if needSession {
