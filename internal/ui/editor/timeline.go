@@ -158,7 +158,7 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 	rule(c)
 	ui.Div(c, layout.H(height)).Paint(func(_ *paint.List, r geom.Rect) { t.viewport = r }).Body(func() {
 		ui.Scroll(c, func() {
-			v.region(c, "playhead", func() { v.trackCanvas(c, p, height) }, e.events.head, e.events.viewport)
+			v.region(c, "playhead", func() { v.trackCanvas(c, p, height) }, e.events.head, e.events.viewport, e.events.selection)
 		}, layout.Fill())
 	})
 }
@@ -255,6 +255,10 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 				e.events.viewport.Notify()
 			})
 		}
+	}
+	if t.drag.mode != 0 || e.SelectedID != 0 || v.captionEdit != nil {
+		// ClaimEscape only routes keyboard Escape to the focused widget.
+		c.ClaimEscape(b.ID())
 	}
 	style := c.TextStyle(11, text.Regular)
 	style.FontFamily = "JetBrains Mono, Menlo"

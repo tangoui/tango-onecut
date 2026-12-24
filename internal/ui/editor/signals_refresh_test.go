@@ -139,6 +139,37 @@ func TestSingleFrameTimelineSelection(t *testing.T) {
 	}
 }
 
+func TestSingleFrameTimelineEscapeClosesModalFirst(t *testing.T) {
+	v := refreshFixture(t, edit.New("fixture"))
+	v.captionEdit = &captionEdit{index: -1}
+	d := mountRefreshFixture(t, v)
+	playhead, ok := d.A11yFind(a11y.RoleSlider, tr("播放头"))
+	if !ok {
+		t.Fatal("missing playhead")
+	}
+	if err := d.Runner().PerformAction(playhead.ID, a11y.Focus, ""); err != nil {
+		t.Fatal(err)
+	}
+	d.Frame()
+	if focused := d.A11yFocused(); focused == nil || focused.ID != playhead.ID {
+		t.Fatal("playhead did not receive focus")
+	}
+
+	v.fillerVisible().Set(true)
+	d.Frame()
+	if _, ok := d.A11yFind(a11y.RoleDialog, tr("编辑口误词表")); !ok {
+		t.Fatal("missing filler dialog")
+	}
+	d.Inject(input.KeyEvent{Key: input.KeyEscape, Down: true})
+	d.Frame()
+	if v.fillerVisible().Peek() {
+		t.Fatal("Escape did not close the filler dialog")
+	}
+	if v.captionEdit == nil {
+		t.Fatal("Escape also dismissed the caption editor")
+	}
+}
+
 func TestSingleFrameEmptyName(t *testing.T) {
 	v := refreshFixture(t, edit.New("原名"))
 	d := mountRefreshFixture(t, v)
