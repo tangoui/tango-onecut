@@ -125,6 +125,8 @@ func (c *Controller) EnablePlaybackTrace(path string) {
 
 func (c *Controller) startPlayback(play playbackClock, head int) {
 	c.play, c.playStart = play, head
+	c.events.inbox.Notify()
+	c.events.transport.Notify()
 	if c.traceFile != nil {
 		c.trace = newPlaybackTrace(head, c.Length)
 		if c.traceDrawnSeq != 0 && c.traceDrawnSeq == c.serial && c.traceDrawnFrame == head {

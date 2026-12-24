@@ -117,21 +117,21 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 	}
 	a, selected := p.Item(e.SelectedID)
 	ui.Row(c, func() {
-		tool(c, tr("撤销"), lucide.Undo2, !e.CanUndo(), toolGhost, e.Undo)
-		tool(c, tr("重做"), lucide.Redo2, !e.CanRedo(), toolGhost, e.Redo)
+		v.tool(c, tr("撤销"), lucide.Undo2, !e.CanUndo(), toolGhost, e.Undo)
+		v.tool(c, tr("重做"), lucide.Redo2, !e.CanRedo(), toolGhost, e.Redo)
 		toolRule(c)
-		tool(c, tr("分割"), lucide.Scissors, !selected, toolGhost, e.Split)
-		tool(c, tr("删除播放头左侧"), lucide.PanelLeftClose, !selected, toolGhost, func() { e.CutEdge(true) })
-		tool(c, tr("删除播放头右侧"), lucide.PanelRightClose, !selected, toolGhost, func() { e.CutEdge(false) })
-		tool(c, tr("删除"), lucide.Trash2, !selected, toolGhost, e.Delete)
+		v.tool(c, tr("分割"), lucide.Scissors, !selected, toolGhost, e.Split)
+		v.tool(c, tr("删除播放头左侧"), lucide.PanelLeftClose, !selected, toolGhost, func() { e.CutEdge(true) })
+		v.tool(c, tr("删除播放头右侧"), lucide.PanelRightClose, !selected, toolGhost, func() { e.CutEdge(false) })
+		v.tool(c, tr("删除"), lucide.Trash2, !selected, toolGhost, e.Delete)
 		v.timelineClipboard(c, a, selected)
-		tool(c, tr("定格"), lucide.Snowflake, !selected || a.Frozen || a.Kind != "", toolGhost, e.Freeze)
-		tool(c, tr("叠化"), lucide.Blend, !selected || p.TransitionLimit(a.ID) < 2, toolGhost, func() { v.openDissolve(p, a.ID) })
+		v.tool(c, tr("定格"), lucide.Snowflake, !selected || a.Frozen || a.Kind != "", toolGhost, e.Freeze)
+		v.tool(c, tr("叠化"), lucide.Blend, !selected || p.TransitionLimit(a.ID) < 2, toolGhost, func() { v.openDissolve(p, a.ID) })
 		toolRule(c)
 		canAI := selected && !a.Frozen && a.Kind == "" && e.aiJob == nil
-		aiTool(c, "时间线识别字幕", "识别字幕", lucide.Subtitles, !canAI, func() { v.startAI(aiSubtitle) })
-		aiTool(c, "去停顿", "去停顿", lucide.AudioLines, !canAI, func() { v.startAI(aiSilence) })
-		tool(c, tr("添加或删除播放头踩点"), lucide.Flag, e.Length == 0, toolGhost, e.toggleBeat)
+		v.aiTool(c, "时间线识别字幕", "识别字幕", lucide.Subtitles, !canAI, func() { v.startAI(aiSubtitle) })
+		v.aiTool(c, "去停顿", "去停顿", lucide.AudioLines, !canAI, func() { v.startAI(aiSilence) })
+		v.tool(c, tr("添加或删除播放头踩点"), lucide.Flag, e.Length == 0, toolGhost, e.toggleBeat)
 		ui.Spacer(c)
 		magnet, snap := toolGhost, toolGhost
 		if p.Magnet {
@@ -140,29 +140,31 @@ func (v *View) timeline(c *ui.Context, p edit.Project, height float32) {
 		if !v.snapOff {
 			snap = toolSelected
 		}
-		tool(c, tr("主轨磁吸"), lucide.Magnet, false, magnet, func() { e.SetMagnet(!p.Magnet) })
-		tool(c, tr("吸附"), lucide.MoveHorizontal, false, snap, func() { v.snapOff = !v.snapOff })
-		tool(c, tr("增轨"), lucide.Layers, p.Lanes >= edit.MaxLanes, toolGhost, e.AddLane)
+		v.tool(c, tr("主轨磁吸"), lucide.Magnet, false, magnet, func() { e.SetMagnet(!p.Magnet) })
+		v.tool(c, tr("吸附"), lucide.MoveHorizontal, false, snap, func() { v.snapOff = !v.snapOff })
+		v.tool(c, tr("增轨"), lucide.Layers, p.Lanes >= edit.MaxLanes, toolGhost, e.AddLane)
 		toolRule(c)
-		tool(c, tr("缩小"), lucide.ZoomOut, false, toolGhost, func() { v.zoom(t.scale / 1.4) })
-		value := math.Log(t.scale)
-		if ui.Slider(c, &value, math.Log(.025), math.Log(12)).Step(.025).A11yLabel(tr("时间线缩放")).Layout(layout.W(104)).Changed() {
-			v.zoom(math.Exp(value))
+		v.tool(c, tr("缩小"), lucide.ZoomOut, false, toolGhost, func() { v.zoom(t.scale / 1.4) })
+		value := ui.NewSignal(math.Log(t.scale))
+		if ui.Slider(c, value, math.Log(.025), math.Log(12)).Step(.025).A11yLabel(tr("时间线缩放")).Layout(layout.W(104)).Changed() {
+			v.zoom(math.Exp(value.Peek()))
 		}
-		tool(c, tr("放大"), lucide.ZoomIn, false, toolGhost, func() { v.zoom(t.scale * 1.4) })
-		tool(c, tr("适应窗口"), lucide.Expand, false, toolGhost, func() {
+		v.tool(c, tr("放大"), lucide.ZoomIn, false, toolGhost, func() { v.zoom(t.scale * 1.4) })
+		v.tool(c, tr("适应窗口"), lucide.Expand, false, toolGhost, func() {
 			t.scale = max(.025, min(12, float64(max(1, t.rect.W-laneLabel-24))/float64(max(150, e.Length))))
 			t.offset = 0
 		})
 	}, layout.H(39), layout.Middle(), layout.PadVH(0, 8), layout.Gap(2))
 	rule(c)
 	ui.Div(c, layout.H(height)).Paint(func(_ *paint.List, r geom.Rect) { t.viewport = r }).Body(func() {
-		ui.Scroll(c, func() { v.trackCanvas(c, p, height) }, layout.Fill())
+		ui.Scroll(c, func() {
+			v.region(c, "playhead", func() { v.trackCanvas(c, p, height) }, e.events.head, e.events.viewport)
+		}, layout.Fill())
 	})
 }
 
-func aiTool(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
-	actionBox(c, name, disabled, toolGhost, func(ink color.NRGBA) {
+func (v *View) aiTool(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
+	v.actionBox(c, name, disabled, toolGhost, func(ink color.NRGBA) {
 		glyphColor := accent
 		if disabled {
 			glyphColor = muted
@@ -177,6 +179,7 @@ func toolRule(c *ui.Context) {
 }
 
 func (v *View) zoom(scale float64) {
+	defer v.Editor.events.zoom.Notify()
 	t := &v.timelineUI
 	anchor := float64(v.Editor.Head)
 	x := (anchor - t.offset) * t.scale
@@ -209,18 +212,19 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 		case a11y.Decrement:
 			e.Seek(e.Head - 1)
 		}
-		c.Invalidate()
+		e.events.viewport.Notify()
 	}
 	if dx, dy, ok := c.WheelFor(b.ID()); ok {
 		pt, _ := c.Pointer()
 		if t.rect.Contains(pt) && float64(pt.X) >= t.origin() {
 			if dy != 0 && rulerHeight > pt.Y-t.rect.Y {
 				at := t.timeAt(pt.X)
+				e.events.zoom.Notify()
 				t.scale = max(.025, min(12, t.scale*math.Exp(-float64(dy)*.007)))
 				t.offset = at - (float64(pt.X)-t.origin())/t.scale
 			}
 			t.offset = max(0, min(float64(edit.MaxFrames), t.offset+float64(dx)/t.scale))
-			c.Invalidate()
+			e.events.viewport.Notify()
 		}
 	}
 	if t.rect.W > 0 {
@@ -229,7 +233,7 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 				if ev.Kind == input.Press {
 					c.SetFocus(b.ID())
 				}
-				c.Invalidate()
+				e.events.viewport.Notify()
 			}
 		}
 	}
@@ -245,13 +249,42 @@ func (v *View) trackCanvas(c *ui.Context, p edit.Project, height float32) {
 				e.Select(0)
 				v.captionEdit = nil
 			}
-			c.Invalidate()
+			e.events.viewport.Notify()
 		}
 	}
 	style := c.TextStyle(11, text.Regular)
 	style.FontFamily = "JetBrains Mono, Menlo"
+	b.PaintOver(func(l *paint.List, r geom.Rect) {
+		base := r.X + laneLabel
+		l.Glyphs(geom.Pt(r.X+10, r.Y+7), text.Shape(timecode(e.Head), style, text.Options{}).Glyphs, muted)
+		head := float32(float64(r.X) + laneLabel + (float64(e.Head)-t.offset)*t.scale)
+		if head >= base && head <= r.Right() {
+			l.Line(geom.Pt(head, r.Y+12), geom.Pt(head, r.Bottom()), 1, accent)
+			l.Fill(geom.R(max(base, head-5), r.Y+3, 10, 11), geom.Rad(2), accent)
+		}
+	})
+	b.Body(func() { ui.Comp(c, drawTracks, v) })
+}
+
+// Keep the ruler, clips, waveform and track controls independent of the clock.
+func drawTracks(c *ui.Context, v *View) {
+	e, t := v.Editor, &v.timelineUI
+	s := e.events
+	s.project.Get(c)
+	s.viewport.Get(c)
+	s.zoom.Get(c)
+	s.selection.Get(c)
+	s.visuals.Get(c)
+	s.locale.Get(c)
+	if v.onRegion != nil {
+		v.onRegion("tracks")
+	}
+	p := e.Project()
+	style := c.TextStyle(11, text.Regular)
+	style.FontFamily = "JetBrains Mono, Menlo"
+	b := ui.Div(c, layout.Abs(0, 0, 0, 0))
 	t.hover, t.hoverIn = c.Pointer()
-	t.hoverIn = t.hoverIn && t.drag.mode == 0 && v.assetDrag.id == 0 && !v.exportOpen && !e.Exporting()
+	t.hoverIn = t.hoverIn && t.drag.mode == 0 && v.assetDrag.id == 0 && !field(&v.exportOpen).Get(c) && !e.Exporting()
 	b.Paint(func(l *paint.List, r geom.Rect) { t.rect = r; v.paintTracks(l, r, e.Project(), style) })
 	b.Body(func() {
 		for row, key := range tracksInDisplayOrder(p) {
@@ -282,7 +315,7 @@ func (v *View) trackHead(c *ui.Context, p edit.Project, key, row int) {
 				label, glyph, style = onName, onIcon, toolSelected
 			}
 			ui.Tooltip(c, joinLabel(tr(label), tr(name)), func() {
-				button := actionBox(c, joinLabel(tr(label), tr(name)), false, style, func(ink color.NRGBA) {
+				button := v.actionBox(c, joinLabel(tr(label), tr(name)), false, style, func(ink color.NRGBA) {
 					ui.Icon(c, glyph).Size(13).Color(ink)
 				}, func() {
 					next := v.Editor.Project().Track(key)
@@ -463,7 +496,7 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 	t := &v.timelineUI
 	base := float32(t.origin())
 	l.Fill(geom.R(r.X, r.Y, r.W, rulerHeight), geom.Radii{}, panel)
-	l.Glyphs(geom.Pt(r.X+10, r.Y+7), text.Shape(timecode(v.Editor.Head), style, text.Options{}).Glyphs, muted)
+
 	major := 18000
 	for _, interval := range []int{5, 10, 15, 30, 60, 150, 300, 450, 900, 1800, 3600, 9000} {
 		if float64(interval)*t.scale >= 74 {
@@ -615,10 +648,6 @@ func (v *View) paintTracks(l *paint.List, r geom.Rect, p edit.Project, style tex
 		}
 	}
 	l.Pop()
-	if head := t.x(v.Editor.Head); head >= base && head <= r.Right() {
-		l.Line(geom.Pt(head, r.Y+12), geom.Pt(head, r.Bottom()), 1, accent)
-		l.Fill(geom.R(max(base, head-5), r.Y+3, 10, 11), geom.Rad(2), accent)
-	}
 	if d := t.drag; d.moved && d.guide >= 0 {
 		x := t.x(d.guide)
 		l.Line(geom.Pt(x, r.Y), geom.Pt(x, r.Bottom()), 1, snapColor)

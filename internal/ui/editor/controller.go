@@ -151,13 +151,13 @@ type Controller struct {
 	audition          playbackClock
 	auditionEnd       int64
 	auditionTemp      string
-	wake              func()
+	events            publications
 }
 
 func NewController() *Controller {
 	return &Controller{
 		Selected:     -1,
-		wake:         func() {},
+		events:       newPublications(),
 		PreviewShort: 360,
 		aiModel:      savedSpeechModel(),
 		startAudio: func(path string, ranges []int64) (playbackClock, error) {
@@ -166,7 +166,7 @@ func NewController() *Controller {
 	}
 }
 
-func (c *Controller) SetWake(wake func()) { c.wake = wake }
+func (c *Controller) wake() { c.events.inbox.Notify() }
 
 // EnableWindowPreview uses the window-owned compositor when available.
 func (c *Controller) EnableWindowPreview() {
@@ -211,6 +211,7 @@ func (c *Controller) Progress() int {
 
 func (c *Controller) SetError(err error) {
 	if err != nil {
+		c.events.status.Notify()
 		c.Status = err.Error()
 	}
 }
@@ -242,6 +243,7 @@ func (c *Controller) OpenDraft(path string) error {
 }
 
 func (c *Controller) open(path string, p edit.Project) {
+	defer c.events.route.Notify()
 	c.propertyPreview.before, c.propertyPreview.after = edit.Item{}, edit.Item{}
 	c.stopAI()
 	c.pauseReview = nil
@@ -309,6 +311,8 @@ func (c *Controller) saveDraftAs(path string) error {
 }
 
 func (c *Controller) Seek(frame int) {
+	defer c.events.head.Notify()
+	defer c.events.inspector.Notify()
 	c.Pause()
 	c.refreshSources(c.Project())
 	c.Head = max(0, min(frame, c.Length-1))
@@ -336,6 +340,9 @@ func (c *Controller) Select(id int) {
 	p := c.Project()
 	if item, ok := p.Item(id); ok && p.Track(item.Track).Locked {
 		id = 0
+	}
+	if c.SelectedID != id {
+		c.events.selection.Notify()
 	}
 	c.SelectedID = id
 	if c.pickID != 0 && c.pickID != id {
@@ -515,6 +522,7 @@ func (c *Controller) edited() {
 }
 
 func (c *Controller) refresh() {
+	defer c.events.project.Notify()
 	p := c.Project()
 	c.Length = p.Length()
 	c.Head = max(0, min(c.Head, c.Length-1))
@@ -569,6 +577,7 @@ func (c *Controller) detach() {
 }
 
 func (c *Controller) closeDraft() {
+	defer c.events.route.Notify()
 	c.stopAI()
 	c.detach()
 	c.history, c.path = nil, ""
@@ -633,6 +642,7 @@ func (c *Controller) drawProject(p edit.Project, advance, proxyFirst bool) {
 		c.Picture, c.PicturePTS, c.PictureSeq = blackPicture, -1, c.serial
 		c.PictureSurface = nil
 		c.pictureGen++
+		c.events.frame.Notify()
 		return
 	}
 	if c.session == nil || c.Length == 0 {
@@ -660,6 +670,10 @@ func (c *Controller) drawProject(p edit.Project, advance, proxyFirst bool) {
 }
 
 func (c *Controller) Pause() {
+	if c.Playing() {
+		defer c.events.transport.Notify()
+		defer c.events.inspector.Notify()
+	}
 	c.stopAudition()
 	if p := c.mixing; p != nil {
 		p.cancel()
@@ -681,6 +695,9 @@ func (c *Controller) Pause() {
 }
 
 func (c *Controller) PlayPause() {
+	defer c.events.inbox.Notify()
+	defer c.events.transport.Notify()
+	defer c.events.head.Notify()
 	if c.Playing() {
 		c.Pause()
 		return
@@ -760,11 +777,14 @@ func (c *Controller) startConfiguredExport(path string, options exportOptions) {
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &exportJob{cancel: cancel, finished: make(chan struct{}), path: path, started: time.Now()}
 	c.job = job
+	c.events.export.Notify()
+	c.events.transport.Notify()
 	p, wake, observe := c.Project(), c.wake, c.exportObserve
 	go func() {
 		defer cancel()
 		job.err = exportWithOptions(ctx, p, path, options, func(p float64) {
 			job.progress.Store(uint32(p * 100))
+			c.events.export.Notify()
 		}, observe)
 		close(job.finished)
 		wake()
@@ -778,6 +798,30 @@ func (c *Controller) CancelExport() {
 }
 
 func (c *Controller) Poll() {
+	status, job, ai, audition := c.Status, c.job, c.aiJob, c.audition != nil
+	reverse, audio, voice, mix := c.reversing, c.audioTool, c.voiceover, c.mixing
+	defer func() {
+		if c.Status != status {
+			c.events.status.Notify()
+		}
+		if job != c.job {
+			c.events.export.Notify()
+			c.events.transport.Notify()
+		}
+		if ai != c.aiJob || audition != (c.audition != nil) {
+			c.events.ai.Notify()
+		}
+		if reverse != nil || audio != c.audioTool || voice != c.voiceover {
+			c.events.inspector.Notify()
+		}
+		if voice != c.voiceover {
+			c.events.library.Notify()
+			c.events.transport.Notify()
+		}
+		if mix != c.mixing {
+			c.events.transport.Notify()
+		}
+	}()
 	c.pollAI()
 	c.pollAudioTool()
 	c.pollVoiceover()
@@ -804,14 +848,17 @@ func (c *Controller) Poll() {
 			}
 			if u.audio != "" {
 				c.audio[u.asset] = u.audio
+				c.events.transport.Notify()
 			}
 			if u.proxy {
 				c.proxies[u.asset] = true
+				c.events.transport.Notify()
 				item, _, _ := c.Project().Sample(c.Head)
 				c.ProxyReady = c.proxies[item.Asset]
 			}
 			if u.visual != nil {
 				c.Visuals[u.asset] = u.visual
+				c.events.visuals.Notify()
 			}
 			if u.serial != c.PictureSeq {
 				c.acceptPicture(u)
@@ -868,6 +915,7 @@ func (c *Controller) acceptPicture(u update) {
 		c.PictureSeq = u.serial
 	}
 	c.pictureGen++
+	c.events.frame.Notify()
 	c.PictureWork = u.renderTime
 	c.PictureSurface = u.surface
 	c.pickImage = u.pickImage
@@ -885,6 +933,7 @@ func (c *Controller) pollPlayback() {
 	frame := min(c.Length-1, at)
 	if frame != c.Head {
 		c.Head = frame
+		c.events.head.Notify()
 		c.queuePicture(true, false)
 	}
 	if at >= c.Length {
@@ -1001,6 +1050,7 @@ func (c *Controller) toggleBeat() {
 }
 
 func (c *Controller) Quality(short int) {
+	defer c.events.transport.Notify()
 	c.PreviewShort = short
 	c.needPicture()
 }

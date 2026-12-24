@@ -31,10 +31,10 @@ func TestExportPreviewUsesImportedCover(t *testing.T) {
 	if err := e.importCover(path); err != nil {
 		t.Fatal(err)
 	}
-	v := &View{Editor: e, exportOpen: true}
+	v := &View{Editor: e, exportOpen: ui.NewSignal(true)}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 760, Theme: Theme()})
 	defer d.Runner().Close()
-	e.SetWake(d.Runner().Invalidate)
+
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
 		frame := d.Frame()
 		// The only magenta pixels in the editor belong to the imported image.

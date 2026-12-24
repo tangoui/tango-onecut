@@ -53,11 +53,11 @@ func (v *View) retimeSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 		*curve = curveInspector{item: item, tab: tab, preset: "custom", points: points}
 	}
 	locked := e.Project().Track(item.Track).Locked
-	inspectorTabs(c, []string{"常规", "曲线"}, curve.tab, func(tab string) { curve.tab = tab })
+	v.inspectorTabs(c, []string{"常规", "曲线"}, curve.tab, func(tab string) { curve.tab = tab })
 	if curve.tab == "常规" {
-		speedSettings(c, item, d)
+		v.speedSettings(c, item, d)
 		if item.Curve != nil {
-			button(c, tr("使用常规变速"), lucide.Check, locked, func() {
+			v.button(c, tr("使用常规变速"), lucide.Check, locked, func() {
 				if e.history.SetSpeed(item.ID, d.speed) {
 					e.edited()
 				}
@@ -69,27 +69,28 @@ func (v *View) retimeSettings(c *ui.Context, item edit.Item, d *appearanceDialog
 	section(c, tr("播放方向"), func() {
 		if job := e.reversing; job != nil {
 			keyValue(c, tr("生成倒放代理"), fmt.Sprintf("%d%%", job.progress.Load()))
-			button(c, tr("取消倒放代理"), lucide.X, false, e.cancelReverse)
+			v.button(c, tr("取消倒放代理"), lucide.X, false, e.cancelReverse)
 			return
 		}
 		label := "倒放"
 		if item.Reversed {
 			label = "恢复正放"
 		}
-		button(c, label, lucide.RotateCcw, locked, func() { e.reverse(item) })
+		v.button(c, label, lucide.RotateCcw, locked, func() { e.reverse(item) })
 	})
 }
 
 func (v *View) curveSettings(c *ui.Context, item edit.Item, locked bool) {
 	d := &v.curveUI
 	before := d.preset
-	selectPreset(c, tr("曲线预设"), &d.preset, curvePresets)
-	if rates := presetRates[d.preset]; before != d.preset && len(rates) > 0 {
-		d.points = make([]edit.SpeedPoint, len(rates))
-		for i, rate := range rates {
-			d.points[i] = edit.SpeedPoint{At: float64(i) / float64(len(rates)-1), Rate: rate}
+	v.selectPreset(c, tr("曲线预设"), &d.preset, curvePresets, func() {
+		if rates := presetRates[d.preset]; before != d.preset && len(rates) > 0 {
+			d.points = make([]edit.SpeedPoint, len(rates))
+			for i, rate := range rates {
+				d.points[i] = edit.SpeedPoint{At: float64(i) / float64(len(rates)-1), Rate: rate}
+			}
 		}
-	}
+	})
 	ui.Div(c, layout.H(84), layout.Fill()).Bg(panelAlt).Radius(5).Label(tr("速度曲线")).Paint(func(l *paint.List, r geom.Rect) {
 		r = geom.R(r.X+10, r.Y+9, r.W-20, r.H-18)
 		point := func(p edit.SpeedPoint) geom.Point {
@@ -111,18 +112,20 @@ func (v *View) curveSettings(c *ui.Context, item edit.Item, locked bool) {
 		section(c, label, func() {
 			if i > 0 && i < len(d.points)-1 {
 				at := p.At * 100
-				decimalField(c, label+"位置 %", &at, d.points[i-1].At*100+.1, d.points[i+1].At*100-.1, .1, 1)
-				if at != p.At*100 {
-					p.At, d.preset = at/100, "custom"
-				}
+				v.decimalField(c, label+"位置 %", &at, d.points[i-1].At*100+.1, d.points[i+1].At*100-.1, .1, 1, func() {
+					if at != p.At*100 {
+						p.At, d.preset = at/100, "custom"
+					}
+				})
 			}
 			rate := float64(p.Rate) / 100
-			decimalField(c, label+"倍率", &rate, .1, 10, .05, 2)
-			if n := int(math.Round(rate * 100)); n != p.Rate {
-				p.Rate, d.preset = n, "custom"
-			}
+			v.decimalField(c, label+"倍率", &rate, .1, 10, .05, 2, func() {
+				if n := int(math.Round(rate * 100)); n != p.Rate {
+					p.Rate, d.preset = n, "custom"
+				}
+			})
 			if i > 0 && i < len(d.points)-1 {
-				button(c, "删除"+label, lucide.Minus, locked, func() {
+				v.button(c, "删除"+label, lucide.Minus, locked, func() {
 					d.points, d.preset = slices.Delete(d.points, i, i+1), "custom"
 				})
 			}
@@ -140,13 +143,13 @@ func (v *View) curveSettings(c *ui.Context, item edit.Item, locked bool) {
 			widest = i - 1
 		}
 	}
-	button(c, tr("添加速度控制点"), lucide.Plus, locked || len(d.points) >= 32, func() {
+	v.button(c, tr("添加速度控制点"), lucide.Plus, locked || len(d.points) >= 32, func() {
 		a, b := d.points[widest], d.points[widest+1]
 		d.points = slices.Insert(d.points, widest+1, edit.SpeedPoint{At: (a.At + b.At) / 2, Rate: (a.Rate + b.Rate) / 2})
 		d.preset = "custom"
 	})
 	keyValue(c, tr("片段时长"), timecode(int(math.Ceil(float64(item.SourceSpan())/area))))
-	primary(c, tr("应用速度曲线"), lucide.Check, locked, func() {
+	v.primary(c, tr("应用速度曲线"), lucide.Check, locked, func() {
 		if v.Editor.history.SetSpeedCurve(item.ID, d.points) {
 			v.Editor.edited()
 		} else {

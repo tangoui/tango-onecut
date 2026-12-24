@@ -89,10 +89,10 @@ func main() {
 		view.PickAsync = func(action editor.FileAction, filename string, done func([]string, error)) {
 			go func() {
 				paths, err := desktop.PickFiles(app, surface, filename, action)
-				runner.Post(func() { done(paths, err) })
+				runner.Post(func() { view.Dispatch(func() { done(paths, err) }) })
 			}()
 		}
-		controller.SetWake(runner.Invalidate)
+
 		stop := i18n.OnChange(func(string) { runner.Invalidate() })
 		surface.OnClosed(stop)
 		surface.OnClosed(stopUpdates)
@@ -116,8 +116,7 @@ func main() {
 			"Right":             func() { controller.Seek(controller.Head + 1) },
 		} {
 			if _, err := uihost.Shortcut(surface, key, func() {
-				action()
-				runner.Invalidate()
+				view.Dispatch(action)
 			}); err != nil {
 				log.Printf("%s: %v", key, err)
 			}

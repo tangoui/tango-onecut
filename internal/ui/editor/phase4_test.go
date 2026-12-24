@@ -95,7 +95,7 @@ func TestPhase4SilenceAndCaptions(t *testing.T) {
 		return "", nil
 	}}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 820, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "新建草稿")
 	click(t, d, "导入视频")
@@ -178,7 +178,7 @@ func TestPhase4MatteWorkflow(t *testing.T) {
 		return "", nil
 	}, PickVideos: func() ([]string, error) { return []string{bg, person}, nil }}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 820, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "新建草稿")
 	click(t, d, "导入视频")
@@ -395,7 +395,7 @@ func TestPhase4RealWhisper(t *testing.T) {
 				return "", nil
 			}, aiLocale: language.locale}
 			d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 820, Theme: Theme(), Accessibility: true})
-			e.SetWake(d.Runner().Invalidate)
+
 			d.Frame()
 			click(t, d, "新建草稿")
 			click(t, d, "导入视频")

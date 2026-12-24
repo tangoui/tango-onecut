@@ -36,7 +36,7 @@ func localizeMenu(items []ui.MenuItem) []ui.MenuItem {
 	return items
 }
 
-func selectControl(c *ui.Context, value *string, options []ui.Option) *ui.SelectW {
+func selectControl(c *ui.Context, value *ui.Signal[string], options []ui.Option) *ui.SelectW {
 	localized := slices.Clone(options)
 	for i := range localized {
 		localized[i].Label = tr(localized[i].Label)
@@ -48,26 +48,26 @@ func (v *View) languageSelect(c *ui.Context, width float32) {
 	if v.Language == "" {
 		return
 	}
-	choice := v.Language
+	choice := ui.NewSignal(v.Language)
 	ui.Row(c, func() {
 		ui.Icon(c, lucide.Languages).Size(16).Color(secondary)
-		if ui.Select(c, &choice, []ui.Option{
+		if ui.Select(c, choice, []ui.Option{
 			{Label: tr("系统默认"), Value: apptext.System},
 			{Label: "简体中文", Value: apptext.Chinese},
 			{Label: "English", Value: apptext.English},
 		}).Size(ui.Small).Width(width).A11yLabel(tr("界面语言")).Changed() {
 			if v.SaveLanguage != nil {
-				if err := v.SaveLanguage(choice); err != nil {
+				if err := v.SaveLanguage(choice.Peek()); err != nil {
 					v.Editor.SetError(apptext.Errorf("无法保存界面语言: %w", err))
 					return
 				}
 			}
-			if err := apptext.Use(choice); err != nil {
+			if err := apptext.Use(choice.Peek()); err != nil {
 				v.Editor.SetError(err)
 				return
 			}
-			v.Language = choice
-			c.Invalidate()
+			v.Language = choice.Peek()
+			v.Editor.events.locale.Notify()
 		}
 	}, layout.Middle(), layout.Gap(5))
 }

@@ -76,7 +76,7 @@ func waitFrame(t *testing.T, d *ui.Driver, predicate func() bool) {
 			t.Fatal("timed out waiting for editor")
 		}
 		// Give media workers time to run between frames. Poll at a lower rate
-		// for tests that drive controller state without a runner wake callback.
+		// as a fallback when no new worker result has arrived.
 		if d.NeedsFrame() || time.Since(lastFrame) >= 250*time.Millisecond {
 			d.Frame()
 			lastFrame = time.Now()
@@ -134,7 +134,7 @@ func TestNativeDraftWorkflow(t *testing.T) {
 		}
 	}}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 760, Theme: Theme(), Accessibility: true})
-	editor.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "新建草稿")
 	click(t, d, "导入视频")
@@ -196,7 +196,7 @@ func TestNativeDraftWorkflow(t *testing.T) {
 		t.Fatalf("play button: %s", editor.Status)
 	}
 	clock.position = frameSamples
-	d.Runner().Invalidate()
+	editor.wake()
 	waitFrame(t, d, func() bool { return editor.Head == 60 && v.LastDrawnSeq == editor.serial })
 	if editor.PicturePTS != 4_000_000 {
 		t.Fatalf("playback after cut: %d us", editor.PicturePTS)

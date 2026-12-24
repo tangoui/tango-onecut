@@ -31,7 +31,7 @@ func TestPhase11EditorControls(t *testing.T) {
 	v := &View{Editor: e}
 	v.openedDraft()
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 760, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	item := e.Project().Items[0]
 	e.Select(item.ID)
 	screenshot := func(name string, labels ...string) {
@@ -50,7 +50,7 @@ func TestPhase11EditorControls(t *testing.T) {
 	rows := []speechCandidate{{edit.Interval{Start: 34, End: 43}, "um", false}, {edit.Interval{Start: 66, End: 74}, "we should", true}}
 	spans := []edit.Interval{rows[0].Interval, rows[1].Interval}
 	e.speechReview = &speechReview{pauseReview{p, item, spans, []bool{true, false}}, rows}
-	v.libraryTab, v.aiFocus = libraryAI, aiSpeech
+	v.Dispatch(func() { v.libraryTab, v.aiFocus = libraryAI, aiSpeech })
 	screenshot("speech", "返回检测设置", "确认剪除已勾选口误")
 	click(t, d, "确认剪除已勾选口误")
 	if e.Project().Length() != p.Length()-9 {
@@ -62,7 +62,7 @@ func TestPhase11EditorControls(t *testing.T) {
 	}
 	e.edited()
 	e.Seek(26)
-	v.aiFocus = aiLyrics
+	v.Dispatch(func() { v.aiFocus = aiLyrics })
 	screenshot("lyrics", "识别歌词", "隐藏歌词轨")
 
 	v.setLibrary(libraryMedia)
@@ -98,7 +98,7 @@ func TestPhase11EditorControls(t *testing.T) {
 	}
 	e.edited()
 	screenshot("round", "圆角 %滑块")
-	v.exportOpen = true
+	field(&v.exportOpen).Set(true)
 	d.Frame()
 	click(t, d, "用当前帧作封面")
 	if e.Project().Cover != (edit.Cover{Kind: edit.CoverFrame, Frame: 26}) {

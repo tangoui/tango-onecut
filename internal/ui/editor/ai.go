@@ -71,10 +71,11 @@ func (c *Controller) startLocal(kind aiKind, item int, work func(context.Context
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &localJob{kind: kind, cancel: cancel, done: make(chan struct{}), history: c.history, project: c.Project(), item: item}
 	c.aiJob, c.aiLast, c.aiStatus = job, kind, string(kind)
+	c.events.ai.Notify()
 	wake := c.wake
 	go func() {
 		defer func() { close(job.done); wake() }()
-		job.result = work(ctx, func(f float64) { job.progress.Store(int32(max(0, min(100, int(f*100))))) }, func() { job.phase.Store(true) })
+		job.result = work(ctx, func(f float64) { job.progress.Store(int32(max(0, min(100, int(f*100))))); c.events.aiProgress.Notify() }, func() { job.phase.Store(true); c.events.aiProgress.Notify() })
 		if err := ctx.Err(); err != nil {
 			job.result = localResult{err: err}
 		}

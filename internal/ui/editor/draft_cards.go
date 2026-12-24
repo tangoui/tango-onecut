@@ -20,8 +20,9 @@ import (
 )
 
 type draftCardAction struct {
-	kind, name string
-	draft      recentDraft
+	kind  string
+	name  *ui.Signal[string]
+	draft recentDraft
 }
 
 func (v *View) draftCardMenu(c *ui.Context, d recentDraft) {
@@ -42,11 +43,14 @@ func (v *View) draftCardMenu(c *ui.Context, d recentDraft) {
 	menu := ui.Dropdown(c, localizeMenu(items)).Trigger(ui.TriggerClick).MinWidth(180).Body(func() {
 		ui.Button(c, "").Icon(lucide.Ellipsis).Size(ui.Small).A11yLabel(tr("草稿菜单 ") + d.Name).Clicked()
 	})
+	if menu.Clicked() != "" {
+		v.Editor.events.drafts.Notify()
+	}
 	switch menu.Clicked() {
 	case "open":
 		v.openRecent(d.path)
 	case "rename", "purge":
-		v.draftAction = draftCardAction{kind: menu.Clicked(), name: d.Name, draft: d}
+		v.draftAction = draftCardAction{kind: menu.Clicked(), name: ui.NewSignal(d.Name), draft: d}
 	case "copy", "reveal", "trash", "restore":
 		v.performDraftAction(draftCardAction{kind: menu.Clicked(), draft: d})
 	}
@@ -57,27 +61,28 @@ func (v *View) draftCardDialog(c *ui.Context) {
 	if a.kind == "" {
 		return
 	}
-	open := true
+	open := ui.NewSignal(true)
 	var modal *ui.ModalW
 	switch a.kind {
 	case "rename":
-		modal = ui.Modal(c, &open, tr("重命名草稿")).Width(400).Centered().OkText(tr("保存名称")).CancelText(tr("取消")).Body(func() {
-			ui.Input(c, &a.name).MaxLength(120).Layout(layout.Fill()).A11yLabel(tr("草稿新名称")).Changed()
+		modal = ui.Modal(c, open, tr("重命名草稿")).Width(400).Centered().OkText(tr("保存名称")).CancelText(tr("取消")).Body(func() {
+			ui.Input(c, a.name).MaxLength(120).Layout(layout.Fill()).A11yLabel(tr("草稿新名称")).Changed()
 		})
 	case "purge":
-		modal = ui.Modal(c, &open, tr("永久删除草稿？")).Width(420).Centered().Danger().OkText(tr("永久删除")).CancelText(tr("取消")).Body(func() {
+		modal = ui.Modal(c, open, tr("永久删除草稿？")).Width(420).Centered().Danger().OkText(tr("永久删除")).CancelText(tr("取消")).Body(func() {
 			ui.Paragraph(c, fmt.Sprintf(tr("将永久删除草稿「%s」及其备份，保留素材文件。"), a.draft.Name))
 		})
 	case "restore":
 		v.performDraftAction(*a)
 		*a = draftCardAction{}
-		c.Invalidate()
+		v.Editor.events.drafts.Notify()
 		return
 	}
 	if modal != nil && modal.Ok() {
 		v.performDraftAction(*a)
+		v.Editor.events.drafts.Notify()
 	}
-	if !open || modal != nil && modal.Cancelled() {
+	if !open.Peek() || modal != nil && modal.Cancelled() {
 		*a = draftCardAction{}
 	}
 }
@@ -87,7 +92,7 @@ func (v *View) performDraftAction(action draftCardAction) {
 	var err error
 	switch action.kind {
 	case "rename":
-		err = edit.RenameDraft(d.path, action.name)
+		err = edit.RenameDraft(d.path, action.name.Peek())
 		if err == nil && e.DraftPath() == d.path {
 			err = e.OpenDraft(d.path)
 		}

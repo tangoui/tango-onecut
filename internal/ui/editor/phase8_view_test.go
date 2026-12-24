@@ -31,7 +31,7 @@ func TestPhase8EditorControls(t *testing.T) {
 	v := &View{Editor: e, RecentPath: filepath.Join(dir, "recent.json")}
 	v.openedDraft()
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	id := e.Project().Items[0].ID
 	e.Select(id)
 	item := func() edit.Item {

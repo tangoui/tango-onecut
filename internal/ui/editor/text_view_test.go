@@ -21,7 +21,7 @@ func TestTextInspectorPreview(t *testing.T) {
 	}
 	v := &View{Editor: e}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "文本")
 	click(t, d, "应用花字 日出")
@@ -68,7 +68,7 @@ func TestCanvasTracksSelectedStickerPreview(t *testing.T) {
 	}
 	v := &View{Editor: e}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "贴纸分类")
 	click(t, d, "添加闪电")
@@ -118,7 +118,7 @@ func TestTextPanelScreenshots(t *testing.T) {
 	}
 	v := &View{Editor: e}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1600, Height: 1000, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	capture := func(name string) {
 		t.Helper()
 		d.Move(geom.Pt(2, 2))
@@ -130,14 +130,14 @@ func TestTextPanelScreenshots(t *testing.T) {
 	click(t, d, "应用花字 日出")
 	capture("word-art")
 	id := e.SelectedID
-	v.textLibraryTab = "模板"
+	v.Dispatch(func() { v.textLibraryTab = "模板" })
 	capture("templates")
-	v.textLibraryTab = "字体"
+	v.Dispatch(func() { v.textLibraryTab = "字体" })
 	capture("fonts")
-	v.textLibraryTab = "花字"
-	v.inspectorTab = "花字"
+	v.Dispatch(func() { v.textLibraryTab = "花字" })
+	v.Dispatch(func() { v.inspectorTab = "花字" })
 	capture("text-properties")
-	v.inspectorTab = "动画"
+	v.Dispatch(func() { v.inspectorTab = "动画" })
 	capture("text-animation")
 	click(t, d, "贴纸分类")
 	click(t, d, "添加心形")

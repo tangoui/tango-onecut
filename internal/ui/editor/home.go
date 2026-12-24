@@ -57,6 +57,7 @@ func (v *View) openRecent(path string) {
 }
 
 func (v *View) openedDraft() {
+	defer v.Editor.events.route.Notify()
 	v.homeOpen, v.nameEditing = false, false
 	v.timelineUI, v.canvasDrag = trackView{}, canvasGesture{}
 	v.assetDrag = assetDrag{}
@@ -136,12 +137,12 @@ func (v *View) home(c *ui.Context) {
 	drafts := v.recentDrafts()
 	ui.Row(c, func() {
 		lineRight(ui.Column(c, func() {
-			homeNav(c, tr("首页"), lucide.House, !v.draftsOnly && !v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, false })
-			homeNav(c, tr("我的草稿"), lucide.FolderOpen, v.draftsOnly, func() { v.draftsOnly, v.trashOnly = true, false })
-			homeNav(c, tr("回收站"), lucide.Trash2, v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, true })
+			v.homeNav(c, tr("首页"), lucide.House, !v.draftsOnly && !v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, false })
+			v.homeNav(c, tr("我的草稿"), lucide.FolderOpen, v.draftsOnly, func() { v.draftsOnly, v.trashOnly = true, false })
+			v.homeNav(c, tr("回收站"), lucide.Trash2, v.trashOnly, func() { v.draftsOnly, v.trashOnly = false, true })
 			ui.Spacer(c)
 			v.languageSelect(c, 138)
-			button(c, tr("检查更新"), lucide.Download, false, func() { v.startUpdate(false) })
+			v.button(c, tr("检查更新"), lucide.Download, false, func() { v.startUpdate(false) })
 			ui.Column(c, func() {
 				ui.Text(c, tr("导出不带水印")).Size(12).Strong()
 				ui.Text(c, "OneCut "+appupdate.Version).Size(11).Color(muted)
@@ -160,13 +161,13 @@ func (v *View) home(c *ui.Context) {
 					ui.Text(c, tr(title)).Size(17).FontFamily(displayFont).Strong()
 					ui.Text(c, fmt.Sprint(len(drafts))).Size(11).Color(muted)
 					ui.Spacer(c)
-					ui.Input(c, &v.draftSearch).Width(166).Prefix(lucide.Search).Placeholder(tr("搜索草稿")).A11yLabel(tr("搜索草稿")).Changed()
-					if v.draftSort == "" {
-						v.draftSort = "最近修改"
+					ui.Input(c, field(&v.draftSearch)).Width(166).Prefix(lucide.Search).Placeholder(tr("搜索草稿")).A11yLabel(tr("搜索草稿")).Changed()
+					if field(&v.draftSort).Get(c) == "" {
+						field(&v.draftSort).Set("最近修改")
 					}
-					selectControl(c, &v.draftSort, ui.Opts("最近修改", "名称")).Width(98).A11yLabel(tr("排序草稿")).Changed()
+					selectControl(c, field(&v.draftSort), ui.Opts("最近修改", "名称")).Width(98).A11yLabel(tr("排序草稿")).Changed()
 					if v.draftsOnly {
-						button(c, tr("打开草稿"), lucide.FolderOpen, false, func() { v.Choose(OpenDraft) })
+						v.button(c, tr("打开草稿"), lucide.FolderOpen, false, func() { v.Choose(OpenDraft) })
 					}
 				}, layout.Gap(10), layout.Middle())
 				v.draftCards(c, drafts)
@@ -179,12 +180,12 @@ func (v *View) home(c *ui.Context) {
 	v.draftCardDialog(c)
 }
 
-func homeNav(c *ui.Context, name string, glyph *icon.Icon, selected bool, action func()) {
+func (v *View) homeNav(c *ui.Context, name string, glyph *icon.Icon, selected bool, action func()) {
 	style := toolGhost
 	if selected {
 		style = toolSolid
 	}
-	actionBox(c, name, false, style, func(ink color.NRGBA) {
+	v.actionBox(c, name, false, style, func(ink color.NRGBA) {
 		ui.Icon(c, glyph).Size(16).Color(ink)
 		ui.Text(c, tr(name)).Strong().Color(ink)
 	}, action, layout.Dir(layout.Row), layout.H(36), layout.PadVH(0, 10), layout.Middle(), layout.Gap(10))
@@ -197,11 +198,11 @@ func (v *View) homeHero(c *ui.Context, drafts []recentDraft) {
 			ui.Text(c, tr("开始创作")).Size(30).FontFamily(displayFont).Strong()
 			ui.Text(c, fmt.Sprintf(tr("新建草稿，或打开已有的 %s 草稿。"), AppName)).Color(secondary).Size(12)
 			ui.Row(c, func() {
-				primary(c, tr("新建草稿"), lucide.Plus, false, func() { v.Choose(NewDraft) })
-				button(c, tr("导入素材"), lucide.Import, false, func() {
+				v.primary(c, tr("新建草稿"), lucide.Plus, false, func() { v.Choose(NewDraft) })
+				v.button(c, tr("导入素材"), lucide.Import, false, func() {
 					v.chooseAfter(NewDraft, func() { v.Choose(ImportVideo) })
 				})
-				button(c, tr("打开草稿"), lucide.FolderOpen, false, func() { v.Choose(OpenDraft) })
+				v.button(c, tr("打开草稿"), lucide.FolderOpen, false, func() { v.Choose(OpenDraft) })
 			}, layout.Gap(8), layout.Middle(), layout.WrapItems())
 		}, layout.Grow(1.1), layout.Basis(0), layout.H(268), layout.Gap(10), layout.Pad(26)).
 			Bg(panelAlt).Radius(14).DashedBorder(1, lineStrong).Paint(func(l *paint.List, r geom.Rect) {
@@ -224,7 +225,7 @@ func (v *View) homeHero(c *ui.Context, drafts []recentDraft) {
 }
 
 func (v *View) quickCard(c *ui.Context, drafts []recentDraft, name string, glyph *icon.Icon) {
-	actionBox(c, name, false, toolSolid, func(ink color.NRGBA) {
+	v.actionBox(c, name, false, toolSolid, func(ink color.NRGBA) {
 		ui.Column(c, func() { ui.Icon(c, glyph).Size(16).Color(accent) }, layout.Size(30, 30), layout.Center()).
 			Bg(accentSoft).Radius(8)
 		ui.Text(c, tr(name)).Strong().Color(ink)
@@ -248,13 +249,13 @@ func (v *View) quickCard(c *ui.Context, drafts []recentDraft, name string, glyph
 func (v *View) draftCards(c *ui.Context, drafts []recentDraft) {
 	var filtered []recentDraft
 	for _, d := range drafts {
-		if strings.Contains(strings.ToLower(d.Name), strings.ToLower(v.draftSearch)) {
+		if strings.Contains(strings.ToLower(d.Name), strings.ToLower(field(&v.draftSearch).Get(c))) {
 			filtered = append(filtered, d)
 		}
 	}
 	if len(filtered) == 0 {
 		message := "还没有草稿，点「新建草稿」开始"
-		if v.draftSearch != "" {
+		if field(&v.draftSearch).Get(c) != "" {
 			message = "没有找到匹配的草稿"
 		} else if v.draftsOnly {
 			message = "还没有最近草稿"
@@ -265,7 +266,7 @@ func (v *View) draftCards(c *ui.Context, drafts []recentDraft) {
 		return
 	}
 	slices.SortStableFunc(filtered, func(a, b recentDraft) int {
-		if v.draftSort == "名称" {
+		if field(&v.draftSort).Get(c) == "名称" {
 			return strings.Compare(a.Name, b.Name)
 		}
 		return b.info.ModTime().Compare(a.info.ModTime())
@@ -281,7 +282,7 @@ func (v *View) draftCards(c *ui.Context, drafts []recentDraft) {
 						label = d.Name
 						action = func() { v.draftAction = draftCardAction{kind: "restore", draft: d} }
 					}
-					actionBox(c, label, false, toolGhost, func(ink color.NRGBA) {
+					v.actionBox(c, label, false, toolGhost, func(ink color.NRGBA) {
 						ui.Column(c, func() {
 							if v.recentCovers[d.path] == nil {
 								ui.Icon(c, lucide.Film).Size(28).Color(muted)
@@ -306,9 +307,9 @@ func (v *View) draftCards(c *ui.Context, drafts []recentDraft) {
 
 func (v *View) nameField(c *ui.Context, p edit.Project, top bool) {
 	if !v.nameEditing {
-		v.draftName = p.Name
+		field(&v.draftName).Set(p.Name)
 	}
-	field := ui.Input(c, &v.draftName).Size(ui.Small).MaxLength(120).A11yLabel(tr("草稿名称"))
+	field := ui.Input(c, field(&v.draftName)).Size(ui.Small).MaxLength(120).A11yLabel(tr("草稿名称"))
 	if top {
 		width := float32(190)
 		if v.CustomCaption && c.Size().W < 1040 {
@@ -324,12 +325,12 @@ func (v *View) nameField(c *ui.Context, p edit.Project, top bool) {
 	}
 	if v.nameEditing && v.nameFieldID == field.ID() && field.Submitted() {
 		v.commitName()
-		c.Invalidate()
+		v.Editor.events.project.Notify()
 	}
 }
 
 func (v *View) commitName() {
-	if name := strings.TrimSpace(v.draftName); name != "" && v.Editor.history != nil && v.Editor.history.Rename(name) {
+	if name := strings.TrimSpace(field(&v.draftName).Peek()); name != "" && v.Editor.history != nil && v.Editor.history.Rename(name) {
 		v.Editor.edited()
 	}
 	v.nameEditing = false

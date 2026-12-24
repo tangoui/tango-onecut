@@ -17,16 +17,17 @@ func TestUpdateFromHome(t *testing.T) {
 	v := &View{Editor: e}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 850, Height: 560, Theme: Theme(), Accessibility: true})
 	defer d.Runner().Close()
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "检查更新")
-	if !v.update.open {
+	if !field(&v.update.open).Peek() {
 		t.Fatal("home action did not open updates")
 	}
 	v.cancelUpdate()
 	ctx, cancel := context.WithCancel(context.Background())
-	v.update = updateDialog{open: true, cancel: cancel, pending: make(chan updateResult, 1)}
+	v.update = updateDialog{open: ui.NewSignal(true), cancel: cancel, pending: make(chan updateResult, 1)}
 	v.update.pending <- updateResult{err: appupdate.ErrNoRelease}
+	e.events.update.Notify()
 	d.Frame()
 	if ctx.Err() == nil || v.update.pending != nil {
 		t.Fatal("check did not finish")
@@ -37,6 +38,7 @@ func TestUpdateFromHome(t *testing.T) {
 	saved := ""
 	v.OpenInstaller = func(path string) error { saved = path; return nil }
 	v.update.result = updateResult{release: &appupdate.Release{}, path: "verified-installer"}
+	e.events.update.Notify()
 	d.Frame()
 	click(t, d, "打开安装包")
 	if saved != "verified-installer" {

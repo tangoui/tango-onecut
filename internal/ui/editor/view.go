@@ -39,7 +39,17 @@ const (
 	SaveDraftAs
 )
 
+// field initializes a view-owned signal lazily so a zero-value form is usable.
+func field[T any](slot **ui.Signal[T]) *ui.Signal[T] {
+	if *slot == nil {
+		var zero T
+		*slot = ui.NewSignal(zero)
+	}
+	return *slot
+}
+
 type View struct {
+	onRegion            func(string)
 	UpdateContext       context.Context
 	update              updateDialog
 	CustomCaption       bool
@@ -61,9 +71,9 @@ type View struct {
 	draftAction         draftCardAction
 	OpenInstaller       func(string) error
 	RevealDraft         func(string) error
-	draftSearch         string
-	draftSort           string
-	draftName           string
+	draftSearch         *ui.Signal[string]
+	draftSort           *ui.Signal[string]
+	draftName           *ui.Signal[string]
 	nameEditing         bool
 	nameFieldID         ui.ID
 	relinkAsset         int
@@ -81,15 +91,15 @@ type View struct {
 	libraryTab          libraryTab
 	textLibraryTab      string
 	systemFonts         []string
-	fontQuery           string
+	fontQuery           *ui.Signal[string]
 	aiFocus             aiKind
-	exportOpen          bool
-	exportName          string
+	exportOpen          *ui.Signal[bool]
+	exportName          *ui.Signal[string]
 	exportOptions       exportOptions
 	exportCustomBitrate bool
 	exportEncoderProbe  *encoderProbe
 	exportThumbnail     *exportThumbnail
-	keysOpen            bool
+	keysOpen            *ui.Signal[bool]
 	statusSeen          string
 	statusUntil         time.Time
 	canvasDrag          canvasGesture
@@ -100,12 +110,11 @@ type View struct {
 	maskHandles         [3]geom.Point
 	maskCanvas          geom.Rect
 	aiLocale            string
-	fillerInput         string
-	fillerOpen          bool
+	filler              *ui.Signal[fillerForm]
 	backgroundTarget    int
 	captionEdit         *captionEdit
 	captionTrackEdit    *captionTrackEdit
-	captionShiftOpen    bool
+	captionShiftOpen    *ui.Signal[bool]
 	captionShiftFrames  int
 	denoiseStrength     int
 	gradeUI             gradeInspector
@@ -225,7 +234,7 @@ func timecode(frame int) string {
 }
 
 func (v *View) ExportFilename() string {
-	name := strings.TrimSpace(v.exportName)
+	name := strings.TrimSpace(field(&v.exportName).Peek())
 	if name == "" {
 		name = v.Editor.Project().Name
 	}
@@ -237,14 +246,14 @@ func (v *View) ExportFilename() string {
 	return name
 }
 
-func button(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {
+func (v *View) button(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {
 	if ui.Button(c, tr(name)).AutoInsertSpace(false).Icon(glyph).Disabled(disabled).Clicked() {
-		action()
-		c.Invalidate()
+		v.Dispatch(action)
 	}
 }
 
 func (v *View) Page(c *ui.Context) {
+	v.Editor.events.locale.Get(c)
 	locale := ui.ZhCN
 	if apptext.IsEnglish() {
 		locale = ui.EnUS
@@ -254,48 +263,55 @@ func (v *View) Page(c *ui.Context) {
 
 func (v *View) page(c *ui.Context) {
 	e := v.Editor
-	e.Poll()
-	if v.nameEditing && c.Focused() != v.nameFieldID {
-		v.commitName()
-	}
-	if e.Playing() || e.aiJob != nil || e.audition != nil {
-		c.WakeAt(c.Now().Add(12 * time.Millisecond))
-	}
-	home := v.homeOpen || e.DraftPath() == ""
-	if !home && !v.exportOpen && !v.keysOpen {
-		v.assetPointer(c, e.Project())
-		if v.assetDrag.id == 0 {
-			v.timelineUI.drop = dropMarker{}
-			if pos, ok := c.FileDrag(); ok {
-				v.timelineUI.drop = v.markDrop(e.Project(), pos, edit.Asset{})
-			}
+	s := e.events
+	ui.Scope(c, "poll", func() { v.poll(c) })
+	s.route.Get(c)
+	ui.Scope(c, "name-focus", func() {
+		focus := c.Focused()
+		if v.nameEditing && focus != v.nameFieldID {
+			v.commitName()
 		}
-	} else {
-		v.assetDrag, v.timelineUI.drop = assetDrag{}, dropMarker{}
-	}
+	})
+	home := v.homeOpen || e.DraftPath() == ""
+	ui.Scope(c, "asset-pointer", func() {
+		previous := v.timelineUI.drop
+		if !home && !field(&v.exportOpen).Peek() && !field(&v.keysOpen).Peek() {
+			v.assetPointer(c, e.Project())
+			if v.assetDrag.id == 0 {
+				v.timelineUI.drop = dropMarker{}
+				if pos, ok := c.FileDrag(); ok {
+					v.timelineUI.drop = v.markDrop(e.Project(), pos, edit.Asset{})
+				}
+			}
+		} else {
+			v.assetDrag, v.timelineUI.drop = assetDrag{}, dropMarker{}
+		}
+		if previous != v.timelineUI.drop {
+			s.viewport.Notify()
+		}
+	})
 	if v.assetTargets == nil {
 		v.assetTargets = make(map[int]geom.Rect)
 	}
-	clear(v.assetTargets)
+
 	zone := ui.DropZone(c, func(bool) {
 		ui.Column(c, func() {
 			if v.CustomCaption {
-				v.caption(c, home)
+				v.region(c, "caption", func() { v.caption(c, home) }, s.project, s.status, s.transport)
 			}
 			ui.Column(c, func() {
 				if home {
-					v.home(c)
+					v.region(c, "drafts", func() { v.home(c) }, s.drafts, s.status)
 				} else {
-					v.workspace(c, e.Project())
+					v.workspace(c)
 				}
 			}, layout.Grow(1), layout.MinH(0), layout.PadVH(12, 16))
 		}, layout.Fill()).Bg(backdrop)
 	}).Layout(layout.Fill()).A11yLabel(tr("文件拖放区")).Highlight(home)
-	if drop, ok := zone.TakeDrop(); ok && !v.exportOpen && !v.keysOpen && !e.Exporting() && !v.picking {
-		v.filesDropped(drop, home)
-		c.Invalidate()
+	if drop, ok := zone.TakeDrop(); ok && !field(&v.exportOpen).Peek() && !field(&v.keysOpen).Peek() && !e.Exporting() && !v.picking {
+		v.Dispatch(func() { v.filesDropped(drop, home) })
 	}
-	v.dialogs(c)
+	v.region(c, "dialogs", func() { v.dialogs(c) }, s.dialogs, s.project)
 }
 
 func itemName(p edit.Project, item edit.Item) string {

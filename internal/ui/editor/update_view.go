@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/tangoui/tango/ui"
 	"github.com/tangoui/tango/ui/layout"
@@ -20,7 +19,7 @@ type updateResult struct {
 	err     error
 }
 type updateDialog struct {
-	open        bool
+	open        *ui.Signal[bool]
 	pending     chan updateResult
 	cancel      context.CancelFunc
 	result      updateResult
@@ -39,7 +38,9 @@ func (v *View) startUpdate(download bool) {
 	ctx, cancel := context.WithCancel(parent)
 	ch := make(chan updateResult, 1)
 	release := u.result.release
-	*u = updateDialog{open: true, pending: ch, cancel: cancel, downloading: download}
+	*u = updateDialog{open: ui.NewSignal(true), pending: ch, cancel: cancel, downloading: download}
+	changed := v.Editor.events.update
+	changed.Notify()
 	go func() {
 		var r updateResult
 		if download {
@@ -49,6 +50,7 @@ func (v *View) startUpdate(download bool) {
 			r.release, r.err = appupdate.Check(ctx)
 		}
 		ch <- r
+		changed.Notify()
 	}()
 }
 
@@ -60,7 +62,7 @@ func (v *View) cancelUpdate() {
 }
 func (v *View) updateDialog(c *ui.Context) {
 	u := &v.update
-	if !u.open {
+	if !field(&u.open).Get(c) {
 		return
 	}
 	if u.pending != nil {
@@ -70,10 +72,10 @@ func (v *View) updateDialog(c *ui.Context) {
 			u.cancel = nil
 			u.pending = nil
 		default:
-			c.WakeAt(c.Now().Add(150 * time.Millisecond))
+
 		}
 	}
-	ui.Modal(c, &u.open, tr("检查更新")).Width(440).Centered().NoFooter().Body(func() {
+	ui.Modal(c, u.open, tr("检查更新")).Width(440).Centered().NoFooter().Body(func() {
 		ui.Column(c, func() {
 			ui.Text(c, fmt.Sprintf(tr("当前版本：%s"), appupdate.Version)).Strong()
 			r := u.result
@@ -103,7 +105,7 @@ func (v *View) updateDialog(c *ui.Context) {
 			}
 			ui.Row(c, func() {
 				if ui.Button(c, tr("关闭")).Clicked() {
-					u.open = false
+					u.open.Set(false)
 				}
 				if u.pending == nil {
 					switch {
@@ -127,7 +129,7 @@ func (v *View) updateDialog(c *ui.Context) {
 			}, layout.Gap(8))
 		}, layout.Gap(12))
 	})
-	if !u.open {
+	if !field(&u.open).Get(c) {
 		v.cancelUpdate()
 	}
 }

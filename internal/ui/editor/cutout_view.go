@@ -26,40 +26,59 @@ type maskGesture struct {
 func (v *View) maskSettings(c *ui.Context, item edit.Item) {
 	e := v.Editor
 	m := item.Mask
-	kind := m.Kind
-	selectPreset(c, tr("蒙版形状"), &kind, edit.MaskKinds)
-	if kind != m.Kind {
-		if kind == "" || m.Kind == "" {
-			m = edit.DefaultMask(kind)
-		} else {
-			m.Kind = kind
+	commit := func() {
+		if m != item.Mask && e.history.SetCutouts(item.ID, m, item.Chroma) {
+			e.edited()
 		}
 	}
+	kind := m.Kind
+	v.selectPreset(c, tr("蒙版形状"), &kind, edit.MaskKinds, func() {
+		if kind != m.Kind {
+			if kind == "" || m.Kind == "" {
+				m = edit.DefaultMask(kind)
+			} else {
+				m.Kind = kind
+			}
+		}
+		commit()
+	})
 	if m.Kind != "" {
 		section(c, tr("蒙版参数"), func() {
-			v.keyAdjustment(c, item, edit.KeyMaskX, "蒙版水平位置", &m.X, -100, 100)
-			v.keyAdjustment(c, item, edit.KeyMaskY, "蒙版垂直位置", &m.Y, -100, 100)
-			v.keyAdjustment(c, item, edit.KeyMaskW, "蒙版宽度 %", &m.Width, 1, 200)
-			v.keyAdjustment(c, item, edit.KeyMaskH, "蒙版高度 %", &m.Height, 1, 200)
-			v.keyAdjustment(c, item, edit.KeyMaskRotate, "蒙版旋转", &m.Rotation, -360, 360)
-			v.keyAdjustment(c, item, edit.KeyMaskFeather, "羽化 %", &m.Feather, 0, 100)
+			v.keyAdjustment(c, item, edit.KeyMaskX, "蒙版水平位置", &m.X, -100, 100, commit)
+			v.keyAdjustment(c, item, edit.KeyMaskY, "蒙版垂直位置", &m.Y, -100, 100, commit)
+			v.keyAdjustment(c, item, edit.KeyMaskW, "蒙版宽度 %", &m.Width, 1, 200, commit)
+			v.keyAdjustment(c, item, edit.KeyMaskH, "蒙版高度 %", &m.Height, 1, 200, commit)
+			v.keyAdjustment(c, item, edit.KeyMaskRotate, "蒙版旋转", &m.Rotation, -360, 360, commit)
+			v.keyAdjustment(c, item, edit.KeyMaskFeather, "羽化 %", &m.Feather, 0, 100, commit)
 			if m.Kind == "rectangle" {
-				v.keyAdjustment(c, item, edit.KeyMaskRound, "圆角 %", &m.Round, 0, 100)
+				v.keyAdjustment(c, item, edit.KeyMaskRound, "圆角 %", &m.Round, 0, 100, commit)
 			}
-			ui.Checkbox(c, tr("反转蒙版"), &m.Invert).Changed()
+			if checked := ui.NewSignal(m.Invert); ui.Checkbox(c, tr("反转蒙版"), checked).Changed() {
+				m.Invert = checked.Peek()
+				commit()
+				v.formChanged()
+			}
 		})
 	}
-	if m != item.Mask && e.history.SetCutouts(item.ID, m, item.Chroma) {
-		e.edited()
-	}
+
 }
 
 func (v *View) chromaSettings(c *ui.Context, item edit.Item) {
 	e := v.Editor
 	k := item.Chroma
+	commit := func() {
+		if k != item.Chroma && e.history.SetCutouts(item.ID, item.Mask, k) {
+			e.edited()
+		}
+	}
 	section(c, tr("色度抠图"), func() {
-		if ui.Switch(c, &k.Enabled).Small().A11yLabel(tr("启用色度抠图")).Changed() && k.Enabled && k == (edit.Chroma{Enabled: true}) {
-			k = edit.Chroma{Enabled: true, Color: 0x00ff00, Strength: 40, Smooth: 20, Spill: 45}
+		if enabled := ui.NewSignal(k.Enabled); ui.Switch(c, enabled).Small().A11yLabel(tr("启用色度抠图")).Changed() {
+			k.Enabled = enabled.Peek()
+			if k.Enabled && k == (edit.Chroma{Enabled: true}) {
+				k = edit.Chroma{Enabled: true, Color: 0x00ff00, Strength: 40, Smooth: 20, Spill: 45}
+			}
+			commit()
+			v.formChanged()
 		}
 		ui.Row(c, func() {
 			ui.Div(c, layout.Size(23, 20)).Bg(rgb(k.Color)).Radius(4).Label(fmt.Sprintf(tr("抠图颜色 #%06X"), k.Color))
@@ -67,7 +86,7 @@ func (v *View) chromaSettings(c *ui.Context, item edit.Item) {
 			if e.pickID == item.ID {
 				name = "取消取色"
 			}
-			button(c, name, lucide.Pipette, e.Head < item.Start || e.Head >= item.End(), func() {
+			v.button(c, name, lucide.Pipette, e.Head < item.Start || e.Head >= item.End(), func() {
 				e.Pause()
 				if e.pickID == item.ID {
 					e.pickID = 0
@@ -78,18 +97,16 @@ func (v *View) chromaSettings(c *ui.Context, item edit.Item) {
 			})
 		}, layout.Middle(), layout.Gap(7))
 		if k.Enabled {
-			adjustment(c, tr("抠图强度 %"), &k.Strength, 0, 100)
-			adjustment(c, tr("边缘平滑 %"), &k.Smooth, 0, 100)
-			adjustment(c, tr("溢色去除 %"), &k.Spill, 0, 100)
+			v.adjustment(c, tr("抠图强度 %"), &k.Strength, 0, 100, commit)
+			v.adjustment(c, tr("边缘平滑 %"), &k.Smooth, 0, 100, commit)
+			v.adjustment(c, tr("溢色去除 %"), &k.Spill, 0, 100, commit)
 		}
 	})
-	if k != item.Chroma && e.history.SetCutouts(item.ID, item.Mask, k) {
-		e.edited()
-	}
+
 	if item.Matte.Key != "" {
 		section(c, tr("人像抠像"), func() {
-			button(c, tr("遮罩参数"), lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
-			button(c, tr("移除人像抠像"), lucide.Eraser, false, func() { e.setMatte(item.ID, edit.Matte{}) })
+			v.button(c, tr("遮罩参数"), lucide.SlidersHorizontal, false, func() { v.matteEdit = &matteEdit{item.ID, item.Matte} })
+			v.button(c, tr("移除人像抠像"), lucide.Eraser, false, func() { e.setMatte(item.ID, edit.Matte{}) })
 		})
 	}
 }
@@ -100,6 +117,11 @@ func (v *View) paintMask(l *paint.List, box geom.Rect, item edit.Item, rotation 
 	}
 	v.maskCanvas = box
 	m := item.Mask
+	commit := func() {
+		if m != item.Mask && e.history.SetCutouts(item.ID, m, item.Chroma) {
+			e.edited()
+		}
+	}
 	center := box.Center()
 	center = rotatedPoint(center, box.W*float32(m.X)/100, box.H*float32(m.Y)/100, rotation)
 	dx, dy := box.W*float32(m.Width)/200, box.H*float32(m.Height)/200
@@ -211,6 +233,11 @@ func (v *View) pickChroma(item edit.Item, point geom.Point) bool {
 		return true
 	}
 	k := item.Chroma
+	commit := func() {
+		if k != item.Chroma && e.history.SetCutouts(item.ID, item.Mask, k) {
+			e.edited()
+		}
+	}
 	if k == (edit.Chroma{}) {
 		k.Strength, k.Smooth, k.Spill = 40, 20, 45
 	}

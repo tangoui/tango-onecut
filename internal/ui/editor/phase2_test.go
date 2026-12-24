@@ -39,7 +39,7 @@ func TestPhase2RelinkAndProxyInvalidation(t *testing.T) {
 	defer e.Close()
 	v := &View{Editor: e, Pick: func(op FileAction) (string, error) { return a, nil }}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 850, Height: 560, Theme: Theme()})
-	e.SetWake(d.Runner().Invalidate)
+
 	if err := e.NewDraft(filepath.Join(dir, "relink.yijian")); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestPhase2NativeEditing(t *testing.T) {
 		return "", nil
 	}, PickVideos: func() ([]string, error) { return paths, nil }}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 760, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	click(t, d, "新建草稿")
 	click(t, d, "导入视频")

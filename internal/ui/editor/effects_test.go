@@ -410,7 +410,7 @@ func TestEffectsControlsAndScreenshots(t *testing.T) {
 	e.open(filepath.Join(t.TempDir(), "screens.yijian"), h.Project())
 	v := &View{Editor: e}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1600, Height: 1000, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	e.Seek(44)
 	waitFrame(t, d, func() bool { return e.Picture != nil && e.PictureSeq == e.serial })

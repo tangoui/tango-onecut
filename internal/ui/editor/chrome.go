@@ -81,19 +81,19 @@ const (
 	toolPlay
 )
 
-func tool(c *ui.Context, name string, glyph *icon.Icon, disabled bool, style toolStyle, action func()) {
+func (v *View) tool(c *ui.Context, name string, glyph *icon.Icon, disabled bool, style toolStyle, action func()) {
 	ui.Tooltip(c, tr(name), func() {
 		size := float32(30)
 		if style == toolPlay {
 			size = 34
 		}
-		actionBox(c, name, disabled, style, func(ink color.NRGBA) {
+		v.actionBox(c, name, disabled, style, func(ink color.NRGBA) {
 			ui.Icon(c, glyph).Size(16).Color(ink)
 		}, action, layout.Size(size, size), layout.Center())
 	})
 }
 
-func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body func(color.NRGBA), action func(), opts ...layout.Option) *ui.Box {
+func (v *View) actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body func(color.NRGBA), action func(), opts ...layout.Option) *ui.Box {
 	b := ui.Div(c, opts...).Label(tr(name)).Semantics(a11y.RoleButton, tr(name)).Radius(7)
 	ink := secondary
 	if disabled {
@@ -101,16 +101,15 @@ func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body 
 		ink = muted
 	} else {
 		interaction := b.Focusable(input.CursorPointer)
-		if interaction.Hovered {
+		if interaction.Hovered() {
 			b.Bg(raised)
 			ink = foreground
 		}
-		if interaction.Focused {
+		if interaction.Focused() {
 			b.Border(2, accent)
 		}
 		if interaction.Clicked {
-			action()
-			c.Invalidate()
+			v.Dispatch(action)
 		}
 	}
 	switch style {
@@ -136,10 +135,9 @@ func actionBox(c *ui.Context, name string, disabled bool, style toolStyle, body 
 	return b
 }
 
-func primary(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {
+func (v *View) primary(c *ui.Context, name string, glyph *icon.Icon, disabled bool, action func()) {
 	if ui.Button(c, tr(name)).AutoInsertSpace(false).Primary().Icon(glyph).Disabled(disabled).Clicked() {
-		action()
-		c.Invalidate()
+		v.Dispatch(action)
 	}
 }
 
@@ -151,7 +149,8 @@ func rule(c *ui.Context) {
 	ui.Div(c, layout.H(1)).Bg(line)
 }
 
-func (v *View) workspace(c *ui.Context, p edit.Project) {
+func (v *View) workspace(c *ui.Context) {
+	s := v.Editor.events
 	w := c.Size().W - 32
 	libW, inspW := max(250, w*.23), max(272, w*.24)
 	height := c.Size().H - 24
@@ -160,19 +159,19 @@ func (v *View) workspace(c *ui.Context, p edit.Project) {
 	}
 	ui.Column(c, func() {
 		if !v.CustomCaption {
-			v.toolbar(c, p)
+			v.region(c, "toolbar", func() { v.toolbar(c, v.Editor.Project()) }, s.project, s.status, s.transport)
 			rule(c)
 		}
 		ui.Row(c, func() {
-			v.library(c, p, libW)
+			v.region(c, "library", func() { clear(v.assetTargets); v.library(c, v.Editor.Project(), libW) }, s.library, s.project, s.selection, s.visuals, s.ai)
 			ui.Div(c, layout.W(1)).Bg(line)
-			v.player(c, p)
+			v.region(c, "player", func() { v.player(c, v.Editor.Project()) }, s.project, s.transport)
 			ui.Div(c, layout.W(1)).Bg(line)
-			v.inspector(c, p, inspW)
+			v.region(c, "inspector", func() { v.inspector(c, v.Editor.Project(), inspW) }, s.project, s.selection, s.inspector)
 		}, layout.Grow(1), layout.MinH(0))
 		rule(c)
-		v.timeline(c, p, max(132, height*.39))
-		v.status(c)
+		v.region(c, "timeline", func() { v.timeline(c, v.Editor.Project(), max(132, height*.39)) }, s.project, s.selection, s.zoom, s.ai)
+		v.region(c, "status", func() { v.status(c) }, s.status, s.transport)
 	}, layout.Fill()).Bg(panel).Border(1, line).Radius(12).Clip()
 }
 
@@ -202,7 +201,7 @@ func (v *View) caption(c *ui.Context, home bool) {
 
 func (v *View) toolbarProject(c *ui.Context, p edit.Project) {
 	e := v.Editor
-	actionBox(c, tr("首页"), e.Exporting(), toolGhost, func(ink color.NRGBA) {
+	v.actionBox(c, tr("首页"), e.Exporting(), toolGhost, func(ink color.NRGBA) {
 		ui.Icon(c, lucide.ChevronLeft).Size(16).Color(ink)
 		ui.Text(c, tr("首页")).Color(ink).Strong()
 	}, func() {
@@ -233,20 +232,20 @@ func (v *View) toolbarActions(c *ui.Context, p edit.Project, available float32) 
 		ui.Row(c, func() { ui.Text(c, tr("导出无水印 · AI 本地运行")).Size(11).Strong().Color(accent) },
 			layout.PadVH(3, 9), layout.Middle()).Bg(accentSoft).Radius(12)
 	}
-	tool(c, tr("保存"), lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
-	tool(c, tr("另存为"), lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
+	v.tool(c, tr("保存"), lucide.Save, false, toolGhost, func() { e.SetError(e.Save()) })
+	v.tool(c, tr("另存为"), lucide.CopyPlus, e.Exporting(), toolGhost, func() { v.Choose(SaveDraftAs) })
 	if available < 960 {
-		tool(c, tr("快捷键"), lucide.Keyboard, false, toolGhost, func() { v.keysOpen = true })
+		v.tool(c, tr("快捷键"), lucide.Keyboard, false, toolGhost, func() { field(&v.keysOpen).Set(true) })
 	} else {
-		actionBox(c, tr("快捷键"), false, toolGhost, func(ink color.NRGBA) {
+		v.actionBox(c, tr("快捷键"), false, toolGhost, func(ink color.NRGBA) {
 			ui.Icon(c, lucide.Keyboard).Size(15).Color(ink)
 			ui.Text(c, tr("快捷键")).Size(12).Strong().Color(ink)
-		}, func() { v.keysOpen = true }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
+		}, func() { field(&v.keysOpen).Set(true) }, layout.Dir(layout.Row), layout.H(30), layout.PadVH(0, 9), layout.Center(), layout.Gap(5))
 	}
-	primary(c, tr("导出"), lucide.Upload, e.Length == 0 || e.Exporting(), func() {
+	v.primary(c, tr("导出"), lucide.Upload, e.Length == 0 || e.Exporting(), func() {
 		e.Pause()
-		v.exportName = p.Name
-		v.exportOpen = true
+		field(&v.exportName).Set(p.Name)
+		field(&v.exportOpen).Set(true)
 	})
 }
 
@@ -265,34 +264,35 @@ func (v *View) player(c *ui.Context, p edit.Project) {
 			w, h := p.Ratio.Dimensions(1080)
 			ui.Text(c, fmt.Sprintf("%d×%d · 30 fps", w, h)).Size(11).Color(muted)
 			ui.Spacer(c)
-			ratio := ratioLabel(p)
-			if selectControl(c, &ratio, ui.Opts("16:9", "9:16", "1:1", "4:3")).Size(ui.Small).Width(76).A11yLabel(tr("画幅")).Changed() {
-				e.Ratio(edit.Ratio(ratio))
+			ratio := ui.NewSignal(ratioLabel(p))
+			if selectControl(c, ratio, ui.Opts("16:9", "9:16", "1:1", "4:3")).Size(ui.Small).Width(76).A11yLabel(tr("画幅")).Changed() {
+				e.Ratio(edit.Ratio(ratio.Peek()))
 			}
 		}, layout.H(33), layout.Middle(), layout.PadVH(0, 10), layout.Gap(8))
 		rule(c)
-		v.canvas(c)
+		v.region(c, "preview", func() { v.canvas(c) }, e.events.head, e.events.frame, e.events.selection, e.events.visuals)
 		rule(c)
 		ui.Row(c, func() {
 			ui.Row(c, func() {
-				ui.Text(c, timecode(e.Head)).Size(11).FontFamily("JetBrains Mono, Menlo").Color(accent)
+				v.region(c, "timecode", func() { ui.Text(c, timecode(e.Head)).Size(11).FontFamily("JetBrains Mono, Menlo").Color(accent) }, e.events.head)
 				ui.Text(c, " / "+timecode(e.Length)).Size(11).FontFamily("JetBrains Mono, Menlo").Color(muted)
 			}, layout.Grow(1), layout.Basis(0), layout.Middle())
-			tool(c, tr("上一帧"), lucide.SkipBack, e.Length == 0, toolGhost, func() { e.Seek(e.Head - 1) })
+			v.tool(c, tr("上一帧"), lucide.SkipBack, e.Length == 0, toolGhost, func() { e.Seek(e.Head - 1) })
 			label, glyph := "播放", lucide.Play
 			if e.Playing() {
 				label, glyph = "暂停", lucide.Pause
 			}
-			tool(c, label, glyph, !e.ReadyToPlay(), toolPlay, e.PlayPause)
-			tool(c, tr("下一帧"), lucide.SkipForward, e.Length == 0, toolGhost, func() { e.Seek(e.Head + 1) })
+			v.tool(c, label, glyph, !e.ReadyToPlay(), toolPlay, e.PlayPause)
+			v.tool(c, tr("下一帧"), lucide.SkipForward, e.Length == 0, toolGhost, func() { e.Seek(e.Head + 1) })
 			ui.Row(c, func() {
 				quality := "流畅"
 				if e.PreviewShort == 1080 {
 					quality = "全画质"
 				}
-				if selectControl(c, &quality, ui.Opts("流畅", "全画质")).Size(ui.Small).Width(96).A11yLabel(tr("预览画质")).Changed() {
+				choice := ui.NewSignal(quality)
+				if selectControl(c, choice, ui.Opts("流畅", "全画质")).Size(ui.Small).Width(96).A11yLabel(tr("预览画质")).Changed() {
 					short := 360
-					if quality == "全画质" {
+					if choice.Peek() == "全画质" {
 						short = 1080
 					}
 					e.Quality(short)

@@ -20,7 +20,7 @@ func TestExportCodecWaitsForCapabilityProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.AddOverlay(edit.TextItem, "Video")
-	v := &View{Editor: e, exportOpen: true, exportEncoderProbe: &encoderProbe{done: make(chan struct{})}}
+	v := &View{Editor: e, exportOpen: ui.NewSignal(true), exportEncoderProbe: &encoderProbe{done: make(chan struct{})}}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
 	defer d.Runner().Close()
 	d.Frame()
@@ -41,7 +41,7 @@ func TestDraftCardsAndExportPanel(t *testing.T) {
 	v := &View{Editor: e, RecentPath: filepath.Join(dir, "recent.json")}
 	v.openedDraft()
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	activate := func(role a11y.Role, label string) {
 		t.Helper()

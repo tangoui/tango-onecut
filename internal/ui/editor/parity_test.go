@@ -59,7 +59,7 @@ func TestPrototypeParityScreenshots(t *testing.T) {
 				return []string{filepath.Join(fixtures, "person.mp4"), filepath.Join(fixtures, "english.mp4")}, nil
 			}}
 			d := ui.NewDriver(v.Page, ui.DriverOptions{Width: float32(size[0]), Height: float32(size[1]), Theme: Theme(), Accessibility: true})
-			e.SetWake(d.Runner().Invalidate)
+
 			capture := func(state string) {
 				t.Helper()
 				d.Move(geom.Pt(2, 2))
@@ -105,6 +105,7 @@ func TestPrototypeParityScreenshots(t *testing.T) {
 					t.Fatal(err)
 				}
 				e.aiModel = model
+				e.events.ai.Notify()
 			}
 			capture("ai")
 			click(t, d, "资源工具")
@@ -112,7 +113,7 @@ func TestPrototypeParityScreenshots(t *testing.T) {
 			click(t, d, "关闭 AI 面板")
 			click(t, d, "导出")
 			capture("export")
-			v.exportOpen = false
+			field(&v.exportOpen).Set(false)
 			e.Ratio(edit.Tall)
 			e.Select(0)
 			waitFrame(t, d, func() bool { return e.PictureSeq == e.serial })

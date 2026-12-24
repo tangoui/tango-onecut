@@ -238,7 +238,7 @@ func measureDraw(t *testing.T, codec, source string, queries []query, refs []ref
 		t.Fatal(err)
 	}
 	defer closeDriver()
-	e.SetWake(d.Runner().Invalidate)
+
 	p := edit.New("seek acceptance")
 	p.Source, p.SourceFrames, p.Clips = source, 360, []edit.Clip{{In: 0, Out: 360}}
 	e.history = edit.NewHistory(p)
@@ -276,7 +276,7 @@ func measureDraw(t *testing.T, codec, source string, queries []query, refs []ref
 					target, _ := sourceTime(op.project, op.frame, r.source.info)
 					pic, err := r.at(target, false)
 					s.out <- update{frame: pic, serial: op.serial, err: err}
-					d.Runner().Invalidate()
+					e.wake()
 				}
 			}
 		}()

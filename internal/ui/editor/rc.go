@@ -74,7 +74,7 @@ func VerifyLocalCandidate(fixtures, work, writeFailure string) error {
 		}
 	}}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 820, Theme: Theme()})
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	for _, button := range []string{"新建草稿", "导入视频"} {
 		if err := d.ClickLabel(button); err != nil {

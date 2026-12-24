@@ -126,10 +126,11 @@ func TestWindowVideoCompositionParity(t *testing.T) {
 	var backend string
 	win := engine.NewWindowPreview(func(value string) { backend = value })
 	surface := win.Surface(scene.size, scene.layers, func() *image.RGBA { return want })
-	sequence := uint64(1)
+	sequence := ui.NewSignal(uint64(1))
 	page := func(c *ui.Context) {
+		generation := sequence.Get(c)
 		ui.Div(c, layout.W(float32(w)), layout.H(float32(h))).Paint(func(l *paint.List, _ geom.Rect) {
-			l.External(surface.Texture(geom.R(0, 0, float32(w), float32(h)), sequence))
+			l.External(surface.Texture(geom.R(0, 0, float32(w), float32(h)), generation))
 		})
 	}
 	d, _, closeDriver, name, err := newDrawDriver(page, ui.DriverOptions{Width: float32(w), Height: float32(h)})
@@ -166,8 +167,7 @@ func TestWindowVideoCompositionParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	surface = win.Surface(scene.size, scene.layers, func() *image.RGBA { return want })
-	sequence++
-	d.Runner().Invalidate()
+	sequence.Update(func(n uint64) uint64 { return n + 1 })
 	d.Frame()
 	got, err = readGPUPreview()
 	if err != nil {

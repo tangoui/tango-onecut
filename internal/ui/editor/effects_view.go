@@ -26,7 +26,7 @@ func presetName(presets []edit.Preset, id string) string {
 	return ""
 }
 
-func selectPreset(c *ui.Context, label string, id *string, presets []edit.Preset) {
+func (v *View) selectPreset(c *ui.Context, label string, id *string, presets []edit.Preset, after ...func()) {
 	options := make([]ui.Option, len(presets))
 	for i, p := range presets {
 		options[i] = ui.Option{Label: p.Name, Value: p.ID}
@@ -34,11 +34,18 @@ func selectPreset(c *ui.Context, label string, id *string, presets []edit.Preset
 	ui.Row(c, func() {
 		ui.Text(c, tr(label)).Size(12).Color(secondary)
 		ui.Spacer(c)
-		selectControl(c, id, options).Size(ui.Small).Width(112).A11yLabel(tr(label)).Changed()
+		draft := ui.NewSignal(*id)
+		if selectControl(c, draft, options).Size(ui.Small).Width(112).A11yLabel(tr(label)).Changed() {
+			*id = draft.Peek()
+			for _, commit := range after {
+				commit()
+			}
+			v.formChanged()
+		}
 	}, layout.Middle())
 }
 
-func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disabled bool, choose func(string)) {
+func (v *View) presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disabled bool, choose func(string)) {
 	suffix := "转场"
 	if tab == libraryFilter {
 		suffix = "滤镜"
@@ -53,7 +60,7 @@ func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disable
 					a11y = "设置叠化"
 				}
 				img := presetThumbnails()[tab][preset.ID]
-				actionBox(c, a11y, disabled, toolSolid, func(ink color.NRGBA) {
+				v.actionBox(c, a11y, disabled, toolSolid, func(ink color.NRGBA) {
 					ui.Div(c, layout.H(38), layout.Fill()).Clip().Radius(4).Paint(func(l *paint.List, r geom.Rect) {
 						if img != nil {
 							l.DrawImage(img, r, geom.Radii{})
@@ -69,18 +76,25 @@ func presetLibrary(c *ui.Context, tab libraryTab, presets []edit.Preset, disable
 	}
 }
 
-func decimalField(c *ui.Context, name string, value *float64, low, high, step float64, precision int) {
+func (v *View) decimalField(c *ui.Context, name string, value *float64, low, high, step float64, precision int, after ...func()) {
 	ui.Row(c, func() {
 		ui.Text(c, tr(name)).Size(12).Color(secondary)
 		ui.Spacer(c)
-		ui.InputNumber(c, value).Min(low).Max(high).Step(step).Precision(precision).Size(ui.Small).Width(76).A11yLabel(tr(name)).Changed()
+		draft := ui.NewSignal(*value)
+		if ui.InputNumber(c, draft).Min(low).Max(high).Step(step).Precision(precision).Size(ui.Small).Width(76).A11yLabel(tr(name)).Changed() {
+			*value = draft.Peek()
+			for _, commit := range after {
+				commit()
+			}
+			v.formChanged()
+		}
 	}, layout.Middle())
 }
 
-func speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
+func (v *View) speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 	section(c, tr("常规变速"), func() {
 		rate := float64(d.speed) / 100
-		decimalField(c, tr("变速倍数"), &rate, .1, 10, .01, 2)
+		v.decimalField(c, tr("变速倍数"), &rate, .1, 10, .01, 2, func() { d.speed = min(1000, max(10, int(math.Round(rate*100)))) })
 		d.speed = min(1000, max(10, int(math.Round(rate*100))))
 		ui.Row(c, func() {
 			for _, speed := range []int{50, 100, 150, 200, 300} {
@@ -89,7 +103,7 @@ func speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 					style = toolSelected
 				}
 				name := fmt.Sprintf("%g×", float64(speed)/100)
-				actionBox(c, name, false, style, func(ink color.NRGBA) {
+				v.actionBox(c, name, false, style, func(ink color.NRGBA) {
 					ui.Text(c, tr(name)).Size(11).Color(ink)
 				}, func() { d.speed = speed }, layout.Size(34, 25), layout.Center())
 			}
@@ -102,7 +116,11 @@ func speedSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 func (v *View) gradeSettings(c *ui.Context, item edit.Item, d *appearanceDialog) {
 	section(c, tr("滤镜"), func() {
 		before := d.look.Filter
-		selectPreset(c, tr("滤镜"), &d.look.Filter, edit.Filters)
+		v.selectPreset(c, tr("滤镜"), &d.look.Filter, edit.Filters, func() {
+			if before != d.look.Filter {
+				d.style.Filter, d.look.Strength = "", 100
+			}
+		})
 		if before != d.look.Filter {
 			d.style.Filter, d.look.Strength = "", 100
 		}
@@ -123,7 +141,7 @@ func (v *View) gradeSettings(c *ui.Context, item edit.Item, d *appearanceDialog)
 	})
 }
 
-func animationSettings(c *ui.Context, d *appearanceDialog) {
+func (v *View) animationSettings(c *ui.Context, d *appearanceDialog) {
 	for _, group := range []struct {
 		name, fade, slide, spin string
 		a                       *edit.Animation
@@ -141,14 +159,14 @@ func animationSettings(c *ui.Context, d *appearanceDialog) {
 			if d.original.Kind == edit.TextItem {
 				presets = append(presets, edit.TextAnimations[len(edit.Animations):]...)
 			}
-			selectPreset(c, group.name, &group.a.Kind, presets)
+			v.selectPreset(c, group.name, &group.a.Kind, presets)
 			if group.a.Kind == "" {
 				group.a.Frames = 0
 			} else {
 				if group.a.Frames == 0 {
 					group.a.Frames = 15
 				}
-				adjustment(c, group.name+"帧数", &group.a.Frames, 2, 300)
+				v.adjustment(c, group.name+"帧数", &group.a.Frames, 2, 300)
 			}
 		})
 	}

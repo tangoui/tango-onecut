@@ -102,14 +102,14 @@ func (v *View) assetPointer(c *ui.Context, p edit.Project) {
 						v.Editor.DropAssets([]edit.Asset{a}, mark.lane, mark.at)
 					}
 				}
-				c.Invalidate()
+				v.Editor.events.viewport.Notify()
 			}
 			if ev.Kind == input.Release {
 				*d, v.timelineUI.drop = assetDrag{}, dropMarker{}
 			}
 		case input.Cancel:
 			*d, v.timelineUI.drop = assetDrag{}, dropMarker{}
-			c.Invalidate()
+			v.Editor.events.viewport.Notify()
 		}
 	}
 }

@@ -25,7 +25,7 @@ func TestIntegratedCaption(t *testing.T) {
 			v := &View{Editor: e, CustomCaption: true, Language: lang}
 			d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 850, Height: 560, Theme: Theme(), Accessibility: true})
 			defer d.Runner().Close()
-			e.SetWake(d.Runner().Invalidate)
+
 			d.Frame()
 			loc := ui.ZhCN
 			if lang == apptext.English {

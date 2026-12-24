@@ -33,6 +33,7 @@ const (
 )
 
 func (v *View) setLibrary(tab libraryTab) {
+	defer v.Editor.events.library.Notify()
 	if v.libraryTab == libraryAI && tab != libraryAI {
 		v.Editor.stopAudition()
 	}
@@ -75,7 +76,7 @@ func (v *View) library(c *ui.Context, p edit.Project, width float32) {
 					if v.libraryTab == tab {
 						style = toolSelected
 					}
-					actionBox(c, cat.accessible, false, style, func(ink color.NRGBA) {
+					v.actionBox(c, cat.accessible, false, style, func(ink color.NRGBA) {
 						ui.Icon(c, cat.glyph).Size(glyphSize).Color(ink)
 						ui.Text(c, tr(cat.label)).Ellipsis().Size(10.5).Strong().Color(ink)
 					}, func() { v.setLibrary(tab) }, layout.Dir(direction), layout.H(rowHeight), layout.Center(), layout.Gap(4))
@@ -121,10 +122,10 @@ func libraryHeading(c *ui.Context, title string, actions func()) {
 func (v *View) mediaLibrary(c *ui.Context, p edit.Project, width float32) {
 	libraryHeading(c, tr("素材"), func() {
 		if apptext.IsEnglish() && width < 198 {
-			tool(c, tr("导入视频"), lucide.Import, false, toolSolid, func() { v.Choose(ImportVideo) })
+			v.tool(c, tr("导入视频"), lucide.Import, false, toolSolid, func() { v.Choose(ImportVideo) })
 			return
 		}
-		primary(c, tr("导入视频"), lucide.Import, false, func() { v.Choose(ImportVideo) })
+		v.primary(c, tr("导入视频"), lucide.Import, false, func() { v.Choose(ImportVideo) })
 	})
 	ui.Row(c, func() { ui.Text(c, tr("本地素材")).Size(12).Strong() }, layout.H(27), layout.PadVH(0, 10), layout.Middle()).
 		Bg(panelAlt).Radius(7)
@@ -168,9 +169,9 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 			}, layout.Abs(layout.Unset, layout.Unset, 5, 4), layout.PadVH(1, 5)).Bg(shade).Radius(4)
 			ui.Column(c, func() {
 				if missing {
-					tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
+					v.tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
 				} else {
-					tool(c, tr("添加到主轨"), lucide.Plus, false, toolSelected, func() { e.AddClip(a.ID) })
+					v.tool(c, tr("添加到主轨"), lucide.Plus, false, toolSelected, func() { e.AddClip(a.ID) })
 				}
 			}, layout.Abs(layout.Unset, 3, 3, layout.Unset))
 		}, layout.H(width*9/16)).Radius(7).Bg(panelAlt).Clip().Paint(func(l *paint.List, r geom.Rect) {
@@ -178,7 +179,7 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 				v.assetTargets[a.ID] = geom.R(r.X, r.Y, max(1, r.W-30), r.H)
 			}
 			fraction := float32(0)
-			scrubbing := pointerIn && r.Contains(pointer) && v.libraryRect.Contains(pointer) && v.assetDrag.id == 0 && !v.exportOpen
+			scrubbing := pointerIn && r.Contains(pointer) && v.libraryRect.Contains(pointer) && v.assetDrag.id == 0 && !field(&v.exportOpen).Peek()
 			if scrubbing {
 				fraction = (pointer.X - r.X) / r.W
 			}
@@ -198,15 +199,15 @@ func (v *View) assetTile(c *ui.Context, p edit.Project, a edit.Asset, width floa
 func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 	e := v.Editor
 	libraryHeading(c, tr("本地音频"), func() {
-		primary(c, tr("导入配乐"), lucide.Import, false, func() { v.Choose(ImportMusic) })
+		v.primary(c, tr("导入配乐"), lucide.Import, false, func() { v.Choose(ImportMusic) })
 	})
 	if rec := e.voiceover; rec != nil {
 		ui.Row(c, func() {
-			button(c, tr("结束录音"), lucide.Square, rec.stopping, func() { e.stopVoiceover(false) })
-			tool(c, tr("取消录音"), lucide.X, false, toolGhost, func() { e.stopVoiceover(true) })
+			v.button(c, tr("结束录音"), lucide.Square, rec.stopping, func() { e.stopVoiceover(false) })
+			v.tool(c, tr("取消录音"), lucide.X, false, toolGhost, func() { e.stopVoiceover(true) })
 		}, layout.Middle(), layout.Gap(4))
 	} else {
-		button(c, tr("录制旁白"), lucide.Mic, e.history == nil, func() { e.startVoiceover(startMicrophone) })
+		v.button(c, tr("录制旁白"), lucide.Mic, e.history == nil, func() { e.startVoiceover(startMicrophone) })
 	}
 	for _, a := range p.Assets {
 		if !a.Audio {
@@ -219,7 +220,7 @@ func (v *View) audioLibrary(c *ui.Context, p edit.Project) {
 				ui.Text(c, timecode(a.Frames)).Size(11).Color(muted)
 			}, layout.Grow(1), layout.MinW(0))
 			if a.Check() != nil {
-				tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
+				v.tool(c, tr("重定位"), lucide.FolderOpen, false, toolSolid, func() { v.relinkAsset = a.ID; v.Choose(RelinkVideo) })
 			}
 		}, layout.Middle(), layout.Pad(8), layout.Gap(8)).Bg(panelAlt).Radius(8).Paint(func(_ *paint.List, r geom.Rect) {
 			if a.Check() == nil {
@@ -246,7 +247,7 @@ func (v *View) transitionLibrary(c *ui.Context, p edit.Project) {
 	if message != "" {
 		ui.Paragraph(c, tr(message)).Size(11).Color(secondary)
 	}
-	presetLibrary(c, libraryTransition, edit.TransitionKinds, limit < 2 || p.Track(item.Track).Locked, func(kind string) {
+	v.presetLibrary(c, libraryTransition, edit.TransitionKinds, limit < 2 || p.Track(item.Track).Locked, func(kind string) {
 		v.openTransition(p, id, kind)
 	})
 }
@@ -255,7 +256,7 @@ func (v *View) filterLibrary(c *ui.Context, p edit.Project) {
 	libraryHeading(c, tr("滤镜"), nil)
 	item, ok := p.Item(v.Editor.SelectedID)
 	disabled := !ok || item.Kind != "" || p.Track(item.Track).Locked
-	presetLibrary(c, libraryFilter, edit.Filters, disabled, func(kind string) {
+	v.presetLibrary(c, libraryFilter, edit.Filters, disabled, func(kind string) {
 		style, look := item.Appearance(), item.Look
 		style.Filter = ""
 		look.Filter, look.Strength = kind, 100
@@ -268,11 +269,11 @@ func (v *View) filterLibrary(c *ui.Context, p edit.Project) {
 
 func (v *View) effectLibrary(c *ui.Context, p edit.Project) {
 	libraryHeading(c, tr("特效"), nil)
-	presetLibrary(c, libraryEffect, edit.Effects, p.Length() == 0, v.Editor.AddEffect)
+	v.presetLibrary(c, libraryEffect, edit.Effects, p.Length() == 0, v.Editor.AddEffect)
 }
 
-func libraryTile(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
-	actionBox(c, name, disabled, toolSolid, func(ink color.NRGBA) {
+func (v *View) libraryTile(c *ui.Context, name, label string, glyph *icon.Icon, disabled bool, action func()) {
+	v.actionBox(c, name, disabled, toolSolid, func(ink color.NRGBA) {
 		ui.Icon(c, glyph).Size(21).Color(ink)
 		ui.Text(c, tr(label)).Size(11).Strong().Color(ink)
 	}, action, layout.H(64), layout.Grow(1), layout.Basis(0), layout.Center(), layout.Gap(5))

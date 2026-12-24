@@ -40,43 +40,53 @@ func (v *View) openTransition(p edit.Project, id int, kind string) {
 	v.transitionUI = appearanceDialog{id: id, frames: edge.Frames, maxFrames: limit, label: kind}
 }
 
-func number(c *ui.Context, label string, value *int, low, high int) {
+func (v *View) number(c *ui.Context, label string, value *int, low, high int) {
 	ui.Row(c, func() {
 		ui.Text(c, tr(label)).Size(12).Color(secondary)
 		ui.Spacer(c)
-		f := float64(*value)
-		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(76).A11yLabel(tr(label)).Changed() {
-			*value = min(high, max(low, int(f)))
+		f := ui.NewSignal(float64(*value))
+		if ui.InputNumber(c, f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(76).A11yLabel(tr(label)).Changed() {
+			*value = min(high, max(low, int(f.Peek())))
+			v.formChanged()
 		}
 	}, layout.Middle())
 }
 
-func adjustment(c *ui.Context, label string, value *int, low, high int) {
+func (v *View) adjustment(c *ui.Context, label string, value *int, low, high int, after ...func()) {
 	ui.Row(c, func() {
 		ui.Text(c, tr(label)).Size(12).Color(secondary).Ellipsis().Layout(layout.W(92))
-		f := float64(*value)
-		if ui.Slider(c, &f, float64(low), float64(high)).Step(1).A11yLabel(tr(label)+tr("滑块")).Layout(layout.Grow(1), layout.MinW(20)).Changed() {
-			*value = int(f)
+		f := ui.NewSignal(float64(*value))
+		if ui.Slider(c, f, float64(low), float64(high)).Step(1).A11yLabel(tr(label)+tr("滑块")).Layout(layout.Grow(1), layout.MinW(20)).Changed() {
+			*value = int(f.Peek())
+			for _, commit := range after {
+				commit()
+			}
+			v.formChanged()
 		}
-		if ui.InputNumber(c, &f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(65).A11yLabel(tr(label)).Changed() {
-			*value = int(f)
+		if ui.InputNumber(c, f).Min(float64(low)).Max(float64(high)).Step(1).Precision(0).Size(ui.Small).Width(65).A11yLabel(tr(label)).Changed() {
+			*value = int(f.Peek())
+			for _, commit := range after {
+				commit()
+			}
+			v.formChanged()
 		}
 	}, layout.Middle(), layout.Gap(6))
 }
 
 func (v *View) dialogs(c *ui.Context) {
-	v.updateDialog(c)
+	v.region(c, "update", func() { v.updateDialog(c) }, v.Editor.events.update)
 	v.captionShiftDialog(c)
 	v.fillerDialog(c)
 	d, e := &v.transitionUI, v.Editor
-	if open := d.id != 0; open {
+	if d.id != 0 {
+		open := ui.NewSignal(true)
 		name := presetName(edit.TransitionKinds, d.label)
 		label := "转场帧数"
 		if d.label == "" {
 			label = "叠化帧数"
 		}
-		m := ui.Modal(c, &open, tr(name)).Width(460).Centered().OkText(tr("应用")).CancelText(tr("取消")).Body(func() {
-			adjustment(c, label, &d.frames, 0, d.maxFrames)
+		m := ui.Modal(c, open, tr(name)).Width(460).Centered().OkText(tr("应用")).CancelText(tr("取消")).Body(func() {
+			v.adjustment(c, label, &d.frames, 0, d.maxFrames)
 			if d.frames > e.Project().TransitionTail(d.id) {
 				ui.Paragraph(c, tr("左侧素材尾帧用完后，转场沿用最后一帧。")).Size(11).Color(secondary)
 			}
@@ -85,24 +95,26 @@ func (v *View) dialogs(c *ui.Context) {
 			e.SetTransition(d.id, d.frames, d.label)
 			d.id = 0
 		}
-		if !open {
+		if !open.Peek() {
 			d.id = 0
 		}
 	}
-	if v.exportOpen {
-		v.exportSettings(c)
-	} else {
-		v.exportThumbnail = nil
-	}
-	if e.Exporting() {
-		v.exportProgress(c)
-	}
-	if v.keysOpen {
+	v.region(c, "export", func() {
+		if field(&v.exportOpen).Get(c) {
+			v.exportSettings(c)
+		} else {
+			v.exportThumbnail = nil
+		}
+		if e.Exporting() {
+			v.exportProgress(c)
+		}
+	}, e.events.export)
+	if field(&v.keysOpen).Get(c) {
 		mod, redo, deleteKey := "Ctrl+", "Ctrl+Shift+Z", "Delete"
 		if runtime.GOOS == "darwin" {
 			mod, redo, deleteKey = "⌘ ", "⇧ ⌘ Z", "⌫"
 		}
-		ui.Modal(c, &v.keysOpen, tr("快捷键")).Width(620).Centered().NoFooter().Body(func() {
+		ui.Modal(c, field(&v.keysOpen), tr("快捷键")).Width(620).Centered().NoFooter().Body(func() {
 			ui.Column(c, func() {
 				for _, entry := range [][2]string{
 					{"播放 / 暂停", "空格"}, {"分割", mod + "B"}, {"删除播放头左侧", "Q"},
@@ -146,7 +158,7 @@ func (v *View) canvas(c *ui.Context) {
 	box.Interact(input.CursorPointer)
 	for _, p := range c.PointerEvents() {
 		if v.cutoutPointer(p) || v.canvasPointer(p) {
-			c.Invalidate()
+			e.events.frame.Notify()
 		}
 	}
 	if e.Picture == nil && e.PictureSurface == nil {

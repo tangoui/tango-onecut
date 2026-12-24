@@ -18,8 +18,8 @@ func (v *View) CopyClip() { v.storeClip(false) }
 func (v *View) CutClip()  { v.storeClip(true) }
 
 func (v *View) canEditTimeline() bool {
-	return !v.homeOpen && v.Editor.DraftPath() != "" && !v.picking && !v.exportOpen &&
-		!v.keysOpen && !v.Editor.Exporting() && v.transitionUI.id == 0 && v.matteEdit == nil
+	return !v.homeOpen && v.Editor.DraftPath() != "" && !v.picking && !field(&v.exportOpen).Peek() &&
+		!field(&v.keysOpen).Peek() && !v.Editor.Exporting() && v.transitionUI.id == 0 && v.matteEdit == nil
 }
 
 func (v *View) storeClip(cut bool) {
@@ -97,6 +97,10 @@ func (v *View) timelineClipboard(c *ui.Context, item edit.Item, selected bool) {
 	menu := ui.Dropdown(c, localizeMenu(items)).Trigger(ui.TriggerClick).MinWidth(175).Body(func() {
 		ui.Button(c, "").Icon(lucide.Clipboard).Size(ui.Small).A11yLabel(tr("剪贴板")).Clicked()
 	})
+	if menu.Clicked() != "" {
+		e.events.status.Notify()
+		e.events.selection.Notify()
+	}
 	switch menu.Clicked() {
 	case "copy":
 		v.CopyClip()

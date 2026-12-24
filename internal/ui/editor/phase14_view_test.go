@@ -98,10 +98,10 @@ func TestPlatformExportPreset(t *testing.T) {
 	}
 	e.AddOverlay(edit.TextItem, "Video")
 	e.Ratio(edit.Tall)
-	v := &View{Editor: e, exportOpen: true}
+	v := &View{Editor: e, exportOpen: ui.NewSignal(true)}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 790, Theme: Theme(), Accessibility: true})
 	defer d.Runner().Close()
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	selectOption(t, d, "导出预设", "B 站 · 1080p60")
 	o := v.currentExportOptions()

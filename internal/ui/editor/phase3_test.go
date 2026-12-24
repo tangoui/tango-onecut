@@ -93,7 +93,7 @@ func TestPhase3NativeComposition(t *testing.T) {
 				return []string{filepath.Join(report, "source-a.mov"), filepath.Join(report, "source-b.mov")}, nil
 			}}
 			d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1160, Height: 800, Theme: Theme(), Accessibility: true})
-			e.SetWake(d.Runner().Invalidate)
+
 			d.Frame()
 			click(t, d, "新建草稿")
 			click(t, d, "导入视频")

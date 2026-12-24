@@ -33,7 +33,7 @@ func TestDesktopLanguage(t *testing.T) {
 	}}
 	d := ui.NewDriver(v.Page, ui.DriverOptions{Width: 1280, Height: 720, Theme: Theme(), Accessibility: true})
 	defer d.Runner().Close()
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	selectOption(t, d, "界面语言", "English")
 	if got, err := apptext.ReadPreference(preference); got != apptext.English || err != nil {

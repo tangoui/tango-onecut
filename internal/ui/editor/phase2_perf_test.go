@@ -112,7 +112,7 @@ func measureLongProject(t *testing.T, dir string, write func(...any)) {
 		t.Fatal(err)
 	}
 	defer closeDriver()
-	e.SetWake(d.Runner().Invalidate)
+
 	d.Frame()
 	waitFrame(t, d, func() bool { return e.ProxyReady && e.PictureSeq == e.serial })
 	for i := range 40 {

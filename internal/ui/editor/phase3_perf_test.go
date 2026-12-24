@@ -249,7 +249,7 @@ func TestPhase3EditorPerformance(t *testing.T) {
 	if backend == "d3d11-video" || backend == "gl-video" {
 		e.EnableWindowPreview()
 	}
-	e.SetWake(d.Runner().Invalidate)
+
 	e.open(filepath.Join(t.TempDir(), "performance.yijian"), h.Project())
 	t.Cleanup(func() {
 		if t.Failed() {
