@@ -309,21 +309,21 @@ func (v *View) nameField(c *ui.Context, p edit.Project, top bool) {
 	if !v.nameEditing {
 		field(&v.draftName).Set(p.Name)
 	}
-	field := ui.Input(c, field(&v.draftName)).Size(ui.Small).MaxLength(120).A11yLabel(tr("草稿名称"))
+	nameInput := ui.Input(c, field(&v.draftName)).Size(ui.Small).MaxLength(120).A11yLabel(tr("草稿名称"))
 	if top {
 		width := float32(190)
 		if v.CustomCaption && c.Size().W < 1040 {
 			width = 112
 		}
-		field.Borderless().Width(width)
+		nameInput.Borderless().Width(width)
 	} else {
-		field.Layout(layout.Grow(1), layout.MinW(0))
+		nameInput.Layout(layout.Grow(1), layout.MinW(0))
 	}
-	if field.Changed() {
+	if nameInput.Changed() {
 		v.nameEditing = true
-		v.nameFieldID = field.ID()
+		v.nameFieldID = nameInput.ID()
 	}
-	if v.nameEditing && v.nameFieldID == field.ID() && field.Submitted() {
+	if v.nameEditing && v.nameFieldID == nameInput.ID() && nameInput.Submitted() {
 		v.commitName()
 		v.Editor.events.project.Notify()
 	}

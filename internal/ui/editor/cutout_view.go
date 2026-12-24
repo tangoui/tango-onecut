@@ -60,7 +60,6 @@ func (v *View) maskSettings(c *ui.Context, item edit.Item) {
 			}
 		})
 	}
-
 }
 
 func (v *View) chromaSettings(c *ui.Context, item edit.Item) {
@@ -117,11 +116,6 @@ func (v *View) paintMask(l *paint.List, box geom.Rect, item edit.Item, rotation 
 	}
 	v.maskCanvas = box
 	m := item.Mask
-	commit := func() {
-		if m != item.Mask && e.history.SetCutouts(item.ID, m, item.Chroma) {
-			e.edited()
-		}
-	}
 	center := box.Center()
 	center = rotatedPoint(center, box.W*float32(m.X)/100, box.H*float32(m.Y)/100, rotation)
 	dx, dy := box.W*float32(m.Width)/200, box.H*float32(m.Height)/200
@@ -233,11 +227,6 @@ func (v *View) pickChroma(item edit.Item, point geom.Point) bool {
 		return true
 	}
 	k := item.Chroma
-	commit := func() {
-		if k != item.Chroma && e.history.SetCutouts(item.ID, item.Mask, k) {
-			e.edited()
-		}
-	}
 	if k == (edit.Chroma{}) {
 		k.Strength, k.Smooth, k.Spill = 40, 20, 45
 	}
