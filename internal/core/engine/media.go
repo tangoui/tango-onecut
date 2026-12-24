@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"sync"
 	"unsafe"
 )
 
@@ -181,11 +182,17 @@ func (s ExportSettings) native(muxer *C.char, rgba bool) C.ExportOptions {
 		rgba: flag(rgba), bitrate: C.int64_t(s.Bitrate), hevc: flag(s.HEVC), muxer: muxer}
 }
 
+// encoderLifecycle serializes hardware encoder startup and teardown. Some
+// Windows drivers crash when a codec probe overlaps an export being opened.
+var encoderLifecycle sync.Mutex
+
 func ProbeVideoEncoder(s ExportSettings) (string, error) {
 	muxer := C.CString(s.Muxer)
 	defer C.free(unsafe.Pointer(muxer))
 	opts := s.native(muxer, true)
 	var code C.int
+	encoderLifecycle.Lock()
+	defer encoderLifecycle.Unlock()
 	name := C.export_probe_video(&opts, &code)
 	return C.GoString(name), status(code)
 }
@@ -200,6 +207,8 @@ func OpenExporterWithCover(path string, s ExportSettings, jpeg []byte, size imag
 	defer C.free(unsafe.Pointer(output))
 	opts := s.native(muxer, true)
 	var code C.int
+	encoderLifecycle.Lock()
+	defer encoderLifecycle.Unlock()
 	ptr := C.export_open_cover(output, &opts, bytePointer(jpeg), C.int(len(jpeg)), C.int(size.X), C.int(size.Y), &code)
 	if ptr == nil {
 		return nil, fmt.Errorf("open export %s: %w", path, status(code))
@@ -219,6 +228,8 @@ func openExporter(path string, width, height int, rgba bool) (*Exporter, error) 
 	s := C.CString(path)
 	defer C.free(unsafe.Pointer(s))
 	var code C.int
+	encoderLifecycle.Lock()
+	defer encoderLifecycle.Unlock()
 	ptr := C.export_open_size(s, C.int(width), C.int(height), flag(rgba), &code)
 	if ptr == nil {
 		return nil, fmt.Errorf("open export %s: %w", path, status(code))
@@ -226,7 +237,11 @@ func openExporter(path string, width, height int, rgba bool) (*Exporter, error) 
 	return &Exporter{ptr: ptr, bytes: width * height * 4}, nil
 }
 
-func (e *Exporter) Close() { C.export_close(e.ptr) }
+func (e *Exporter) Close() {
+	encoderLifecycle.Lock()
+	defer encoderLifecycle.Unlock()
+	C.export_close(e.ptr)
+}
 
 func (e *Exporter) Encoder() string { return C.GoString(C.export_encoder(e.ptr)) }
 
