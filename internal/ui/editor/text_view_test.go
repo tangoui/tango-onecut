@@ -88,7 +88,9 @@ func TestCanvasTracksSelectedStickerPreview(t *testing.T) {
 		t.Fatalf("selection did not follow lower sticker, lower %v upper %v", v.canvasBox, topBox)
 	}
 	// A live transform moves the selected geometry before it reaches history.
-	v.inspectorUI.style.X = 4
+	if err := d.A11yPerform(a11y.RoleSlider, "水平位置滑块", a11y.SetValue, "4"); err != nil {
+		t.Fatal(err)
+	}
 	d.Frame()
 	if got := (v.canvasBox.Center().X - v.Stage.X) / v.Stage.W; got < .53 || got > .55 {
 		t.Fatalf("selection did not follow live transform: %.3f", got)

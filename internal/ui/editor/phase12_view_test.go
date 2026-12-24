@@ -65,7 +65,9 @@ func TestInspectorScrollsWhileApplyIsVisible(t *testing.T) {
 	}, ui.DriverOptions{Width: 280, Height: 340, Theme: Theme(), Accessibility: true})
 	defer d.Runner().Close()
 	d.Frame()
-	v.inspectorUI.style.Radius = 30
+	if err := d.A11yPerform(a11y.RoleSlider, "圆角 %滑块", a11y.SetValue, "30"); err != nil {
+		t.Fatal(err)
+	}
 	d.Frame()
 	apply, ok := d.Find("应用")
 	if !ok || apply.Bottom() > 340 {
